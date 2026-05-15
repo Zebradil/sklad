@@ -10,6 +10,8 @@ publish.workspace = true
 description = "MCP tool surface (kb.search, kb.get, kb.write, …) for kb-mcp."
 
 [dependencies]
+http = "1"
+kbmcp-auth = { workspace = true }
 rmcp = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }

@@ -1,16 +1,9 @@
-//! kbmcp-auth — placeholder. Sub-plan 03 ships bearer-token storage + scope
-//! enforcement; sub-plan 09 layers OAuth 2.1 resource-server validation on top.
+pub mod error;
+pub mod scope;
+pub mod store;
+pub mod token;
 
-pub fn version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn version_is_non_empty() {
-        assert!(!version().is_empty());
-    }
-}
+pub use error::AuthError;
+pub use scope::{Scope, Scopes};
+pub use store::TokenStore;
+pub use token::TokenIdentity;

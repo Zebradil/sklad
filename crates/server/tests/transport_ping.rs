@@ -1,7 +1,26 @@
+use kbmcp_auth::{Scope, Scopes, TokenStore};
+use kbmcp_server::auth_layer::AuthLayer;
 use reqwest::Client;
 use serde_json::{Value, json};
+use tower::Layer;
 
-async fn spawn_server() -> String {
+struct TestServer {
+    url: String,
+    token: String,
+    _dir: tempfile::TempDir,
+}
+
+async fn spawn_server() -> TestServer {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("auth.sqlite");
+    let store = TokenStore::open(&db_path).await.unwrap();
+    store.migrate().await.unwrap();
+
+    let issued = store
+        .issue("test-token", Scopes::new(vec![Scope::KbRead]))
+        .await
+        .unwrap();
+
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
 
@@ -16,13 +35,19 @@ async fn spawn_server() -> String {
             .with_cancellation_token(ct.child_token()),
     );
 
-    let router = axum::Router::new().nest_service("/mcp", mcp_service);
+    let auth = AuthLayer::new(store);
+
+    let router = axum::Router::new().nest_service("/mcp", auth.layer(mcp_service));
 
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();
     });
 
-    format!("http://{addr}/mcp")
+    TestServer {
+        url: format!("http://{addr}/mcp"),
+        token: issued.plaintext,
+        _dir: dir,
+    }
 }
 
 fn jsonrpc(method: &str, params: Option<Value>, id: Option<Value>) -> Value {
@@ -41,11 +66,13 @@ async fn post_rpc(
     url: &str,
     body: &Value,
     session_id: Option<&str>,
+    bearer: &str,
 ) -> (Value, Option<String>) {
     let mut req = client
         .post(url)
         .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream");
+        .header("Accept", "application/json, text/event-stream")
+        .header("Authorization", format!("Bearer {bearer}"));
 
     if let Some(sid) = session_id {
         req = req.header("Mcp-Session-Id", sid);
@@ -80,7 +107,7 @@ fn parse_response(text: &str) -> Value {
 
 #[tokio::test]
 async fn mcp_handshake_and_ping() {
-    let url = spawn_server().await;
+    let server = spawn_server().await;
     let client = Client::new();
 
     // 1. initialize
@@ -93,7 +120,8 @@ async fn mcp_handshake_and_ping() {
         })),
         Some(json!(1)),
     );
-    let (init_resp, session_id) = post_rpc(&client, &url, &init_req, None).await;
+    let (init_resp, session_id) =
+        post_rpc(&client, &server.url, &init_req, None, &server.token).await;
     let session_id = session_id.expect("server must return Mcp-Session-Id");
 
     assert_eq!(init_resp["jsonrpc"], "2.0");
@@ -104,9 +132,10 @@ async fn mcp_handshake_and_ping() {
     // 2. notifications/initialized (no id — it's a notification)
     let notif = jsonrpc("notifications/initialized", None, None);
     client
-        .post(&url)
+        .post(&server.url)
         .header("Content-Type", "application/json")
         .header("Mcp-Session-Id", &session_id)
+        .header("Authorization", format!("Bearer {}", server.token))
         .json(&notif)
         .send()
         .await
@@ -114,7 +143,14 @@ async fn mcp_handshake_and_ping() {
 
     // 3. tools/list
     let list_req = jsonrpc("tools/list", None, Some(json!(2)));
-    let (list_resp, _) = post_rpc(&client, &url, &list_req, Some(&session_id)).await;
+    let (list_resp, _) = post_rpc(
+        &client,
+        &server.url,
+        &list_req,
+        Some(&session_id),
+        &server.token,
+    )
+    .await;
 
     assert_eq!(list_resp["id"], 2);
     let tools = list_resp["result"]["tools"]
@@ -129,7 +165,14 @@ async fn mcp_handshake_and_ping() {
         Some(json!({ "name": "kb.ping" })),
         Some(json!(3)),
     );
-    let (call_resp, _) = post_rpc(&client, &url, &call_req, Some(&session_id)).await;
+    let (call_resp, _) = post_rpc(
+        &client,
+        &server.url,
+        &call_req,
+        Some(&session_id),
+        &server.token,
+    )
+    .await;
 
     assert_eq!(call_resp["id"], 3);
     let content = &call_resp["result"]["content"][0];
@@ -145,12 +188,26 @@ async fn mcp_handshake_and_ping() {
         Some(json!({ "name": "no.such.tool" })),
         Some(json!(4)),
     );
-    let (bad_resp, _) = post_rpc(&client, &url, &bad_call, Some(&session_id)).await;
+    let (bad_resp, _) = post_rpc(
+        &client,
+        &server.url,
+        &bad_call,
+        Some(&session_id),
+        &server.token,
+    )
+    .await;
     assert!(bad_resp.get("error").is_some() || bad_resp["result"]["isError"] == true);
 
     // 6. unknown method returns -32601
     let bad_method = jsonrpc("bogus/method", None, Some(json!(5)));
-    let (method_resp, _) = post_rpc(&client, &url, &bad_method, Some(&session_id)).await;
+    let (method_resp, _) = post_rpc(
+        &client,
+        &server.url,
+        &bad_method,
+        Some(&session_id),
+        &server.token,
+    )
+    .await;
     assert_eq!(method_resp["error"]["code"], -32601);
 }
 
@@ -158,6 +215,11 @@ async fn mcp_handshake_and_ping() {
 async fn healthz_returns_200() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("auth.sqlite");
+    let store = TokenStore::open(&db_path).await.unwrap();
+    store.migrate().await.unwrap();
 
     let ct = tokio_util::sync::CancellationToken::new();
     let server_version = kbmcp_tools::version().to_owned();
@@ -169,16 +231,19 @@ async fn healthz_returns_200() {
             .with_cancellation_token(ct.child_token()),
     );
 
+    let auth = AuthLayer::new(store);
     let router = axum::Router::new()
         .route(
             "/healthz",
             axum::routing::get(|| async { axum::http::StatusCode::OK }),
         )
-        .nest_service("/mcp", mcp_service);
+        .nest_service("/mcp", auth.layer(mcp_service));
 
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();
     });
+
+    let _dir = dir;
 
     let resp = Client::new()
         .get(format!("http://{addr}/healthz"))

@@ -1,12 +1,12 @@
-mod config;
-
 use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
-use config::{Config, LogFormat};
+use kbmcp_auth::TokenStore;
+use kbmcp_server::config::{Config, LogFormat};
 use kbmcp_tools::KbMcpHandler;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use tower::Layer;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -23,9 +23,16 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(
         listen = %config.listen,
         log_format = ?config.log_format,
+        auth_db = %config.auth_db_path.display(),
         version = %server_version,
         "starting kb-mcp server",
     );
+
+    let token_store = TokenStore::open(&config.auth_db_path)
+        .await
+        .map_err(anyhow::Error::from)?;
+    token_store.migrate().await.map_err(anyhow::Error::from)?;
+    tracing::info!("auth database initialized");
 
     let ct = tokio_util::sync::CancellationToken::new();
 
@@ -35,9 +42,11 @@ async fn main() -> anyhow::Result<()> {
         StreamableHttpServerConfig::default().with_cancellation_token(ct.child_token()),
     );
 
+    let auth = kbmcp_server::auth_layer::AuthLayer::new(token_store);
+
     let router = Router::new()
         .route("/healthz", get(|| async { StatusCode::OK }))
-        .nest_service("/mcp", mcp_service);
+        .nest_service("/mcp", auth.layer(mcp_service));
 
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     tracing::info!(addr = %listener.local_addr()?, "listening");

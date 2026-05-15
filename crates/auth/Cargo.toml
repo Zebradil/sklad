@@ -8,3 +8,15 @@ authors.workspace = true
 repository.workspace = true
 publish.workspace = true
 description = "Bearer-token + OAuth 2.1 RS auth for kb-mcp."
+
+[dependencies]
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+argon2 = "0.5"
+rand = "0.8"
+base64 = "0.22"
+serde = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
