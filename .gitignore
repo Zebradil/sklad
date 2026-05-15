@@ -8,7 +8,6 @@
 # Local environment overrides
 .env
 .env.local
-.envrc
 .direnv/
 
 # Editor / OS noise

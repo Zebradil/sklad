@@ -19,13 +19,14 @@ publish = false
 
 # Pre-seeded shared deps. Crates opt in per file via `<dep> = { workspace = true }`.
 # Unused entries are inert — they won't be resolved or downloaded.
-# `rmcp` is intentionally absent here; sub-plan 02 will spike it and decide
-# whether to add the real SDK or roll a custom JSON-RPC handler.
 [workspace.dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "fs", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 axum = "0.7"
 tower = "0.5"
 tower-http = { version = "0.6", features = ["trace", "timeout"] }
+rmcp = { version = "1", features = ["server", "macros", "transport-streamable-http-server"] }
+schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"
@@ -35,6 +36,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 figment = { version = "0.10", features = ["env", "toml", "yaml"] }
 jiff = { version = "0.1", features = ["serde"] }
+kbmcp-tools = { path = "crates/tools", version = "0.0.1" }
 
 [profile.release]
 codegen-units = 1
