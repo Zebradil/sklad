@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1.7
+
+# Multi-stage build using cargo-chef for cacheable dependency compilation.
+# Stages: chef (toolchain) → planner (recipe) → builder (cook + build) → runtime (distroless).
+ARG RUST_VERSION=1.90
+
+FROM rust:${RUST_VERSION}-slim-bookworm AS chef
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pkg-config libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN cargo install cargo-chef --locked --version 0.1.67
+WORKDIR /app
+
+FROM chef AS planner
+COPY . .
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS builder
+COPY --from=planner /app/recipe.json recipe.json
+RUN cargo chef cook --release --recipe-path recipe.json
+COPY . .
+RUN cargo build --release -p kbmcp-server
+
+FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
+COPY --from=builder /app/target/release/kbmcp-server /usr/local/bin/kb-mcp
+EXPOSE 8080
+USER nonroot:nonroot
+ENTRYPOINT ["/usr/local/bin/kb-mcp"]

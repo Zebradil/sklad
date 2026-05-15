@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/server",
+    "crates/domain",
+    "crates/storage",
+    "crates/auth",
+    "crates/tools",
+]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.85"
+version = "0.0.1"
+license = "MIT"
+authors = ["German Lashevich <german.lashevich@gmail.com>"]
+repository = "https://github.com/zebradil/know-mcp"
+publish = false
+
+# Pre-seeded shared deps. Crates opt in per file via `<dep> = { workspace = true }`.
+# Unused entries are inert — they won't be resolved or downloaded.
+# `rmcp` is intentionally absent here; sub-plan 02 will spike it and decide
+# whether to add the real SDK or roll a custom JSON-RPC handler.
+[workspace.dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "fs", "sync", "time"] }
+axum = "0.7"
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "timeout"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+thiserror = "1"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+figment = { version = "0.10", features = ["env", "toml", "yaml"] }
+jiff = { version = "0.1", features = ["serde"] }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"

@@ -1,0 +1,61 @@
+# Local development compose. Production deploy is sub-plan 09.
+# `caddy` and `logto` services are scaffolded as commented blocks; they will
+# be activated and wired up in sub-plan 09 (Caddy as TLS-terminating reverse
+# proxy, Logto as the OAuth IdP for the Claude.ai Custom Connector flow).
+
+services:
+  kb-mcp:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: kb-mcp:dev
+    container_name: kb-mcp
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      # Read-only here on purpose: sub-plan 01 has no write code. Sub-plan 06
+      # introduces the atomic-write + git2 commit pipeline and flips this to rw.
+      - ../../know-mount:/data/know:ro
+      - ../../state-mount:/data/state
+    environment:
+      - RUST_LOG=info
+    # healthcheck: added in sub-plan 08 once /healthz exists.
+
+  # caddy:
+  #   # enabled in sub-plan 09
+  #   image: caddy:2
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #     - "443:443/udp"
+  #   volumes:
+  #     - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - kb-mcp
+
+  # logto:
+  #   # enabled in sub-plan 09 (IdP choice may change — Authentik / hosted are alternatives)
+  #   image: svhd/logto:latest
+  #   restart: unless-stopped
+  #   environment:
+  #     - DB_URL=postgres://logto:logto@logto-db:5432/logto
+  #   depends_on:
+  #     - logto-db
+  # logto-db:
+  #   image: postgres:16-alpine
+  #   restart: unless-stopped
+  #   environment:
+  #     - POSTGRES_USER=logto
+  #     - POSTGRES_PASSWORD=logto
+  #     - POSTGRES_DB=logto
+  #   volumes:
+  #     - logto_db:/var/lib/postgresql/data
+
+# volumes:
+#   caddy_data:
+#   caddy_config:
+#   logto_db:

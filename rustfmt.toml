@@ -1,0 +1,7 @@
+edition = "2024"
+
+# Nightly-only rustfmt options below — left commented so the moment we move
+# the workspace to nightly (or these stabilize) we can flip them back on.
+# Documented in plans/01-bootstrap-summary.md.
+# imports_granularity = "Crate"
+# group_imports = "StdExternalCrate"

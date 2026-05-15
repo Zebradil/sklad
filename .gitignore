@@ -1,0 +1,19 @@
+/target
+**/*.rs.bk
+
+# Local mounts used during development (see deploy/docker/compose.yml)
+/know-mount/
+/state-mount/
+
+# Local environment overrides
+.env
+.env.local
+.envrc
+.direnv/
+
+# Editor / OS noise
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo

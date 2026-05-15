@@ -1,0 +1,13 @@
+# Caddy reverse-proxy skeleton.
+# Wired up in sub-plan 09: TLS via ACME, reverse_proxy to kb-mcp:8080,
+# /.well-known/oauth-protected-resource served from the kb-mcp upstream.
+#
+# Example shape (commented until sub-plan 09):
+#
+# kb.example.com {
+#     encode zstd gzip
+#     reverse_proxy kb-mcp:8080 {
+#         header_up Host {host}
+#         header_up X-Forwarded-Proto {scheme}
+#     }
+# }

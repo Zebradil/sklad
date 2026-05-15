@@ -1,0 +1,14 @@
+target/
+.git/
+.github/
+know-mount/
+state-mount/
+.env
+.env.local
+.envrc
+.direnv/
+*.swp
+.idea/
+.vscode/
+plans/
+deploy/docker/compose.yml

@@ -1,0 +1,2 @@
+# Intentionally minimal. Add lint thresholds only when friction shows up
+# in real PRs, not preemptively.
