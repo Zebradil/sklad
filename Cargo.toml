@@ -36,7 +36,16 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 figment = { version = "0.10", features = ["env", "toml", "yaml"] }
 jiff = { version = "0.1", features = ["serde"] }
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+notify = "8"
+notify-debouncer-mini = "0.6"
+sha1 = "0.10"
+ignore = "0.4"
+thiserror = "2"
+regex = "1"
 kbmcp-auth = { path = "crates/auth", version = "0.0.1" }
+kbmcp-domain = { path = "crates/domain", version = "0.0.1" }
+kbmcp-storage = { path = "crates/storage", version = "0.0.1" }
 kbmcp-tools = { path = "crates/tools", version = "0.0.1" }
 
 [profile.release]

@@ -1,15 +1,12 @@
-//! kbmcp-domain — placeholder. Sub-plan 04 fills in frontmatter, task, and note types.
+pub mod entity;
+pub mod frontmatter;
+pub mod path;
+pub mod tasks;
+
+pub use entity::{Entity, Kind};
+pub use frontmatter::Frontmatter;
+pub use tasks::TaskLine;
 
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn version_is_non_empty() {
-        assert!(!version().is_empty());
-    }
 }

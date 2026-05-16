@@ -19,6 +19,7 @@ path = "src/cli.rs"
 
 [dependencies]
 kbmcp-auth = { workspace = true }
+kbmcp-storage = { workspace = true }
 kbmcp-tools = { workspace = true }
 clap = { workspace = true }
 rmcp = { workspace = true }

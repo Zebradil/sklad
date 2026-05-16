@@ -1,8 +1,12 @@
+use std::sync::Arc;
+
 use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
 use kbmcp_auth::TokenStore;
 use kbmcp_server::config::{Config, LogFormat};
+use kbmcp_storage::fs::Root;
+use kbmcp_storage::index::Index;
 use kbmcp_tools::KbMcpHandler;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -16,7 +20,7 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::load()?;
     init_tracing(config.log_format);
 
-    config.refuse_public_bind()?;
+    config.warn_on_public_bind();
 
     let server_version = kbmcp_tools::version().to_owned();
 
@@ -24,6 +28,8 @@ async fn main() -> anyhow::Result<()> {
         listen = %config.listen,
         log_format = ?config.log_format,
         auth_db = %config.auth_db_path.display(),
+        kb_path = %config.kb_path.display(),
+        index_db = %config.index_db_path.display(),
         version = %server_version,
         "starting kb-mcp server",
     );
@@ -33,6 +39,15 @@ async fn main() -> anyhow::Result<()> {
         .map_err(anyhow::Error::from)?;
     token_store.migrate().await.map_err(anyhow::Error::from)?;
     tracing::info!("auth database initialized");
+
+    let root = Arc::new(Root::new(config.kb_path.clone())?);
+    let index = Arc::new(Index::open(&config.index_db_path).await?);
+    tracing::info!("index database initialized");
+
+    kbmcp_storage::watcher::start_watcher(Arc::clone(&root), Arc::clone(&index))?;
+    tracing::info!("file watcher started");
+
+    kbmcp_storage::reindex::full_reindex(&root, &index).await?;
 
     let ct = tokio_util::sync::CancellationToken::new();
 

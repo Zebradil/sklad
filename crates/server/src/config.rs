@@ -10,6 +10,8 @@ pub struct Config {
     pub listen: SocketAddr,
     pub log_format: LogFormat,
     pub auth_db_path: PathBuf,
+    pub kb_path: PathBuf,
+    pub index_db_path: PathBuf,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -25,6 +27,8 @@ impl Default for Config {
             listen: ([127, 0, 0, 1], 8080).into(),
             log_format: LogFormat::Pretty,
             auth_db_path: PathBuf::from("state/auth.sqlite"),
+            kb_path: PathBuf::from("../know"),
+            index_db_path: PathBuf::from("state/index.sqlite"),
         }
     }
 }
@@ -37,14 +41,13 @@ impl Config {
             .extract()?)
     }
 
-    pub fn refuse_public_bind(&self) -> anyhow::Result<()> {
-        let ip = self.listen.ip();
-        if ip.is_unspecified() {
-            anyhow::bail!(
-                "Binding to {ip} is not allowed in this build. \
-                 Use 127.0.0.1 or ::1 for local development."
+    pub fn warn_on_public_bind(&self) {
+        if self.listen.ip().is_unspecified() {
+            tracing::warn!(
+                listen = %self.listen,
+                "binding to an unspecified address — ensure network access is \
+                 intentional (e.g. inside a container with port mapping)"
             );
         }
-        Ok(())
     }
 }

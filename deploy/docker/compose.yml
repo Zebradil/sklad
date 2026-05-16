@@ -17,9 +17,16 @@ services:
       # Read-only here on purpose: sub-plan 01 has no write code. Sub-plan 06
       # introduces the atomic-write + git2 commit pipeline and flips this to rw.
       - ../../know-mount:/data/know:ro
+      # state-mount must be owned by UID 65532 (distroless nonroot) so the
+      # container can create/write the SQLite databases.
+      # Run: sudo chown -R 65532:65532 state-mount  (or use a named volume).
       - ../../state-mount:/data/state
     environment:
       - RUST_LOG=info
+      - KBMCP_LISTEN=0.0.0.0:8080
+      - KBMCP_KB_PATH=/data/know
+      - KBMCP_AUTH_DB_PATH=/data/state/auth.sqlite
+      - KBMCP_INDEX_DB_PATH=/data/state/index.sqlite
     # healthcheck: added in sub-plan 08 once /healthz exists.
 
   # caddy:

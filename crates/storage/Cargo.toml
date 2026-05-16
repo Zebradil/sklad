@@ -7,4 +7,24 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Filesystem + SQLite/FTS5 + git2 storage for kb-mcp."
+description = "Filesystem + SQLite/FTS5 + notify watcher for kb-mcp."
+
+[dependencies]
+kbmcp-domain = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+anyhow = { workspace = true }
+sha1 = { workspace = true }
+ignore = { workspace = true }
+notify = { workspace = true }
+notify-debouncer-mini = { workspace = true }
+thiserror = { workspace = true }
+jiff = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }

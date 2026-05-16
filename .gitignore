@@ -4,6 +4,7 @@
 # Local mounts used during development (see deploy/docker/compose.yml)
 /know-mount/
 /state-mount/
+/state/
 
 # Local environment overrides
 .env

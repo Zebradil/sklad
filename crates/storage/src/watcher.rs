@@ -1,0 +1,187 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use notify_debouncer_mini::new_debouncer;
+use tokio::sync::mpsc;
+
+use crate::fs::Root;
+use crate::index::Index;
+use crate::parse_file;
+use crate::reindex::reindex_subtree;
+
+#[derive(Debug)]
+pub enum WatchEvent {
+    Changed(PathBuf),
+    Removed(PathBuf),
+    DirectoryRemoved(PathBuf),
+    DirectoryChanged(PathBuf),
+}
+
+fn should_ignore(path: &Path) -> bool {
+    for component in path.components() {
+        if let std::path::Component::Normal(s) = component {
+            let name = s.to_string_lossy();
+            if matches!(
+                name.as_ref(),
+                ".git" | ".obsidian" | ".trash" | "node_modules"
+            ) || name.starts_with('.')
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub fn start_watcher(root: Arc<Root>, index: Arc<Index>) -> anyhow::Result<()> {
+    let root_path = root.path().to_path_buf();
+    let root_path_for_filter = root_path.clone();
+    let (tx, mut rx) = mpsc::channel::<WatchEvent>(256);
+    let (init_tx, init_rx) = std::sync::mpsc::channel::<anyhow::Result<()>>();
+
+    let handle = tokio::runtime::Handle::try_current()
+        .map_err(|_| anyhow::anyhow!("start_watcher must be called from within a Tokio runtime"))?;
+
+    std::thread::spawn(move || {
+        let callback = move |res: Result<
+            Vec<notify_debouncer_mini::DebouncedEvent>,
+            notify::Error,
+        >| match res {
+            Ok(events) => {
+                for event in events {
+                    let path = &event.path;
+                    let rel = path.strip_prefix(&root_path_for_filter).unwrap_or(path);
+                    if should_ignore(rel) {
+                        continue;
+                    }
+                    let is_md = path.extension().is_some_and(|ext| ext == "md");
+                    let ev = match path.try_exists() {
+                        Ok(true) => {
+                            if path.is_dir() {
+                                WatchEvent::DirectoryChanged(path.clone())
+                            } else if is_md {
+                                WatchEvent::Changed(path.clone())
+                            } else {
+                                continue; // non-md, non-dir existing file
+                            }
+                        }
+                        Ok(false) => {
+                            if is_md {
+                                WatchEvent::Removed(path.clone())
+                            } else {
+                                // Treat any non-existing non-md path as a possible directory
+                                // removal — handles names with dots (e.g. projects/foo.v1/).
+                                WatchEvent::DirectoryRemoved(path.clone())
+                            }
+                        }
+                        Err(e) => {
+                            tracing::warn!(path = %path.display(), error = %e, "filesystem error checking path; skipping");
+                            continue;
+                        }
+                    };
+                    if let Err(e) = handle.block_on(tx.send(ev)) {
+                        tracing::error!(error = %e, "watcher channel closed");
+                        return;
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "watcher error");
+            }
+        };
+
+        let mut debouncer = match new_debouncer(Duration::from_millis(250), callback) {
+            Ok(d) => d,
+            Err(e) => {
+                init_tx
+                    .send(Err(anyhow::anyhow!("failed to create debouncer: {e}")))
+                    .ok();
+                return;
+            }
+        };
+
+        if let Err(e) = debouncer
+            .watcher()
+            .watch(&root_path, notify::RecursiveMode::Recursive)
+        {
+            init_tx
+                .send(Err(anyhow::anyhow!(
+                    "failed to watch {}: {e}",
+                    root_path.display()
+                )))
+                .ok();
+            return;
+        }
+
+        init_tx.send(Ok(())).ok();
+
+        loop {
+            std::thread::park();
+        }
+    });
+
+    init_rx
+        .recv()
+        .map_err(|_| anyhow::anyhow!("watcher thread exited before initialization"))??;
+
+    tokio::spawn(async move {
+        while let Some(event) = rx.recv().await {
+            match event {
+                WatchEvent::Changed(abs_path) => {
+                    if let Some(rel_path) = root.relative(&abs_path) {
+                        match parse_file(&root, &abs_path, &rel_path) {
+                            Ok((entity, tasks)) => {
+                                if let Err(e) = index.upsert_entity(&entity, &tasks).await {
+                                    tracing::error!(path = %rel_path.display(), error = %e, "failed to upsert after watch event");
+                                } else {
+                                    tracing::debug!(path = %rel_path.display(), tasks = tasks.len(), "reindexed");
+                                }
+                            }
+                            Err(e) => {
+                                tracing::warn!(path = %rel_path.display(), error = %e, "failed to parse after watch event");
+                            }
+                        }
+                    }
+                }
+                WatchEvent::Removed(abs_path) => {
+                    if let Some(rel_path) = root.relative(&abs_path) {
+                        let path_str = rel_path.to_string_lossy().replace('\\', "/");
+                        if let Err(e) = index.delete_entity(&path_str).await {
+                            tracing::error!(path = %path_str, error = %e, "failed to delete after watch event");
+                        } else {
+                            tracing::debug!(path = %path_str, "removed from index");
+                        }
+                    }
+                }
+                WatchEvent::DirectoryRemoved(abs_path) => {
+                    if let Some(rel_path) = root.relative(&abs_path) {
+                        let path_str = rel_path.to_string_lossy().replace('\\', "/");
+                        match index.delete_entities_under(&path_str).await {
+                            Ok(n) if n > 0 => {
+                                tracing::debug!(path = %path_str, count = n, "pruned index after directory removal");
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                tracing::error!(path = %path_str, error = %e, "failed to prune index after directory removal");
+                            }
+                        }
+                    }
+                }
+                WatchEvent::DirectoryChanged(abs_path) => {
+                    match reindex_subtree(&root, &index, &abs_path).await {
+                        Ok(n) if n > 0 => {
+                            tracing::debug!(path = %abs_path.display(), count = n, "reindexed directory subtree after create/rename");
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            tracing::error!(path = %abs_path.display(), error = %e, "failed to reindex directory subtree");
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    Ok(())
+}

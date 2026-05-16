@@ -8,3 +8,14 @@ authors.workspace = true
 repository.workspace = true
 publish.workspace = true
 description = "Domain types for kb-mcp (notes, tasks, frontmatter)."
+
+[dependencies]
+serde = { workspace = true }
+serde_yaml = { workspace = true }
+serde_json = { workspace = true }
+jiff = { workspace = true }
+regex = "1"
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"
