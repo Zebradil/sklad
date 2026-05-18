@@ -1,0 +1,31 @@
+---
+source: crates/server/tests/read_tools.rs
+assertion_line: 408
+expression: snap(&resp)
+---
+{
+  "blob_sha": "fbcc9058077117feb3fb37873e210a68bf70938d",
+  "body": "\n# 2026-05-14\n\n## Tasks\n\n- [ ] Review PR #42 📅 2026-05-14\n- [/] Working on storage layer\n\n## Notes\n\nStarted building the MCP server storage foundations.\n",
+  "frontmatter": {
+    "tags": [
+      "daily"
+    ]
+  },
+  "kind": "journal",
+  "mtime": "<mtime>",
+  "path": "journal/2026/05/2026-05-14.md",
+  "slug": "2026-05-14",
+  "structured": {
+    "date": "2026-05-14",
+    "sections": [
+      {
+        "body": "- [ ] Review PR #42 📅 2026-05-14\n- [/] Working on storage layer",
+        "heading": "Tasks"
+      },
+      {
+        "body": "Started building the MCP server storage foundations.",
+        "heading": "Notes"
+      }
+    ]
+  }
+}

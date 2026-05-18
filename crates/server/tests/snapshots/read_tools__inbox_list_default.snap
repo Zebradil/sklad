@@ -1,0 +1,20 @@
+---
+source: crates/server/tests/read_tools.rs
+assertion_line: 467
+expression: snap(&resp)
+---
+{
+  "items": [
+    {
+      "blob_sha": "b72ae5b42d4199a4a0e02c5a0d77a8877d272c04",
+      "captured": "2026-05-14T10:30:00",
+      "kind": "inbox",
+      "mtime": "<mtime>",
+      "path": "inbox/2026-05-14-quick-idea.md",
+      "slug": "2026-05-14-quick-idea",
+      "tags": [
+        "idea"
+      ]
+    }
+  ]
+}

@@ -27,8 +27,17 @@ async fn spawn_server() -> TestServer {
     let ct = tokio_util::sync::CancellationToken::new();
 
     let server_version = kbmcp_tools::version().to_owned();
+    let root = std::sync::Arc::new(kbmcp_storage::fs::Root::new(dir.path().to_path_buf()).unwrap());
+    let index = std::sync::Arc::new(kbmcp_storage::index::Index::open_in_memory().await.unwrap());
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
-        move || Ok(kbmcp_tools::KbMcpHandler::new(server_version.clone())),
+        move || {
+            Ok(kbmcp_tools::KbMcpHandler::new(
+                server_version.clone(),
+                std::sync::Arc::clone(&root),
+                std::sync::Arc::clone(&index),
+                "UTC".to_owned(),
+            ))
+        },
         rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default()
             .into(),
         rmcp::transport::streamable_http_server::StreamableHttpServerConfig::default()
@@ -156,8 +165,18 @@ async fn mcp_handshake_and_ping() {
     let tools = list_resp["result"]["tools"]
         .as_array()
         .expect("tools array");
-    assert_eq!(tools.len(), 1);
-    assert_eq!(tools[0]["name"], "kb.ping");
+    // 8 v1 tools: kb.ping + 7 read tools (kb.search, kb.list, kb.get,
+    // tasks.list_due, journal.get_today, people.get, inbox.list).
+    assert_eq!(tools.len(), 8);
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"kb.ping"));
+    assert!(names.contains(&"kb.search"));
+    assert!(names.contains(&"kb.list"));
+    assert!(names.contains(&"kb.get"));
+    assert!(names.contains(&"tasks.list_due"));
+    assert!(names.contains(&"journal.get_today"));
+    assert!(names.contains(&"people.get"));
+    assert!(names.contains(&"inbox.list"));
 
     // 4. tools/call — kb.ping
     let call_req = jsonrpc(
@@ -175,12 +194,18 @@ async fn mcp_handshake_and_ping() {
     .await;
 
     assert_eq!(call_resp["id"], 3);
+    // structured() populates both content[0] (text-encoded JSON) and structuredContent.
     let content = &call_resp["result"]["content"][0];
     assert_eq!(content["type"], "text");
     let ping_body: Value = serde_json::from_str(content["text"].as_str().unwrap()).unwrap();
     assert_eq!(ping_body["ok"], true);
     assert!(ping_body["server_version"].as_str().is_some());
     assert!(ping_body["server_time"].as_str().is_some());
+
+    let structured = &call_resp["result"]["structuredContent"];
+    assert_eq!(structured["ok"], true);
+    assert!(structured["server_version"].as_str().is_some());
+    assert!(structured["server_time"].as_str().is_some());
 
     // 5. unknown tool returns error
     let bad_call = jsonrpc(
@@ -223,8 +248,17 @@ async fn healthz_returns_200() {
 
     let ct = tokio_util::sync::CancellationToken::new();
     let server_version = kbmcp_tools::version().to_owned();
+    let root = std::sync::Arc::new(kbmcp_storage::fs::Root::new(dir.path().to_path_buf()).unwrap());
+    let index = std::sync::Arc::new(kbmcp_storage::index::Index::open_in_memory().await.unwrap());
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
-        move || Ok(kbmcp_tools::KbMcpHandler::new(server_version.clone())),
+        move || {
+            Ok(kbmcp_tools::KbMcpHandler::new(
+                server_version.clone(),
+                std::sync::Arc::clone(&root),
+                std::sync::Arc::clone(&index),
+                "UTC".to_owned(),
+            ))
+        },
         rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default()
             .into(),
         rmcp::transport::streamable_http_server::StreamableHttpServerConfig::default()

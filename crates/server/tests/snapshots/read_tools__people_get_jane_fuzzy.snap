@@ -1,0 +1,20 @@
+---
+source: crates/server/tests/read_tools.rs
+assertion_line: 437
+expression: snap(&resp)
+---
+{
+  "blob_sha": "e0c2fd67b6d93a0329bc97e5eefa72990f0acc21",
+  "body": "\n# Jane Doe\n\nSenior engineer on the platform team.\n\n## Notes\n\n- Met at RustConf 2025.\n",
+  "frontmatter": {
+    "birthday": "1990-03-15",
+    "tags": [
+      "colleague",
+      "engineering"
+    ]
+  },
+  "kind": "person",
+  "mtime": "<mtime>",
+  "path": "people/jane-doe.md",
+  "slug": "jane-doe"
+}

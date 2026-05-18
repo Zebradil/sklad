@@ -1,0 +1,40 @@
+---
+source: crates/server/tests/read_tools.rs
+assertion_line: 383
+expression: snap(&resp)
+---
+{
+  "items": [
+    {
+      "cancelled": false,
+      "done": false,
+      "due": "2026-05-14",
+      "file_path": "journal/2026/05/2026-05-14.md",
+      "in_progress": false,
+      "line_no": 9,
+      "tags": [],
+      "text": "Review PR #42"
+    },
+    {
+      "cancelled": false,
+      "done": false,
+      "due": "2026-06-01",
+      "file_path": "projects/test-project.md",
+      "in_progress": false,
+      "line_no": 15,
+      "priority": "high",
+      "tags": [],
+      "text": "Implement the parser"
+    },
+    {
+      "cancelled": false,
+      "done": false,
+      "due": "2026-07-01",
+      "file_path": "areas/health.md",
+      "in_progress": false,
+      "line_no": 11,
+      "tags": [],
+      "text": "Schedule annual checkup"
+    }
+  ]
+}

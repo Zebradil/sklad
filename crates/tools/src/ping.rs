@@ -1,4 +1,4 @@
-use rmcp::model::{CallToolResult, Content};
+use rmcp::model::CallToolResult;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -15,6 +15,6 @@ pub fn ping(server_version: &str) -> CallToolResult {
         server_version: server_version.to_owned(),
         server_time: now.to_string(),
     };
-    let json = serde_json::to_string_pretty(&resp).expect("PingResponse is always serializable");
-    CallToolResult::success(vec![Content::text(json)])
+    let value = serde_json::to_value(&resp).expect("PingResponse is always serializable");
+    CallToolResult::structured(value)
 }

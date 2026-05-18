@@ -1,0 +1,19 @@
+---
+source: crates/server/tests/read_tools.rs
+assertion_line: 369
+expression: snap(&resp)
+---
+{
+  "items": [
+    {
+      "cancelled": false,
+      "done": false,
+      "due": "2026-05-14",
+      "file_path": "journal/2026/05/2026-05-14.md",
+      "in_progress": false,
+      "line_no": 9,
+      "tags": [],
+      "text": "Review PR #42"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+---
+source: crates/server/tests/read_tools.rs
+assertion_line: 236
+expression: snap(&resp)
+---
+{
+  "items": [
+    {
+      "blob_sha": "4a543bb6329105de20e21d28b7b6201caa09763a",
+      "kind": "reference",
+      "path": "reference/books/rust-book.md",
+      "score": "<score>",
+      "slug": "books/rust-book",
+      "snippet": "<snippet>",
+      "title": "books/rust-book"
+    },
+    {
+      "blob_sha": "070579dc1b30f45e6da5ef07f634cad3c734744f",
+      "kind": "project",
+      "path": "projects/test-project.md",
+      "score": "<score>",
+      "slug": "test-project",
+      "snippet": "<snippet>",
+      "title": "test-project"
+    }
+  ]
+}

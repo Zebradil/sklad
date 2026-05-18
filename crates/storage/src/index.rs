@@ -416,7 +416,8 @@ impl Index {
         }
         for tag in &filters.tags {
             sql.push_str(" AND entities.tags_json LIKE ? ESCAPE '\\'");
-            let json_tag = serde_json::to_string(tag.as_str()).unwrap_or_else(|_| format!("\"{}\"", tag));
+            let json_tag =
+                serde_json::to_string(tag.as_str()).unwrap_or_else(|_| format!("\"{}\"", tag));
             binds.push(format!("%{}%", escape_like(&json_tag)));
         }
 
@@ -450,14 +451,27 @@ impl Index {
         cursor: Option<&str>,
         limit: i64,
     ) -> anyhow::Result<Page<EntityRow>> {
+        let kinds: Vec<String> = kind.into_iter().map(|s| s.to_owned()).collect();
+        self.list_entities_in(&kinds, filters, cursor, limit).await
+    }
+
+    /// List entities matching any of the supplied `kinds` (empty = no kind filter).
+    pub async fn list_entities_in(
+        &self,
+        kinds: &[String],
+        filters: &ListFilters,
+        cursor: Option<&str>,
+        limit: i64,
+    ) -> anyhow::Result<Page<EntityRow>> {
         let limit = limit.max(1);
 
         let mut sql = String::from("SELECT * FROM entities WHERE 1=1");
         let mut binds: Vec<String> = vec![];
 
-        if let Some(kind) = kind {
-            sql.push_str(" AND kind = ?");
-            binds.push(kind.to_owned());
+        if !kinds.is_empty() {
+            let placeholders = kinds.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
+            sql.push_str(&format!(" AND kind IN ({placeholders})"));
+            binds.extend(kinds.iter().cloned());
         }
         if let Some(ref status) = filters.status {
             sql.push_str(" AND status = ?");
@@ -465,7 +479,8 @@ impl Index {
         }
         for tag in &filters.tags {
             sql.push_str(" AND tags_json LIKE ? ESCAPE '\\'");
-            let json_tag = serde_json::to_string(tag.as_str()).unwrap_or_else(|_| format!("\"{}\"", tag));
+            let json_tag =
+                serde_json::to_string(tag.as_str()).unwrap_or_else(|_| format!("\"{}\"", tag));
             binds.push(format!("%{}%", escape_like(&json_tag)));
         }
         if let Some(since) = filters.since {

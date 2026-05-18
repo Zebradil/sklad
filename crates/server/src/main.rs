@@ -51,8 +51,16 @@ async fn main() -> anyhow::Result<()> {
 
     let ct = tokio_util::sync::CancellationToken::new();
 
+    let journal_tz = config.journal_tz.clone();
     let mcp_service = StreamableHttpService::new(
-        move || Ok(KbMcpHandler::new(server_version.clone())),
+        move || {
+            Ok(KbMcpHandler::new(
+                server_version.clone(),
+                Arc::clone(&root),
+                Arc::clone(&index),
+                journal_tz.clone(),
+            ))
+        },
         LocalSessionManager::default().into(),
         StreamableHttpServerConfig::default().with_cancellation_token(ct.child_token()),
     );

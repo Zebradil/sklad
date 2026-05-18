@@ -210,8 +210,7 @@ async fn delete_entities_under_removes_subtree() {
     // The journal fixture has 2 task lines; total goes from 8 to 6.
     let task_count_after = index.task_count().await.unwrap();
     assert_eq!(
-        task_count_after,
-        6,
+        task_count_after, 6,
         "journal's 2 tasks should be cascade-deleted"
     );
 
@@ -315,10 +314,17 @@ async fn captured_desc_ordering() {
     let paths: Vec<&str> = page.items.iter().map(|i| i.path.as_str()).collect();
     assert_eq!(
         paths,
-        vec!["reference/newer.md", "reference/older.md", "reference/no-cap.md"],
+        vec![
+            "reference/newer.md",
+            "reference/older.md",
+            "reference/no-cap.md"
+        ],
         "captured DESC ordering: newer date first, NULL last"
     );
-    assert!(page.next_cursor.is_none(), "single page, no cursor expected");
+    assert!(
+        page.next_cursor.is_none(),
+        "single page, no cursor expected"
+    );
 }
 
 #[tokio::test]
@@ -343,15 +349,15 @@ async fn captured_desc_cursor_pagination() {
     };
 
     // Page 1: limit=2 → e1, e2; cursor points past e2 (Some value).
-    let page1 = index
-        .list_entities(None, &filters, None, 2)
-        .await
-        .unwrap();
+    let page1 = index.list_entities(None, &filters, None, 2).await.unwrap();
     assert_eq!(page1.items.len(), 2);
     assert_eq!(page1.items[0].path, "reference/c-2026-03.md");
     assert_eq!(page1.items[1].path, "reference/c-2026-01.md");
     let cursor1 = page1.next_cursor.expect("page 1 should have a cursor");
-    assert!(cursor1.starts_with('V'), "non-null cursor must use V prefix");
+    assert!(
+        cursor1.starts_with('V'),
+        "non-null cursor must use V prefix"
+    );
 
     // Page 2: limit=2 → e3, e4; cursor points past e4 (NULL, crossing the NULL boundary).
     let page2 = index

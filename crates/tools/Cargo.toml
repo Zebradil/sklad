@@ -12,9 +12,15 @@ description = "MCP tool surface (kb.search, kb.get, kb.write, …) for kb-mcp."
 [dependencies]
 http = "1"
 kbmcp-auth = { workspace = true }
+kbmcp-domain = { workspace = true }
+kbmcp-storage = { workspace = true }
 rmcp = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 jiff = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["macros", "rt"] }

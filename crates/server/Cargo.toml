@@ -43,5 +43,7 @@ axum = { workspace = true }
 tower = { workspace = true }
 rmcp = { workspace = true }
 kbmcp-auth = { workspace = true }
+kbmcp-storage = { workspace = true }
 kbmcp-tools = { workspace = true }
+insta = { version = "1", features = ["json"] }
 tempfile = "3"

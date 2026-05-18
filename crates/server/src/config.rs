@@ -12,6 +12,9 @@ pub struct Config {
     pub auth_db_path: PathBuf,
     pub kb_path: PathBuf,
     pub index_db_path: PathBuf,
+    /// IANA TZ identifier used to compute "today" for journal.get_today.
+    /// Falls back to UTC if the value cannot be parsed at call time.
+    pub journal_tz: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -29,6 +32,7 @@ impl Default for Config {
             auth_db_path: PathBuf::from("state/auth.sqlite"),
             kb_path: PathBuf::from("../know"),
             index_db_path: PathBuf::from("state/index.sqlite"),
+            journal_tz: "UTC".to_owned(),
         }
     }
 }

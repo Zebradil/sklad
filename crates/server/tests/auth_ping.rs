@@ -33,8 +33,17 @@ async fn spawn_server_with_scopes(scopes: Vec<Scope>) -> TestServer {
 
     let ct = tokio_util::sync::CancellationToken::new();
     let server_version = kbmcp_tools::version().to_owned();
+    let root = std::sync::Arc::new(kbmcp_storage::fs::Root::new(dir.path().to_path_buf()).unwrap());
+    let index = std::sync::Arc::new(kbmcp_storage::index::Index::open_in_memory().await.unwrap());
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
-        move || Ok(kbmcp_tools::KbMcpHandler::new(server_version.clone())),
+        move || {
+            Ok(kbmcp_tools::KbMcpHandler::new(
+                server_version.clone(),
+                std::sync::Arc::clone(&root),
+                std::sync::Arc::clone(&index),
+                "UTC".to_owned(),
+            ))
+        },
         rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default()
             .into(),
         rmcp::transport::streamable_http_server::StreamableHttpServerConfig::default()
@@ -289,8 +298,17 @@ async fn healthz_does_not_require_auth() {
 
     let ct = tokio_util::sync::CancellationToken::new();
     let server_version = kbmcp_tools::version().to_owned();
+    let root = std::sync::Arc::new(kbmcp_storage::fs::Root::new(dir.path().to_path_buf()).unwrap());
+    let index = std::sync::Arc::new(kbmcp_storage::index::Index::open_in_memory().await.unwrap());
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
-        move || Ok(kbmcp_tools::KbMcpHandler::new(server_version.clone())),
+        move || {
+            Ok(kbmcp_tools::KbMcpHandler::new(
+                server_version.clone(),
+                std::sync::Arc::clone(&root),
+                std::sync::Arc::clone(&index),
+                "UTC".to_owned(),
+            ))
+        },
         rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default()
             .into(),
         rmcp::transport::streamable_http_server::StreamableHttpServerConfig::default()
