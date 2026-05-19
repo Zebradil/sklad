@@ -14,12 +14,12 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      # Read-only here on purpose: sub-plan 01 has no write code. Sub-plan 06
-      # introduces the atomic-write + git2 commit pipeline and flips this to rw.
-      - ../../know-mount:/data/know:ro
-      # state-mount must be owned by UID 65532 (distroless nonroot) so the
-      # container can create/write the SQLite databases.
-      # Run: sudo chown -R 65532:65532 state-mount  (or use a named volume).
+      # Sub-plan 06 introduced the atomic-write + git2 commit pipeline, so the
+      # KB mount is now read-write. Both volumes must be owned by UID 65532
+      # (distroless nonroot) so the container can write files, create git
+      # commits, and create/write the SQLite databases.
+      # Run from repo root: sudo chown -R 65532:65532 know-mount state-mount  (or use named volumes).
+      - ../../know-mount:/data/know
       - ../../state-mount:/data/state
     environment:
       - RUST_LOG=info

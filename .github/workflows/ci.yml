@@ -13,25 +13,39 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check:
-    name: fmt + clippy + test
+  fmt:
+    name: rustfmt
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      # Show the Rust toolchain configured for this job.
       - name: Show Rust toolchain
         run: rustup show
-
       - name: Cache cargo registry/build
         uses: Swatinem/rust-cache@v2
-
       - name: rustfmt
         run: cargo fmt --all -- --check
 
+  clippy:
+    name: clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Rust toolchain
+        run: rustup show
+      - name: Cache cargo registry/build
+        uses: Swatinem/rust-cache@v2
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Rust toolchain
+        run: rustup show
+      - name: Cache cargo registry/build
+        uses: Swatinem/rust-cache@v2
       - name: test
         run: cargo test --workspace --all-targets
 

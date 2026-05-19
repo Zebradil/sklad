@@ -1,7 +1,10 @@
+pub mod diff;
 pub mod fs;
+pub mod git;
 pub mod index;
 pub mod reindex;
 pub mod watcher;
+pub mod write;
 
 use std::path::Path;
 use std::time::SystemTime;

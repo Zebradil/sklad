@@ -57,6 +57,33 @@ impl Root {
         Ok(canonical)
     }
 
+    /// Resolve a relative path for writing. Unlike [`Self::resolve`], the file
+    /// itself need not exist — only the parent directory must exist and live
+    /// under the root. Returns the would-be absolute path.
+    pub fn resolve_for_write(&self, rel: &str) -> Result<PathBuf, PathError> {
+        let rel_path = Path::new(rel);
+        if rel_path.is_absolute() {
+            return Err(PathError::AbsolutePath);
+        }
+        for component in rel_path.components() {
+            if let std::path::Component::ParentDir = component {
+                return Err(PathError::OutsideRoot);
+            }
+        }
+        let joined = self.path.join(rel_path);
+
+        // Canonicalize the parent and re-attach the file name; ensure the
+        // canonical parent still lives under the root.
+        let parent = joined.parent().ok_or(PathError::OutsideRoot)?.to_path_buf();
+        let file_name = joined.file_name().ok_or(PathError::OutsideRoot)?.to_owned();
+
+        let parent_canon = parent.canonicalize()?;
+        if !parent_canon.starts_with(&self.path) {
+            return Err(PathError::OutsideRoot);
+        }
+        Ok(parent_canon.join(file_name))
+    }
+
     pub fn relative(&self, abs_path: &Path) -> Option<PathBuf> {
         abs_path.strip_prefix(&self.path).ok().map(PathBuf::from)
     }

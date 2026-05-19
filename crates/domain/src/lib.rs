@@ -1,6 +1,7 @@
 pub mod entity;
 pub mod frontmatter;
 pub mod path;
+pub mod policy;
 pub mod tasks;
 
 pub use entity::{Entity, Kind};

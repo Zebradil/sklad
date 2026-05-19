@@ -43,6 +43,9 @@ sha1 = "0.10"
 ignore = "0.4"
 thiserror = "2"
 regex = "1"
+git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2", "vendored-openssl"] }
+fs2 = "0.4"
+similar = "2"
 kbmcp-auth = { path = "crates/auth", version = "0.0.1" }
 kbmcp-domain = { path = "crates/domain", version = "0.0.1" }
 kbmcp-storage = { path = "crates/storage", version = "0.0.1" }
