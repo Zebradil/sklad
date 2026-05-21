@@ -1408,8 +1408,10 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "tempfile",
  "thiserror",
  "tracing",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -1420,14 +1422,17 @@ dependencies = [
  "axum",
  "clap",
  "figment",
+ "git2",
  "insta",
  "kbmcp-auth",
+ "kbmcp-domain",
  "kbmcp-storage",
  "kbmcp-tools",
  "reqwest",
  "rmcp",
  "serde",
  "serde_json",
+ "sha1",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -1466,6 +1471,7 @@ dependencies = [
 name = "kbmcp-tools"
 version = "0.0.1"
 dependencies = [
+ "getrandom 0.2.17",
  "http",
  "jiff",
  "kbmcp-auth",

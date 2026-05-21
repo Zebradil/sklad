@@ -1,13 +1,18 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
 use kbmcp_auth::TokenStore;
+use kbmcp_domain::policy::PolicyConfig;
+use kbmcp_domain::templates::Templates;
 use kbmcp_server::config::{Config, LogFormat};
 use kbmcp_storage::fs::Root;
+use kbmcp_storage::git::Repo;
 use kbmcp_storage::index::Index;
+use kbmcp_storage::write::WritePipeline;
 use kbmcp_tools::KbMcpHandler;
+use kbmcp_tools::write::WriteCtx;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use tower::Layer;
@@ -49,16 +54,44 @@ async fn main() -> anyhow::Result<()> {
 
     kbmcp_storage::reindex::full_reindex(&root, &index).await?;
 
+    // Write pipeline + templates cache for mutating tools (sub-plan 07).
+    let repo = Repo::open_or_init(root.path())?;
+    let pipeline = WritePipeline::new(
+        (*root).clone(),
+        Arc::new(Mutex::new(repo)),
+        (*index).clone(),
+        PolicyConfig::default(),
+        "kb-mcp".to_owned(),
+        "noreply@kb-mcp.local".to_owned(),
+    );
+    let templates = Arc::new(Templates::load(root.path()));
+    let write_ctx = WriteCtx::new(
+        pipeline,
+        Arc::clone(&index),
+        Arc::clone(&root),
+        Arc::clone(&templates),
+        config.journal_tz.clone(),
+    );
+
+    let read_tool_count = kbmcp_tools::READ_TOOLS.len() as u32;
+    let write_tool_count = kbmcp_tools::WRITE_TOOLS.len() as u32;
+    let stub_tool_count = kbmcp_tools::stubs::STUB_TOOLS.len() as u32;
+    tracing::info!(
+        read_tools = read_tool_count,
+        write_tools = write_tool_count,
+        stub_tools = stub_tool_count,
+        "tool registry: {read_tool_count} read + {write_tool_count} write + {stub_tool_count} stubs",
+    );
+
     let ct = tokio_util::sync::CancellationToken::new();
 
-    let journal_tz = config.journal_tz.clone();
     let mcp_service = StreamableHttpService::new(
         move || {
-            Ok(KbMcpHandler::new(
+            Ok(KbMcpHandler::new_with_write(
                 server_version.clone(),
                 Arc::clone(&root),
                 Arc::clone(&index),
-                journal_tz.clone(),
+                write_ctx.clone(),
             ))
         },
         LocalSessionManager::default().into(),

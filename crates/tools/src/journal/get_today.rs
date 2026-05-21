@@ -45,7 +45,7 @@ pub async fn run(
     }
 }
 
-fn today_in_tz(tz_name: &str) -> String {
+pub fn today_in_tz(tz_name: &str) -> String {
     let now = jiff::Zoned::now();
     let zoned = now
         .clone()
@@ -54,7 +54,7 @@ fn today_in_tz(tz_name: &str) -> String {
     zoned.strftime("%Y-%m-%d").to_string()
 }
 
-fn journal_path_for(date_iso: &str) -> String {
+pub fn journal_path_for(date_iso: &str) -> String {
     // date_iso is already validated as YYYY-MM-DD when this is called.
     let year = &date_iso[..4];
     let month = &date_iso[5..7];

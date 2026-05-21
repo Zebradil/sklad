@@ -139,9 +139,17 @@ impl WritePipeline {
         }
     }
 
+    #[cfg(test)]
     fn path_denied(rel: &Path) -> Option<String> {
+        Self::path_denied_with(rel, &[])
+    }
+
+    fn path_denied_with(rel: &Path, exempt: &[&str]) -> Option<String> {
         let s = rel.to_string_lossy().replace('\\', "/");
         for deny in DENY_PREFIXES {
+            if exempt.contains(deny) {
+                continue;
+            }
             if s == *deny || s.starts_with(&format!("{deny}/")) {
                 return Some((*deny).to_owned());
             }
@@ -152,6 +160,81 @@ impl WritePipeline {
     /// Execute the request. Returns either a successful outcome or a typed
     /// error. On success a git commit is created unless `dry_run` is set or
     /// the request is a no-op (content is already identical to the new value).
+    /// Variant of [`Self::execute`] that allows writes under `archive/**`.
+    /// Used by `projects.update_status` (when archiving a done project) and
+    /// future `archive.move` / `archive.restore` tools. All other deny
+    /// prefixes (`templates/`, `.git/`, …) still apply.
+    pub async fn execute_archive_create(
+        &self,
+        req: WriteRequest<'_>,
+    ) -> Result<WriteOutcome, WriteError> {
+        let started = Instant::now();
+        let tool_name = req.tool_name;
+        let dry_run = req.dry_run;
+        let rel_str = {
+            let normalized: PathBuf = req
+                .path
+                .components()
+                .filter(|c| !matches!(c, std::path::Component::CurDir))
+                .collect();
+            normalized
+                .to_string_lossy()
+                .replace('\\', "/")
+                .chars()
+                .map(|c| if c.is_control() { '\u{FFFD}' } else { c })
+                .collect::<String>()
+        };
+        if !rel_str.starts_with("archive/") && rel_str != "archive" {
+            return Err(WriteError::PathDenied(format!(
+                "execute_archive_create requires a path under archive/, got: {rel_str}"
+            )));
+        }
+        if !matches!(&req.mutation, Mutation::Create(_)) {
+            return Err(WriteError::PathDenied(format!(
+                "execute_archive_create only permits Create mutations, got: {:?}",
+                &req.mutation
+            )));
+        }
+        let res = self.execute_inner_with(req, &["archive"]).await;
+        match &res {
+            Ok(out) => {
+                tracing::info!(
+                    outcome = "ok",
+                    path = %out.path,
+                    tool = %tool_name,
+                    commit_sha = out.commit_sha.as_deref().unwrap_or(""),
+                    dry_run,
+                    duration_ms = started.elapsed().as_millis() as u64,
+                    "write pipeline ok (archive)"
+                );
+            }
+            Err(e) => {
+                let (kind, conflict, policy_hit) = match e {
+                    WriteError::Conflict { .. } => ("conflict", true, None),
+                    WriteError::PolicyViolation { category, .. } => {
+                        ("policy", false, Some(category.as_str()))
+                    }
+                    WriteError::PathDenied(_) => ("path_denied", false, None),
+                    WriteError::NotFound(_) => ("not_found", false, None),
+                    WriteError::Mutation(_) => ("mutation", false, None),
+                    WriteError::Internal(_) => ("internal", false, None),
+                };
+                tracing::warn!(
+                    outcome = kind,
+                    path = %rel_str,
+                    tool = %tool_name,
+                    dry_run,
+                    conflict,
+                    policy_hit = policy_hit.unwrap_or(""),
+                    duration_ms = started.elapsed().as_millis() as u64,
+                    error = %e,
+                    "write pipeline err (archive)"
+                );
+            }
+        }
+        res
+    }
+
     pub async fn execute(&self, req: WriteRequest<'_>) -> Result<WriteOutcome, WriteError> {
         let started = Instant::now();
         // Normalize the path the same way execute_inner does so that error
@@ -171,7 +254,7 @@ impl WritePipeline {
         };
         let tool_name = req.tool_name;
         let dry_run = req.dry_run;
-        let res = self.execute_inner(req).await;
+        let res = self.execute_inner_with(req, &[]).await;
         match &res {
             Ok(out) => {
                 tracing::info!(
@@ -211,7 +294,11 @@ impl WritePipeline {
         res
     }
 
-    async fn execute_inner(&self, req: WriteRequest<'_>) -> Result<WriteOutcome, WriteError> {
+    async fn execute_inner_with(
+        &self,
+        req: WriteRequest<'_>,
+        deny_exempt: &[&str],
+    ) -> Result<WriteOutcome, WriteError> {
         // Step 1: path policy.
         // Strip `.` (CurDir) components before the deny-prefix check so that
         // a path like `./templates/x.md` is treated identically to
@@ -227,13 +314,66 @@ impl WritePipeline {
                 "path contains control characters".into(),
             ));
         }
-        if let Some(deny) = Self::path_denied(&normalized) {
+        if let Some(deny) = Self::path_denied_with(&normalized, deny_exempt) {
             return Err(WriteError::PathDenied(format!(
                 "writes to {deny}/** are not allowed"
             )));
         }
 
         let is_create = matches!(&req.mutation, Mutation::Create(_));
+
+        // For dry-run Creates the parent directory may not exist yet — the
+        // tool creates it for real runs but skips that step on dry_run.
+        // Resolve the path without requiring the parent to canonicalize, skip
+        // all locking and I/O, and return the dry-run outcome directly.
+        if req.dry_run && is_create {
+            let abs_path = self.root.path().join(&normalized);
+            if abs_path == self.root.path() {
+                return Err(WriteError::PathDenied(
+                    "path resolves to the KB root; writes to the root directory are not allowed"
+                        .into(),
+                ));
+            }
+            let new_content = match req.mutation {
+                Mutation::Create(s) => s,
+                _ => unreachable!(),
+            };
+            let changed = diff::changed_line_nos("", &new_content);
+            if !changed.is_empty() {
+                let hits = policy::scan_with_allowlist(
+                    &new_content,
+                    &changed,
+                    &self.policy,
+                    &self.policy_allowlist,
+                );
+                if let Some(blocking) = hits
+                    .iter()
+                    .find(|h| matches!(h.severity, Severity::Block))
+                    .cloned()
+                {
+                    return Err(WriteError::PolicyViolation {
+                        category: category_name(blocking.category).to_owned(),
+                        line_no: blocking.line_no,
+                        redacted_excerpt: blocking.redacted_excerpt,
+                    });
+                }
+            }
+            let diff_text = diff::unified(
+                "",
+                &new_content,
+                &rel_str,
+                diff::DEFAULT_CONTEXT_LINES,
+                diff::DEFAULT_MAX_LINES,
+            );
+            let new_blob_sha = Repo::compute_blob_sha(new_content.as_bytes())?;
+            return Ok(WriteOutcome {
+                new_blob_sha,
+                commit_sha: None,
+                diff: diff_text,
+                path: rel_str,
+            });
+        }
+
         let abs_path = if is_create {
             match self.root.resolve_for_write(&rel_str) {
                 Ok(p) => p,
@@ -278,7 +418,7 @@ impl WritePipeline {
         // path differs from what the caller supplied, disk mutations would
         // target a different file than what gets staged/committed in git.
         if let Some(canonical_rel) = self.root.relative(&abs_path) {
-            if let Some(deny) = Self::path_denied(&canonical_rel) {
+            if let Some(deny) = Self::path_denied_with(&canonical_rel, deny_exempt) {
                 return Err(WriteError::PathDenied(format!(
                     "writes to {deny}/** are not allowed"
                 )));
