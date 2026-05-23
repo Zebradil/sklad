@@ -28,6 +28,7 @@ git2 = { workspace = true }
 fs2 = { workspace = true }
 similar = { workspace = true }
 kbmcp-auth = { workspace = true }
+metrics = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

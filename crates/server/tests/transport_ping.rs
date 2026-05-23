@@ -165,8 +165,8 @@ async fn mcp_handshake_and_ping() {
     let tools = list_resp["result"]["tools"]
         .as_array()
         .expect("tools array");
-    // 31 tools registered as of sub-plan 07: 8 read + 11 write + 12 stubs.
-    assert_eq!(tools.len(), 31);
+    // 32 tools registered as of sub-plan 08: 8 read + 11 write + 12 stubs + 1 admin (kb.health).
+    assert_eq!(tools.len(), 32);
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"kb.ping"));
     assert!(names.contains(&"kb.search"));

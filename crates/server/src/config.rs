@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub listen: SocketAddr,
+    /// Localhost-only Prometheus scrape endpoint. Bind to `127.0.0.1:9090` by
+    /// default — only the local Prometheus sidecar (or `curl`) reaches it.
+    pub metrics_listen: SocketAddr,
     pub log_format: LogFormat,
     pub auth_db_path: PathBuf,
     pub kb_path: PathBuf,
@@ -28,6 +31,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             listen: ([127, 0, 0, 1], 8080).into(),
+            metrics_listen: ([127, 0, 0, 1], 9090).into(),
             log_format: LogFormat::Pretty,
             auth_db_path: PathBuf::from("state/auth.sqlite"),
             kb_path: PathBuf::from("../know"),

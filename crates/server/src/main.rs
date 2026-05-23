@@ -1,17 +1,20 @@
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
-use axum::http::StatusCode;
 use axum::routing::get;
 use kbmcp_auth::TokenStore;
 use kbmcp_domain::policy::PolicyConfig;
 use kbmcp_domain::templates::Templates;
 use kbmcp_server::config::{Config, LogFormat};
+use kbmcp_server::health::{ReadyState, healthz, readyz};
 use kbmcp_storage::fs::Root;
 use kbmcp_storage::git::Repo;
 use kbmcp_storage::index::Index;
+use kbmcp_storage::watcher::WatcherSignal;
 use kbmcp_storage::write::WritePipeline;
 use kbmcp_tools::KbMcpHandler;
+use kbmcp_tools::kb::health::HealthState;
 use kbmcp_tools::write::WriteCtx;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -31,6 +34,7 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!(
         listen = %config.listen,
+        metrics_listen = %config.metrics_listen,
         log_format = ?config.log_format,
         auth_db = %config.auth_db_path.display(),
         kb_path = %config.kb_path.display(),
@@ -38,6 +42,9 @@ async fn main() -> anyhow::Result<()> {
         version = %server_version,
         "starting kb-mcp server",
     );
+
+    kbmcp_server::metrics::install(config.metrics_listen)?;
+    tracing::info!(addr = %config.metrics_listen, "metrics endpoint listening");
 
     let token_store = TokenStore::open(&config.auth_db_path)
         .await
@@ -49,12 +56,18 @@ async fn main() -> anyhow::Result<()> {
     let index = Arc::new(Index::open(&config.index_db_path).await?);
     tracing::info!("index database initialized");
 
-    kbmcp_storage::watcher::start_watcher(Arc::clone(&root), Arc::clone(&index))?;
+    let watcher_signal = WatcherSignal::default();
+    let last_lag_ms = Arc::clone(&watcher_signal.last_lag_ms);
+
+    kbmcp_storage::watcher::start_watcher(
+        Arc::clone(&root),
+        Arc::clone(&index),
+        Some(watcher_signal),
+    )?;
     tracing::info!("file watcher started");
 
     kbmcp_storage::reindex::full_reindex(&root, &index).await?;
 
-    // Write pipeline + templates cache for mutating tools (sub-plan 07).
     let repo = Repo::open_or_init(root.path())?;
     let pipeline = WritePipeline::new(
         (*root).clone(),
@@ -73,25 +86,42 @@ async fn main() -> anyhow::Result<()> {
         config.journal_tz.clone(),
     );
 
+    let server_status = kbmcp_server::state::ServerStatus::new(config.kb_path.clone());
+    let health_state = HealthState::new(
+        server_version.clone(),
+        config.kb_path.clone(),
+        Arc::clone(&last_lag_ms),
+    );
+
     let read_tool_count = kbmcp_tools::READ_TOOLS.len() as u32;
     let write_tool_count = kbmcp_tools::WRITE_TOOLS.len() as u32;
     let stub_tool_count = kbmcp_tools::stubs::STUB_TOOLS.len() as u32;
+    let admin_tool_count = kbmcp_tools::ADMIN_TOOLS.len() as u32;
     tracing::info!(
         read_tools = read_tool_count,
         write_tools = write_tool_count,
         stub_tools = stub_tool_count,
-        "tool registry: {read_tool_count} read + {write_tool_count} write + {stub_tool_count} stubs",
+        admin_tools = admin_tool_count,
+        "tool registry: {read_tool_count} read + {write_tool_count} write + {stub_tool_count} stubs + {admin_tool_count} admin",
     );
+
+    spawn_samplers(Arc::clone(&index), config.kb_path.clone());
 
     let ct = tokio_util::sync::CancellationToken::new();
 
+    let handler_root = Arc::clone(&root);
+    let handler_index = Arc::clone(&index);
+    let handler_health = Arc::clone(&health_state);
+    let handler_version = server_version.clone();
+    let handler_ctx = write_ctx;
     let mcp_service = StreamableHttpService::new(
         move || {
             Ok(KbMcpHandler::new_with_write(
-                server_version.clone(),
-                Arc::clone(&root),
-                Arc::clone(&index),
-                write_ctx.clone(),
+                handler_version.clone(),
+                Arc::clone(&handler_root),
+                Arc::clone(&handler_index),
+                handler_ctx.clone(),
+                Some(Arc::clone(&handler_health)),
             ))
         },
         LocalSessionManager::default().into(),
@@ -100,8 +130,14 @@ async fn main() -> anyhow::Result<()> {
 
     let auth = kbmcp_server::auth_layer::AuthLayer::new(token_store);
 
+    let ready_state = ReadyState {
+        index: Arc::clone(&index),
+        status: Arc::clone(&server_status),
+    };
+
     let router = Router::new()
-        .route("/healthz", get(|| async { StatusCode::OK }))
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz).with_state(ready_state))
         .nest_service("/mcp", auth.layer(mcp_service));
 
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
@@ -113,6 +149,54 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!("server shut down");
     Ok(())
+}
+
+fn spawn_samplers(index: Arc<Index>, kb_path: std::path::PathBuf) {
+    let idx = Arc::clone(&index);
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(30));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            if let Ok(n) = idx.entity_count().await {
+                metrics::gauge!("kbmcp_index_entities").set(n as f64);
+            }
+            if let Ok(n) = idx.task_count().await {
+                metrics::gauge!("kbmcp_index_tasks").set(n as f64);
+            }
+        }
+    });
+
+    let kp = kb_path;
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(3600));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            let kp_inner = kp.clone();
+            if let Ok(size) =
+                tokio::task::spawn_blocking(move || dir_size(&kp_inner.join(".git"))).await
+            {
+                metrics::gauge!("kbmcp_git_repo_size_bytes").set(size as f64);
+            }
+        }
+    });
+}
+
+fn dir_size(path: &std::path::Path) -> u64 {
+    let mut total: u64 = 0;
+    let Ok(rd) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    for entry in rd.flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.is_dir() {
+            total = total.saturating_add(dir_size(&entry.path()));
+        } else {
+            total = total.saturating_add(meta.len());
+        }
+    }
+    total
 }
 
 async fn shutdown_signal(ct: tokio_util::sync::CancellationToken) {

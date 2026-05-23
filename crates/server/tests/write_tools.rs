@@ -85,6 +85,7 @@ async fn spawn() -> TestServer {
                 Arc::clone(&r2),
                 Arc::clone(&i2),
                 wc.clone(),
+                None,
             ))
         },
         rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default()

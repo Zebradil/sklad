@@ -19,6 +19,9 @@ use kbmcp_auth::{Scope, TokenIdentity};
 use kbmcp_storage::fs::Root;
 use kbmcp_storage::index::Index;
 use rmcp::ErrorData;
+use sha2::Digest;
+
+use crate::kb::health::HealthState;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
@@ -45,6 +48,9 @@ pub const READ_TOOLS: &[&str] = &[
     "inbox.list",
 ];
 
+/// Admin-scoped tools (require `kb:admin`).
+pub const ADMIN_TOOLS: &[&str] = &["kb.health"];
+
 /// Non-stub write tool names. Used for scope mapping and startup logging.
 /// Stub tool names live in `stubs::STUB_TOOLS` and are also write-scoped.
 pub const WRITE_TOOLS: &[&str] = &[
@@ -65,7 +71,9 @@ pub const WRITE_TOOLS: &[&str] = &[
 /// require `kb:write`. Stubs require `kb:write` so unauth callers do not get
 /// to enumerate them.
 fn required_scope(tool_name: &str) -> Scope {
-    if is_write_tool(tool_name) {
+    if ADMIN_TOOLS.contains(&tool_name) {
+        Scope::KbAdmin
+    } else if is_write_tool(tool_name) {
         Scope::KbWrite
     } else {
         Scope::KbRead
@@ -74,6 +82,23 @@ fn required_scope(tool_name: &str) -> Scope {
 
 fn is_write_tool(tool_name: &str) -> bool {
     WRITE_TOOLS.contains(&tool_name) || stubs::STUB_TOOLS.iter().any(|(name, _)| *name == tool_name)
+}
+
+/// Bounded label value for the `tool` Prometheus label. User-supplied tool
+/// names that don't match any registered tool collapse to `"unknown"` so a
+/// misbehaving client cannot mint unbounded label cardinality.
+fn metric_tool_label(tool_name: &str) -> &'static str {
+    if let Some(n) = READ_TOOLS.iter().find(|n| **n == tool_name) {
+        n
+    } else if let Some(n) = WRITE_TOOLS.iter().find(|n| **n == tool_name) {
+        n
+    } else if let Some(n) = ADMIN_TOOLS.iter().find(|n| **n == tool_name) {
+        n
+    } else if let Some((name, _)) = stubs::STUB_TOOLS.iter().find(|(n, _)| *n == tool_name) {
+        name
+    } else {
+        "unknown"
+    }
 }
 
 fn extract_identity(context: &RequestContext<RoleServer>) -> Option<TokenIdentity> {
@@ -89,6 +114,7 @@ pub struct KbMcpHandler {
     root: Arc<Root>,
     journal_tz: String,
     write_ctx: Option<WriteCtx>,
+    health: Option<Arc<HealthState>>,
     #[allow(dead_code)]
     tool_router: ToolRouter<Self>,
 }
@@ -108,6 +134,7 @@ impl KbMcpHandler {
             root,
             journal_tz,
             write_ctx: None,
+            health: None,
             tool_router: Self::tool_router(),
         }
     }
@@ -119,6 +146,7 @@ impl KbMcpHandler {
         root: Arc<Root>,
         index: Arc<Index>,
         write_ctx: WriteCtx,
+        health: Option<Arc<HealthState>>,
     ) -> Self {
         let journal_tz = write_ctx.journal_tz.clone();
         Self {
@@ -127,6 +155,7 @@ impl KbMcpHandler {
             root,
             journal_tz,
             write_ctx: Some(write_ctx),
+            health,
             tool_router: Self::tool_router(),
         }
     }
@@ -147,6 +176,23 @@ impl KbMcpHandler {
     )]
     fn kb_ping(&self) -> Result<CallToolResult, ErrorData> {
         Ok(ping::ping(&self.server_version))
+    }
+
+    // --- admin tools ------------------------------------------------------
+
+    #[rmcp::tool(
+        name = "kb.health",
+        description = "Admin: structured server status (version, uptime, repo head, watcher lag, last write)."
+    )]
+    async fn kb_health(&self) -> Result<CallToolResult, ErrorData> {
+        let health = self.health.as_ref().ok_or_else(|| {
+            ErrorData::new(
+                ErrorCode::INTERNAL_ERROR,
+                "kb.health is not configured on this server instance".to_owned(),
+                None::<serde_json::Value>,
+            )
+        })?;
+        kb::health::run(&self.index, health).await
     }
 
     // --- read tools -------------------------------------------------------
@@ -495,8 +541,21 @@ impl ServerHandler for KbMcpHandler {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let tool_name = request.name.to_string();
+        let metric_tool = metric_tool_label(&tool_name);
         let scope = required_scope(&tool_name);
         let identity = extract_identity(&context);
+
+        // Hash the normalized JSON args once — used in audit logs as
+        // `args_sha`, so an operator can correlate request lines without
+        // logging raw payloads. The raw body itself is left at TRACE level
+        // inside per-tool handlers.
+        let args_sha = compute_args_sha(request.arguments.as_ref());
+        let request_id = generate_request_id();
+        let dry_run_flag = request
+            .arguments
+            .as_ref()
+            .and_then(|m| m.get("dry_run"))
+            .and_then(|v| v.as_bool());
 
         let (token_id, token_name, scopes_granted) = match &identity {
             Some(id) => (
@@ -511,20 +570,37 @@ impl ServerHandler for KbMcpHandler {
             Some(id) => {
                 if !id.scopes.contains(scope) {
                     tracing::warn!(
+                        %request_id,
                         %token_id,
                         tool = %tool_name,
                         required_scope = %scope,
                         scopes_granted = %scopes_granted,
                         "insufficient scope",
                     );
+                    metrics::counter!(
+                        "kbmcp_requests_total",
+                        "outcome" => "forbidden",
+                    )
+                    .increment(1);
+                    metrics::counter!(
+                        "kbmcp_tool_calls_total",
+                        "tool" => metric_tool,
+                        "outcome" => "forbidden",
+                    )
+                    .increment(1);
                     tracing::info!(
+                        %request_id,
                         %token_id,
                         %token_name,
                         %scopes_granted,
                         tool = %tool_name,
+                        %args_sha,
                         duration_ms = 0_u64,
                         outcome = "forbidden",
                         error_code = Some(-32001),
+                        commit_sha = "",
+                        path = "",
+                        dry_run = dry_run_flag.unwrap_or(false),
                         "tool call",
                     );
                     return Err(ErrorData::new(
@@ -535,15 +611,31 @@ impl ServerHandler for KbMcpHandler {
                 }
             }
             None => {
-                tracing::warn!(tool = %tool_name, "no identity present — rejecting call");
+                tracing::warn!(%request_id, tool = %tool_name, "no identity present — rejecting call");
+                metrics::counter!(
+                    "kbmcp_requests_total",
+                    "outcome" => "unauthorized",
+                )
+                .increment(1);
+                metrics::counter!(
+                    "kbmcp_tool_calls_total",
+                    "tool" => metric_tool,
+                    "outcome" => "unauthorized",
+                )
+                .increment(1);
                 tracing::info!(
+                    %request_id,
                     %token_id,
                     %token_name,
                     %scopes_granted,
                     tool = %tool_name,
+                    %args_sha,
                     duration_ms = 0_u64,
                     outcome = "unauthorized",
                     error_code = Some(-32000),
+                    commit_sha = "",
+                    path = "",
+                    dry_run = dry_run_flag.unwrap_or(false),
                     "tool call",
                 );
                 return Err(ErrorData::new(
@@ -557,27 +649,208 @@ impl ServerHandler for KbMcpHandler {
         let start = std::time::Instant::now();
         let tcc = ToolCallContext::new(self, request, context);
         let result = self.tool_router.call(tcc).await;
-        let duration_ms = start.elapsed().as_millis() as u64;
+        let duration_secs = start.elapsed().as_secs_f64();
+        let duration_ms = (duration_secs * 1000.0) as u64;
 
         let (outcome, error_code) = match &result {
             Ok(r) if r.is_error.unwrap_or(false) => ("tool_error", None),
             Ok(_) => ("success", None),
-            Err(e) => ("error", Some(e.code.0)),
+            Err(e) => match e.code.0 {
+                -32002 => ("conflict", Some(e.code.0)),
+                -32003 => ("policy_violation", Some(e.code.0)),
+                _ => ("error", Some(e.code.0)),
+            },
         };
 
+        // Extract structured `data` fields off the error for richer audit
+        // lines (commit_sha is only emitted from successful writes, not
+        // errors — `path` is what the policy/conflict shapes carry).
+        let (path_field, policy_category) = match &result {
+            Err(e) => match &e.data {
+                Some(d) => (
+                    d.get("path").and_then(|v| v.as_str()).map(|s| s.to_owned()),
+                    d.get("category")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_owned()),
+                ),
+                None => (None, None),
+            },
+            _ => (None, None),
+        };
+
+        // Metric increments. `kbmcp_request_duration_seconds` is the wall
+        // clock for *every* call; `kbmcp_tool_calls_total` is per-tool with
+        // outcome label; `kbmcp_requests_total` is the global outcome
+        // counter; `kbmcp_write_conflicts_total` + `kbmcp_policy_hits_total`
+        // fire only on the matching error kinds.
+        metrics::histogram!(
+            "kbmcp_request_duration_seconds",
+            "tool" => metric_tool,
+        )
+        .record(duration_secs);
+        metrics::counter!(
+            "kbmcp_requests_total",
+            "outcome" => outcome,
+        )
+        .increment(1);
+        metrics::counter!(
+            "kbmcp_tool_calls_total",
+            "tool" => metric_tool,
+            "outcome" => outcome,
+        )
+        .increment(1);
+        if outcome == "conflict" {
+            metrics::counter!(
+                "kbmcp_write_conflicts_total",
+                "tool" => metric_tool,
+            )
+            .increment(1);
+        }
+        if outcome == "policy_violation" {
+            let cat = policy_category.as_deref().unwrap_or("unknown");
+            metrics::counter!(
+                "kbmcp_policy_hits_total",
+                "category" => cat.to_owned(),
+            )
+            .increment(1);
+        }
+
+        // For successful writes, extract commit_sha + path from the structured
+        // payload so the audit log has them on the same line.
+        let (commit_sha, write_path) = match &result {
+            Ok(r) if !r.is_error.unwrap_or(false) => extract_write_fields(r),
+            _ => (None, None),
+        };
+
+        // Update last-write tracking for kb.health. Limited to real mutating
+        // tools — stubs return not_implemented without touching state, so
+        // recording them would make `last_write_outcome` misleading.
+        if WRITE_TOOLS.contains(&tool_name.as_str()) {
+            if let Some(h) = &self.health {
+                h.record_write(&tool_name, outcome);
+            }
+        }
+
         tracing::info!(
+            %request_id,
             %token_id,
             %token_name,
             %scopes_granted,
             tool = %tool_name,
+            %args_sha,
             duration_ms,
             outcome,
             error_code,
+            commit_sha = commit_sha.as_deref().unwrap_or(""),
+            path = path_field.as_deref().or(write_path.as_deref()).unwrap_or(""),
+            dry_run = dry_run_flag.unwrap_or(false),
             "tool call",
         );
 
         result
     }
+}
+
+/// Hash the JSON arguments with key-order normalization so identical payloads
+/// across calls produce identical digests. Returns `""` for empty/missing
+/// args. Used as `args_sha` in the audit log — operators can correlate
+/// request lines without logging raw payloads.
+fn compute_args_sha(args: Option<&rmcp::model::JsonObject>) -> String {
+    let Some(map) = args else {
+        return String::new();
+    };
+    if map.is_empty() {
+        return String::new();
+    }
+    let mut hasher = sha2::Sha256::new();
+    hash_object(&mut hasher, map);
+    hex::encode(hasher.finalize())
+}
+
+/// Stream a canonical JSON encoding of `value` into `hasher` without
+/// materializing the encoding as a `String`. Object keys are sorted; arrays
+/// preserve order; primitives use `serde_json`'s standard encoding.
+fn hash_canonical(hasher: &mut sha2::Sha256, value: &serde_json::Value) {
+    use sha2::Digest;
+    match value {
+        serde_json::Value::Object(map) => hash_object(hasher, map),
+        serde_json::Value::Array(arr) => {
+            hasher.update(b"[");
+            for (i, v) in arr.iter().enumerate() {
+                if i > 0 {
+                    hasher.update(b",");
+                }
+                hash_canonical(hasher, v);
+            }
+            hasher.update(b"]");
+        }
+        other => {
+            // Primitive: rely on serde_json to produce stable scalar encoding.
+            // Use `to_writer` to feed the hasher directly via a Write adapter.
+            let _ = serde_json::to_writer(HasherWrite(hasher), other);
+        }
+    }
+}
+
+fn hash_object(hasher: &mut sha2::Sha256, map: &serde_json::Map<String, serde_json::Value>) {
+    use sha2::Digest;
+    let mut keys: Vec<&String> = map.keys().collect();
+    keys.sort();
+    hasher.update(b"{");
+    for (i, k) in keys.into_iter().enumerate() {
+        if i > 0 {
+            hasher.update(b",");
+        }
+        let _ = serde_json::to_writer(HasherWrite(&mut *hasher), k);
+        hasher.update(b":");
+        hash_canonical(hasher, &map[k]);
+    }
+    hasher.update(b"}");
+}
+
+struct HasherWrite<'a>(&'a mut sha2::Sha256);
+
+impl<'a> std::io::Write for HasherWrite<'a> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        use sha2::Digest;
+        self.0.update(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Short ID for cross-correlating an audit-log line with downstream events.
+/// 8 hex chars of getrandom; collision risk is irrelevant at the call rate.
+fn generate_request_id() -> String {
+    let mut bytes = [0u8; 4];
+    if getrandom::getrandom(&mut bytes).is_err() {
+        // Fall back to a process-local counter — never panic in the audit path.
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let v = COUNTER.fetch_add(1, Ordering::Relaxed);
+        return format!("{v:08x}");
+    }
+    hex::encode(bytes)
+}
+
+/// Extract `commit_sha` and `path` from a successful write tool's structured
+/// content (the `WriteResult` shape from sub-plan 06/07). Returns `(None,
+/// None)` for read tools and any other shape.
+fn extract_write_fields(result: &CallToolResult) -> (Option<String>, Option<String>) {
+    let Some(structured) = &result.structured_content else {
+        return (None, None);
+    };
+    let commit_sha = structured
+        .get("commit_sha")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_owned());
+    let path = structured
+        .get("path")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_owned());
+    (commit_sha, path)
 }
 
 #[cfg(test)]

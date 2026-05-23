@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use notify_debouncer_mini::new_debouncer;
 use tokio::sync::mpsc;
@@ -9,6 +10,15 @@ use crate::fs::Root;
 use crate::index::Index;
 use crate::parse_file;
 use crate::reindex::reindex_subtree;
+
+/// Atomic counters the server crate hands to the watcher so it can publish
+/// liveness signals (last event timestamp + last roundtrip lag) without the
+/// storage crate depending on the server crate's `ServerStatus` type.
+#[derive(Default, Clone)]
+pub struct WatcherSignal {
+    pub last_event_ms: Arc<AtomicU64>,
+    pub last_lag_ms: Arc<AtomicU64>,
+}
 
 #[derive(Debug)]
 pub enum WatchEvent {
@@ -34,10 +44,14 @@ fn should_ignore(path: &Path) -> bool {
     false
 }
 
-pub fn start_watcher(root: Arc<Root>, index: Arc<Index>) -> anyhow::Result<()> {
+pub fn start_watcher(
+    root: Arc<Root>,
+    index: Arc<Index>,
+    signal: Option<WatcherSignal>,
+) -> anyhow::Result<()> {
     let root_path = root.path().to_path_buf();
     let root_path_for_filter = root_path.clone();
-    let (tx, mut rx) = mpsc::channel::<WatchEvent>(256);
+    let (tx, mut rx) = mpsc::channel::<(WatchEvent, Instant)>(256);
     let (init_tx, init_rx) = std::sync::mpsc::channel::<anyhow::Result<()>>();
 
     let handle = tokio::runtime::Handle::try_current()
@@ -80,7 +94,7 @@ pub fn start_watcher(root: Arc<Root>, index: Arc<Index>) -> anyhow::Result<()> {
                             continue;
                         }
                     };
-                    if let Err(e) = handle.block_on(tx.send(ev)) {
+                    if let Err(e) = handle.block_on(tx.send((ev, Instant::now()))) {
                         tracing::error!(error = %e, "watcher channel closed");
                         return;
                     }
@@ -126,7 +140,14 @@ pub fn start_watcher(root: Arc<Root>, index: Arc<Index>) -> anyhow::Result<()> {
         .map_err(|_| anyhow::anyhow!("watcher thread exited before initialization"))??;
 
     tokio::spawn(async move {
-        while let Some(event) = rx.recv().await {
+        while let Some((event, received_at)) = rx.recv().await {
+            let kind_label = match &event {
+                WatchEvent::Changed(_) => "changed",
+                WatchEvent::Removed(_) => "removed",
+                WatchEvent::DirectoryRemoved(_) => "directory_removed",
+                WatchEvent::DirectoryChanged(_) => "directory_changed",
+            };
+            metrics::counter!("kbmcp_watcher_events_total", "kind" => kind_label).increment(1);
             match event {
                 WatchEvent::Changed(abs_path) => {
                     if let Some(rel_path) = root.relative(&abs_path) {
@@ -179,6 +200,15 @@ pub fn start_watcher(root: Arc<Root>, index: Arc<Index>) -> anyhow::Result<()> {
                         }
                     }
                 }
+            }
+            if let Some(sig) = signal.as_ref() {
+                let lag_ms = received_at.elapsed().as_millis() as u64;
+                sig.last_lag_ms.store(lag_ms, Ordering::Relaxed);
+                let now_ms = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                sig.last_event_ms.store(now_ms, Ordering::Relaxed);
             }
         }
     });
