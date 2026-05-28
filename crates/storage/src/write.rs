@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use fs2::FileExt;
 use git2::Signature;
@@ -107,6 +107,56 @@ pub struct WriteOutcome {
 /// Subpaths under the root that the pipeline refuses to mutate.
 pub const DENY_PREFIXES: &[&str] = &["templates", "archive", ".git", ".obsidian", ".trash"];
 
+/// Auto-push hook: shells out to `git push <remote> <branch>` after each
+/// successful commit. Failures are logged at WARN, increment the
+/// `kbmcp_git_auto_push_failures_total` counter, and naturally surface via
+/// `kb.health.kb_repo_unpushed_commits` (which counts commits ahead of the
+/// remote-tracking branch). The pipeline never retries inline.
+#[derive(Debug, Clone)]
+pub struct AutoPushConfig {
+    pub remote: String,
+    pub branch: String,
+    /// Optional override for `GIT_SSH_COMMAND` (e.g. to point at the deploy
+    /// SSH key under `/data/state/git-key`).
+    pub git_ssh_command: Option<String>,
+}
+
+/// Hard ceiling on each `git` shell-out. Without this a hung SSH handshake
+/// (network blip, missing host key, jammed agent) leaks a `git` child plus
+/// a tokio blocking-pool slot per write.
+const GIT_CMD_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Outcome of [`WritePipeline::preflight_remote`]. The variants double as
+/// metric label values so an operator can tell SSH key / host-trust
+/// failures from transient unreachability without grepping logs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreflightOutcome {
+    Ok,
+    /// `auto_push` not configured; nothing to check.
+    NotConfigured,
+    /// `git ls-remote` returned a non-zero exit code (auth/permission/DNS).
+    NonZeroExit,
+    /// The `git` child did not exit within `GIT_CMD_TIMEOUT` and was killed.
+    Timeout,
+    /// The `git` process could not be spawned (binary missing, FD exhaustion).
+    SpawnFailed,
+}
+
+impl PreflightOutcome {
+    pub fn as_label(self) -> &'static str {
+        match self {
+            PreflightOutcome::Ok => "ok",
+            PreflightOutcome::NotConfigured => "not_configured",
+            PreflightOutcome::NonZeroExit => "non_zero_exit",
+            PreflightOutcome::Timeout => "timeout",
+            PreflightOutcome::SpawnFailed => "spawn_failed",
+        }
+    }
+    pub fn is_ok(self) -> bool {
+        matches!(self, PreflightOutcome::Ok | PreflightOutcome::NotConfigured)
+    }
+}
+
 #[derive(Clone)]
 pub struct WritePipeline {
     root: Root,
@@ -116,6 +166,19 @@ pub struct WritePipeline {
     policy_allowlist: Arc<Vec<Regex>>,
     author_name: String,
     author_email: String,
+    auto_push: Option<AutoPushConfig>,
+    /// Serializes background `git push` shell-outs. Without this, two near-
+    /// simultaneous writes spawn racing `git push` children against the
+    /// same remote — the loser logs as failure and is hidden by the next
+    /// `kb_repo_unpushed_commits` tick.
+    push_lock: Arc<Mutex<()>>,
+    /// "A write happened, please push." Set by every caller; cleared by the
+    /// push task before each push attempt. The push task re-runs while the
+    /// flag is set after a push completes, so a commit that lands during an
+    /// in-flight push always gets a trailing push — without this an idle
+    /// gap (no further writes) would leave the trailing commit unpushed
+    /// until `kb_repo_unpushed_commits` surfaces it.
+    push_dirty: Arc<AtomicBool>,
 }
 
 impl WritePipeline {
@@ -136,6 +199,68 @@ impl WritePipeline {
             policy_allowlist,
             author_name,
             author_email,
+            auto_push: None,
+            push_lock: Arc::new(Mutex::new(())),
+            push_dirty: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Enable post-commit `git push`. Errors surface only as logs +
+    /// `kb_repo_unpushed_commits`, never as a `WriteError`.
+    pub fn with_auto_push(mut self, cfg: AutoPushConfig) -> Self {
+        self.auto_push = Some(cfg);
+        self
+    }
+
+    /// Verify the configured remote is reachable. Best-effort: invokes
+    /// `git ls-remote --heads <remote>` and logs a warning on failure so the
+    /// operator notices SSH key / host trust issues at startup rather than
+    /// on the first write. The returned outcome carries a labelled reason
+    /// so the caller can emit per-cause metrics.
+    pub fn preflight_remote(&self) -> PreflightOutcome {
+        let Some(cfg) = self.auto_push.as_ref() else {
+            return PreflightOutcome::NotConfigured;
+        };
+        let mut cmd = std::process::Command::new("git");
+        cmd.current_dir(self.root.path())
+            .args(["ls-remote", "--heads", &cfg.remote])
+            // Hard-disable terminal prompts. `Stdio::null()` already
+            // closes stdin in `run_with_timeout`, but git also probes
+            // `isatty(stderr)` to decide whether to prompt; setting
+            // GIT_TERMINAL_PROMPT=0 makes the refusal explicit and
+            // surfaces a fast error instead of waiting out the timeout.
+            .env("GIT_TERMINAL_PROMPT", "0");
+        if let Some(env) = cfg.git_ssh_command.as_deref() {
+            cmd.env("GIT_SSH_COMMAND", env);
+        }
+        match run_with_timeout(cmd, GIT_CMD_TIMEOUT) {
+            Ok(out) if out.status.success() => PreflightOutcome::Ok,
+            Ok(out) => {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                tracing::warn!(
+                    remote = %cfg.remote,
+                    code = ?out.status.code(),
+                    stderr = %stderr,
+                    "auto_push pre-flight: remote not reachable",
+                );
+                PreflightOutcome::NonZeroExit
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+                tracing::warn!(
+                    remote = %cfg.remote,
+                    error = %e,
+                    "auto_push pre-flight timed out",
+                );
+                PreflightOutcome::Timeout
+            }
+            Err(e) => {
+                tracing::warn!(
+                    remote = %cfg.remote,
+                    error = %e,
+                    "auto_push pre-flight failed to spawn",
+                );
+                PreflightOutcome::SpawnFailed
+            }
         }
     }
 
@@ -780,6 +905,91 @@ impl WritePipeline {
         let _ = FileExt::unlock(&lock_file);
         drop(lock_file);
 
+        // Step 12 (sub-plan 09): best-effort auto_push. Spawned blocking so
+        // network latency doesn't stall the response. Errors are logged and
+        // surface only via kb.health.kb_repo_unpushed_commits.
+        //
+        // The JoinHandle is intentionally dropped: shutdown does NOT wait
+        // for in-flight pushes. SIGTERM mid-push will orphan the `git`
+        // child (still bounded by `GIT_CMD_TIMEOUT`). Acceptable because the
+        // commit is already durable on disk; the next boot re-pushes it via
+        // `kb_repo_unpushed_commits`. Holding shutdown open per write would
+        // fight `stop_grace_period` under the compose supervisor.
+        if let Some(push_cfg) = self.auto_push.clone() {
+            let root_path = self.root.path().to_path_buf();
+            let push_lock = self.push_lock.clone();
+            let push_dirty = self.push_dirty.clone();
+            // Mark "a commit needs pushing" before attempting the lock. If
+            // another push is in flight, it will observe `dirty == true`
+            // after its own push completes and re-run — guaranteeing the
+            // trailing commit always reaches the remote without waiting
+            // for the next write.
+            push_dirty.store(true, Ordering::Release);
+            tokio::task::spawn_blocking(move || {
+                // Coalesce concurrent pushes. When a push is already in
+                // flight, `try_lock` returns `WouldBlock` — drop this
+                // attempt; the in-flight push will see our `push_dirty`
+                // flag and re-run.
+                //
+                // Poisoned mutex: a prior push panicked. Recover the
+                // guard so the queue keeps draining; log + bump failure
+                // counter so the prior panic doesn't stay hidden.
+                let _guard = match push_lock.try_lock() {
+                    Ok(g) => g,
+                    Err(std::sync::TryLockError::WouldBlock) => {
+                        tracing::debug!(
+                            "auto_push: another push in flight; flagged for trailing re-run"
+                        );
+                        metrics::counter!("kbmcp_git_auto_push_coalesced_total").increment(1);
+                        return;
+                    }
+                    Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                        tracing::warn!("auto_push lock poisoned by prior panic; recovering");
+                        metrics::counter!(
+                            "kbmcp_git_auto_push_failures_total",
+                            "reason" => "lock_poisoned",
+                        )
+                        .increment(1);
+                        poisoned.into_inner()
+                    }
+                };
+                // Loop until no commit landed during our push. Bounded by
+                // the rate of writes — under steady write load this would
+                // spin, but the lock is held so callers fall back to the
+                // "another push in flight" path and just set the flag.
+                loop {
+                    // Clear before the push: any concurrent write between
+                    // here and the end of `run_git_push` re-sets the flag
+                    // and forces another iteration. Ordering: AcqRel so
+                    // the clear happens-before the swap below.
+                    push_dirty.store(false, Ordering::Release);
+                    // Catch panics from `run_git_push` so the JoinHandle
+                    // drop does not silently swallow them. The
+                    // spawn_blocking pool itself recovers, but without
+                    // this hook the operator has no visibility into
+                    // recurring panic loops.
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        run_git_push(&root_path, &push_cfg);
+                    }));
+                    if result.is_err() {
+                        tracing::error!("auto_push task panicked");
+                        metrics::counter!(
+                            "kbmcp_git_auto_push_failures_total",
+                            "reason" => "panic",
+                        )
+                        .increment(1);
+                        // Don't loop on panic — the next write will
+                        // re-trigger and the flag is still set.
+                        break;
+                    }
+                    if !push_dirty.load(Ordering::Acquire) {
+                        break;
+                    }
+                    metrics::counter!("kbmcp_git_auto_push_trailing_total").increment(1);
+                }
+            });
+        }
+
         Ok(WriteOutcome {
             new_blob_sha,
             commit_sha: Some(commit_oid.to_string()),
@@ -787,6 +997,115 @@ impl WritePipeline {
             path: rel_str,
         })
     }
+}
+
+fn run_git_push(workdir: &Path, cfg: &AutoPushConfig) {
+    let mut cmd = std::process::Command::new("git");
+    cmd.current_dir(workdir)
+        .args(["push", &cfg.remote, &cfg.branch])
+        .env("GIT_TERMINAL_PROMPT", "0");
+    if let Some(env) = cfg.git_ssh_command.as_deref() {
+        cmd.env("GIT_SSH_COMMAND", env);
+    }
+    match run_with_timeout(cmd, GIT_CMD_TIMEOUT) {
+        Ok(out) if out.status.success() => {
+            tracing::debug!(remote = %cfg.remote, branch = %cfg.branch, "auto_push ok");
+            // Success counter paired with `kbmcp_git_auto_push_failures_total`
+            // so SLO math can compute a push success rate.
+            metrics::counter!("kbmcp_git_auto_push_total").increment(1);
+        }
+        Ok(out) => {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            tracing::warn!(
+                remote = %cfg.remote,
+                branch = %cfg.branch,
+                code = ?out.status.code(),
+                stderr = %stderr,
+                "auto_push failed (kb.health.kb_repo_unpushed_commits will reflect this)",
+            );
+            metrics::counter!("kbmcp_git_auto_push_failures_total", "reason" => "non_zero_exit")
+                .increment(1);
+        }
+        Err(e) => {
+            let reason = if e.kind() == std::io::ErrorKind::TimedOut {
+                "timeout"
+            } else {
+                "spawn"
+            };
+            tracing::warn!(error = %e, reason, "auto_push failed");
+            metrics::counter!("kbmcp_git_auto_push_failures_total", "reason" => reason)
+                .increment(1);
+        }
+    }
+}
+
+/// Run `cmd` with a hard wall-clock timeout. On timeout the child is sent
+/// `Child::kill()` and reaped, and `ErrorKind::TimedOut` is returned.
+///
+/// stdout and stderr are drained on dedicated threads. `wait_with_output`
+/// alone would deadlock if the child writes more than a pipe buffer (~64
+/// KB on Linux) to stderr before exiting — e.g. verbose SSH output during
+/// a hung handshake. Synchronous; call from inside `spawn_blocking`.
+fn run_with_timeout(
+    mut cmd: std::process::Command,
+    timeout: Duration,
+) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdin(Stdio::null())
+        .spawn()?;
+
+    let mut stdout_pipe = child.stdout.take().expect("stdout piped");
+    let mut stderr_pipe = child.stderr.take().expect("stderr piped");
+
+    let stdout_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout_pipe.read_to_end(&mut buf);
+        buf
+    });
+    let stderr_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr_pipe.read_to_end(&mut buf);
+        buf
+    });
+
+    // try_wait + sleep poll. We considered a wait-thread + channel design
+    // to park instead of poll, but that requires sharing the `Child` so
+    // the timeout branch can call `kill()`, and `Child::wait` takes
+    // `&mut self`. The 100 ms cadence costs at most one wake per push and
+    // is dwarfed by the 30 s `GIT_CMD_TIMEOUT`, so the simpler shape wins.
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait()? {
+            Some(s) => break s,
+            None => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    // Pipe-draining threads exit on EOF after kill().
+                    let _ = stdout_thread.join();
+                    let _ = stderr_thread.join();
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        format!("git command exceeded {}s timeout", timeout.as_secs()),
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    };
+
+    let stdout = stdout_thread.join().unwrap_or_default();
+    let stderr = stderr_thread.join().unwrap_or_default();
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 /// Open (or create) `path` without following a symlink in the final component.

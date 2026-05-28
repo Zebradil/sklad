@@ -1,7 +1,10 @@
 # syntax=docker/dockerfile:1.7
 
 # Multi-stage build using cargo-chef for cacheable dependency compilation.
-# Stages: chef (toolchain) → planner (recipe) → builder (cook + build) → runtime (distroless).
+# Stages: chef (toolchain) → planner (recipe) → builder (cook + build) → runtime.
+# Runtime is debian-slim (not distroless) because the auto_push pipeline
+# shells out to `git push` over SSH and the healthcheck shells out to
+# `wget`; both need real binaries in the image.
 ARG RUST_VERSION=1.90
 
 FROM rust:${RUST_VERSION}-slim-bookworm AS chef
@@ -21,8 +24,21 @@ RUN cargo chef cook --release --recipe-path recipe.json
 COPY . .
 RUN cargo build --release -p kbmcp-server
 
-FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        git \
+        openssh-client \
+        wget \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 65532 nonroot \
+    && useradd --system --uid 65532 --gid 65532 --home /home/nonroot --create-home nonroot
 COPY --from=builder /app/target/release/kbmcp-server /usr/local/bin/kb-mcp
 EXPOSE 8080
+# Pin HOME so git/ssh write any incidental files (e.g. `~/.ssh/` perms
+# probes, transient lockfiles) under nonroot's home instead of falling
+# back to `/` and tripping read-only-FS errors at runtime.
+ENV HOME=/home/nonroot
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/local/bin/kb-mcp"]

@@ -14,6 +14,12 @@ pub enum Scope {
 }
 
 impl Scope {
+    /// Every scope variant. Single source of truth — `as_str` and the
+    /// `from_str` parser are exhaustive over this slice, so adding a new
+    /// variant requires extending only this constant. The `match` in
+    /// `as_str` then forces a compile error until the new arm is added.
+    pub const ALL: &'static [Scope] = &[Scope::KbRead, Scope::KbWrite, Scope::KbAdmin];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Scope::KbRead => "kb:read",
@@ -92,6 +98,19 @@ mod tests {
         assert_eq!(s, "kb:read kb:write");
         let parsed = Scopes::from_space_separated(&s).unwrap();
         assert_eq!(parsed, scopes);
+    }
+
+    #[test]
+    fn all_roundtrips_through_as_str_and_from_str() {
+        // Exhaustiveness gate: each variant in `Scope::ALL` must roundtrip
+        // through `as_str` + `FromStr`. Adding a new variant requires
+        // extending `ALL` (otherwise the metadata document silently shrinks)
+        // and the `match` in `as_str` (otherwise the compiler errors).
+        for variant in Scope::ALL {
+            let s = variant.as_str();
+            let parsed: Scope = s.parse().expect("ALL entry parses");
+            assert_eq!(parsed, *variant);
+        }
     }
 
     #[test]

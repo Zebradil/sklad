@@ -1,7 +1,20 @@
-# Local development compose. Production deploy is sub-plan 09.
-# `caddy` and `logto` services are scaffolded as commented blocks; they will
-# be activated and wired up in sub-plan 09 (Caddy as TLS-terminating reverse
-# proxy, Logto as the OAuth IdP for the Claude.ai Custom Connector flow).
+# Production deploy: kb-mcp + Caddy (ACME) + Logto (OAuth 2.1 IdP).
+# See plans/09-deploy-and-oauth.md and docs/operations.md for the full
+# runbook. Required env vars (export or place in deploy/docker/.env):
+#
+#   KB_DOMAIN=kb.example.com
+#   AUTH_DOMAIN=auth.example.com
+#   ADMIN_EMAIL=admin@example.com
+#   LOGTO_DB_PASSWORD=<a strong password>
+#
+# NOTE: compose `.env` does NOT recursively expand variables. Set
+# LOGTO_ENDPOINT as the literal resolved URL — `https://auth.example.com`,
+# not `https://${AUTH_DOMAIN}` — or omit it and let compose substitute the
+# value directly in the service env (see the `logto` service below).
+#
+# Volumes (host paths relative to repo root):
+#   ../../know-mount    — the KB git checkout, owned by UID 65532
+#   ../../state-mount   — auth/index sqlite + git-key, owned by UID 65532
 
 services:
   kb-mcp:
@@ -11,8 +24,17 @@ services:
     image: kb-mcp:dev
     container_name: kb-mcp
     restart: unless-stopped
-    ports:
-      - "8080:8080"
+    # Allow in-flight `git push` (bounded by GIT_CMD_TIMEOUT=30s in
+    # write.rs) to finish before SIGKILL on `docker compose down`. Without
+    # this the default 10s grace + 30s push timeout means routine shutdown
+    # orphans pushes; the commit is durable on disk but the offsite mirror
+    # falls behind until kb_repo_unpushed_commits triggers a retry.
+    # 40s = 30s push timeout + ~10s for spawn + final teardown. If shutdown
+    # arrives while a fresh push is just starting, occasional SIGKILL of
+    # the git child is still expected (and harmless — commit is on disk).
+    stop_grace_period: 40s
+    expose:
+      - "8080"
     volumes:
       # Sub-plan 06 introduced the atomic-write + git2 commit pipeline, so the
       # KB mount is now read-write. Both volumes must be owned by UID 65532
@@ -27,42 +49,114 @@ services:
       - KBMCP_KB_PATH=/data/know
       - KBMCP_AUTH_DB_PATH=/data/state/auth.sqlite
       - KBMCP_INDEX_DB_PATH=/data/state/index.sqlite
-    # healthcheck: added in sub-plan 08 once /healthz exists.
+      - KBMCP_LOG_FORMAT=json
+      # Git auto_push (sub-plan 09). Defaults match the runbook; override
+      # any of these in the deploy `.env` (e.g. AUTO_PUSH=false to disable
+      # push, GIT_BRANCH=staging to push a non-main branch).
+      - KBMCP_GIT__AUTO_PUSH=${AUTO_PUSH:-true}
+      - KBMCP_GIT__REMOTE=${GIT_REMOTE:-origin}
+      - KBMCP_GIT__BRANCH=${GIT_BRANCH:-main}
+      # SSH known_hosts MUST be pre-seeded out of band before first boot:
+      #   ssh-keyscan -H -t ed25519,rsa github.com > state-mount/known_hosts
+      # (verify the fingerprint against https://api.github.com/meta).
+      # `StrictHostKeyChecking=yes` then fails closed on any host-key
+      # mismatch — TOFU (`accept-new`) would lock the first observed key,
+      # which is unsafe if first boot happens during a DNS/MITM event.
+      - GIT_SSH_COMMAND=ssh -i /data/state/git-key -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/data/state/known_hosts
+      # OAuth 2.1 Resource Server (sub-plan 09). The `:?` form makes
+      # `docker compose up` abort with a clear error when these vars are
+      # missing rather than booting kb-mcp with `iss=https:///oidc`,
+      # which would restart-loop on the main.rs bail-out check.
+      - KBMCP_OAUTH__ENABLED=true
+      # NOTE: `/oidc` is the Logto issuer path. Other IdPs use different
+      # paths — Authentik: `/application/o/<slug>/`, Auth0: `/`. Override
+      # KBMCP_OAUTH__ISSUER directly when swapping the IdP.
+      - KBMCP_OAUTH__ISSUER=https://${AUTH_DOMAIN:?AUTH_DOMAIN must be set}/oidc
+      - KBMCP_OAUTH__AUDIENCE=https://${KB_DOMAIN:?KB_DOMAIN must be set}/mcp
+    healthcheck:
+      # `/healthz` is the real liveness signal added in sub-plan 08 —
+      # checks that the HTTP listener is serving, not just that the binary
+      # exists. Requires `wget` in the runtime image (see Dockerfile).
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    networks:
+      - edge
 
-  # caddy:
-  #   # enabled in sub-plan 09
-  #   image: caddy:2
-  #   restart: unless-stopped
-  #   ports:
-  #     - "80:80"
-  #     - "443:443"
-  #     - "443:443/udp"
-  #   volumes:
-  #     - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-  #     - caddy_data:/data
-  #     - caddy_config:/config
-  #   depends_on:
-  #     - kb-mcp
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      - KB_DOMAIN=${KB_DOMAIN}
+      - AUTH_DOMAIN=${AUTH_DOMAIN}
+      - ADMIN_EMAIL=${ADMIN_EMAIL}
+    depends_on:
+      - kb-mcp
+      - logto
+    networks:
+      - edge
 
-  # logto:
-  #   # enabled in sub-plan 09 (IdP choice may change — Authentik / hosted are alternatives)
-  #   image: svhd/logto:latest
-  #   restart: unless-stopped
-  #   environment:
-  #     - DB_URL=postgres://logto:logto@logto-db:5432/logto
-  #   depends_on:
-  #     - logto-db
-  # logto-db:
-  #   image: postgres:16-alpine
-  #   restart: unless-stopped
-  #   environment:
-  #     - POSTGRES_USER=logto
-  #     - POSTGRES_PASSWORD=logto
-  #     - POSTGRES_DB=logto
-  #   volumes:
-  #     - logto_db:/var/lib/postgresql/data
+  logto:
+    # Pinned to a specific version — never `:latest`. A moving tag means
+    # `docker compose pull` during routine maintenance could land a Logto
+    # major bump mid-redeploy and break OAuth flows with no rollback
+    # handle. Bump deliberately + verify against the Logto release notes.
+    image: svhd/logto:1.36.0
+    restart: unless-stopped
+    expose:
+      - "3001"
+    environment:
+      - DB_URL=postgres://logto:${LOGTO_DB_PASSWORD}@logto-db:5432/logto
+      # Compose substitutes ${AUTH_DOMAIN} at parse time, so this works
+      # without LOGTO_ENDPOINT in the `.env` file. Override by exporting
+      # LOGTO_ENDPOINT directly if a non-default scheme/path is needed.
+      - ENDPOINT=${LOGTO_ENDPOINT:-https://${AUTH_DOMAIN}}
+      - PORT=3001
+    depends_on:
+      logto-db:
+        condition: service_healthy
+    networks:
+      - edge
 
-# volumes:
-#   caddy_data:
-#   caddy_config:
-#   logto_db:
+  logto-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    # Postgres takes several seconds to accept connections on first boot;
+    # without an explicit healthcheck `depends_on` only waits for the
+    # container to start, and Logto restart-loops on its first migration.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U logto -d logto"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    environment:
+      - POSTGRES_USER=logto
+      # NOTE: `environment:` leaks into `docker inspect`. Acceptable for a
+      # single-tenant deploy where only the operator has socket access; for
+      # multi-tenant or audited environments switch to compose `secrets:`
+      # backed by an out-of-band file mount.
+      - POSTGRES_PASSWORD=${LOGTO_DB_PASSWORD}
+      - POSTGRES_DB=logto
+    volumes:
+      - logto_db:/var/lib/postgresql/data
+    networks:
+      - edge
+
+volumes:
+  caddy_data:
+  caddy_config:
+  logto_db:
+
+networks:
+  edge:
+    driver: bridge

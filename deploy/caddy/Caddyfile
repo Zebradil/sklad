@@ -1,13 +1,75 @@
-# Caddy reverse-proxy skeleton.
-# Wired up in sub-plan 09: TLS via ACME, reverse_proxy to kb-mcp:8080,
-# /.well-known/oauth-protected-resource served from the kb-mcp upstream.
+# Caddy reverse-proxy for the kb-mcp deployment (sub-plan 09).
 #
-# Example shape (commented until sub-plan 09):
+# Two public hostnames, both ACME-issued via Let's Encrypt:
+#   - kb.<domain>    → kb-mcp:8080  (MCP transport + RFC 9728 metadata)
+# `/readyz`, `/healthz`, and `/metrics` are intentionally kept inside the
+# compose network. The Docker healthcheck hits `/healthz` over the local
+# bridge; scrape `/readyz` and `/metrics` via Prometheus or
+# `docker compose exec`, not from the public edge.
+#   - auth.<domain>  → logto:3001   (OAuth 2.1 authorization server)
 #
-# kb.example.com {
-#     encode zstd gzip
-#     reverse_proxy kb-mcp:8080 {
-#         header_up Host {host}
-#         header_up X-Forwarded-Proto {scheme}
-#     }
-# }
+# Substitute KB_DOMAIN, AUTH_DOMAIN, and ADMIN_EMAIL via Caddy environment
+# variables at run time (compose passes them through). Metrics on :9090 are
+# intentionally NOT proxied — they stay inside the compose network.
+
+{
+    # ADMIN_EMAIL must be set in the compose env. The placeholder default
+    # makes the misconfiguration loud — Let's Encrypt rejects the bogus
+    # value and ACME fails at startup, rather than silently registering
+    # with an empty contact and missing expiry warnings later.
+    email {$ADMIN_EMAIL:UNSET-set-ADMIN_EMAIL-in-env}
+    # ACME endpoint. Defaults to Let's Encrypt production; set ACME_CA to
+    # `https://acme-staging-v02.api.letsencrypt.org/directory` during a
+    # first-time deploy to avoid burning the rate-limit quota.
+    acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+}
+
+{$KB_DOMAIN} {
+    encode zstd gzip
+
+    # MCP endpoint and the RFC 9728 metadata document. `/healthz`,
+    # `/readyz`, and `/metrics` are NOT proxied — they stay inside the
+    # compose network. Both halves are wrapped in `handle` blocks so the
+    # allowlist and the catch-all share a single, deterministic routing
+    # branch — `handle` is exclusive, unlike top-level directives which
+    # Caddy re-orders by built-in priority.
+    @public path /mcp /mcp/* /.well-known/oauth-protected-resource
+
+    handle @public {
+        reverse_proxy kb-mcp:8080 {
+            header_up Host {host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    handle {
+        respond "not found" 404
+    }
+}
+
+{$AUTH_DOMAIN} {
+    encode zstd gzip
+
+    # Logto exposes the admin UI under /console AND the admin REST API
+    # under /api. Both must stay off the public edge — leaving /api open
+    # would expose admin endpoints (tenant config, user management, DCR
+    # token issuance) to brute-force and CVE-fishing, even though they
+    # require auth. Supported admin access is via SSH port-forward to the
+    # logto container (`ssh -L 3001:logto:3001 deploy-host`, then
+    # http://localhost:3001/console). To allow direct admin from a fixed
+    # range, swap these handles for a `@admin remote_ip <cidr>` matcher +
+    # `reverse_proxy` branch.
+    handle /console* {
+        respond "not found" 404
+    }
+    handle /api* {
+        respond "not found" 404
+    }
+
+    handle {
+        reverse_proxy logto:3001 {
+            header_up Host {host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+}

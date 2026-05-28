@@ -1,0 +1,86 @@
+# Sub-plan 09 — build + publish a production Docker image to GHCR on every
+# semver tag push (e.g. v0.1.0). The semver tag becomes the image tag; the
+# pushed manifest also gets `latest` for convenience. Local builds via
+# `docker compose build` are unaffected.
+
+name: release
+
+on:
+  push:
+    tags:
+      # Stable: vX.Y.Z. Pre-release: vX.Y.Z-<suffix> with a non-empty
+      # alphanumeric suffix (rules out vX.Y.Z- with trailing hyphen, which
+      # would otherwise reach the stable branch and alias garbage to :latest).
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      # Per semver §9, pre-release identifiers may contain `[0-9A-Za-z-]`
+      # joined by `.`. The first char is constrained so `v1.0.0-` (empty
+      # suffix) is still rejected by the glob.
+      - "v[0-9]+.[0-9]+.[0-9]+-[0-9A-Za-z][0-9A-Za-z.-]*"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Derive image tag
+        id: tag
+        run: |
+          ref="${GITHUB_REF#refs/tags/v}"
+          echo "version=${ref}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          # Pre-release tags (vX.Y.Z-rc1, -beta, etc.) must NOT clobber
+          # `:latest`. Malformed shapes (e.g. `v1.0.0-`) are rejected by
+          # the `on.push.tags` glob above, so anything reaching this point
+          # is a well-formed semver tag.
+          if [[ "${ref}" =~ -.+ ]]; then
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build + push (stable)
+        if: steps.tag.outputs.is_prerelease == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.tag.outputs.image }}:${{ steps.tag.outputs.version }}
+            ${{ steps.tag.outputs.image }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Pin provenance/SBOM explicitly so behavior does not drift with
+          # buildx defaults. Provenance attestations + SBOM are written
+          # alongside the image manifest on GHCR.
+          provenance: mode=max
+          sbom: true
+
+      - name: Build + push (pre-release)
+        if: steps.tag.outputs.is_prerelease == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.tag.outputs.image }}:${{ steps.tag.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: mode=max
+          sbom: true

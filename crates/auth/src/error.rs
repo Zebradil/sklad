@@ -8,7 +8,17 @@ pub enum AuthError {
     Malformed,
     Unknown,
     Revoked,
-    InsufficientScope { required: Scope, granted: String },
+    Expired,
+    InvalidIssuer,
+    InvalidAudience,
+    /// Signature did not verify against the JWK identified by `kid`. Kept
+    /// distinct from [`AuthError::Malformed`] so metrics/logs separate
+    /// attack-shaped failures from structurally bad tokens.
+    InvalidSignature,
+    InsufficientScope {
+        required: Scope,
+        granted: String,
+    },
     Internal(String),
 }
 
@@ -19,6 +29,10 @@ impl fmt::Display for AuthError {
             AuthError::Malformed => write!(f, "malformed authorization header"),
             AuthError::Unknown => write!(f, "unknown token"),
             AuthError::Revoked => write!(f, "token has been revoked"),
+            AuthError::Expired => write!(f, "token expired"),
+            AuthError::InvalidIssuer => write!(f, "token issuer not accepted"),
+            AuthError::InvalidAudience => write!(f, "token audience not accepted"),
+            AuthError::InvalidSignature => write!(f, "token signature invalid"),
             AuthError::InsufficientScope { required, granted } => write!(
                 f,
                 "insufficient scope: required {required}, granted [{granted}]"
@@ -37,6 +51,10 @@ impl AuthError {
             AuthError::Malformed => "malformed_token",
             AuthError::Unknown => "unknown_token",
             AuthError::Revoked => "revoked_token",
+            AuthError::Expired => "expired_token",
+            AuthError::InvalidIssuer => "invalid_issuer",
+            AuthError::InvalidAudience => "invalid_audience",
+            AuthError::InvalidSignature => "invalid_signature",
             AuthError::InsufficientScope { .. } => "insufficient_scope",
             AuthError::Internal(_) => "internal_error",
         }

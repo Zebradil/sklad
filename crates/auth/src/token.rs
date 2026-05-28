@@ -4,7 +4,11 @@ use rand::Rng;
 
 use crate::scope::Scopes;
 
-const TOKEN_PREFIX: &str = "kbsk_";
+/// Marker prefix on every bearer token plaintext. Exposed so the HTTP
+/// auth layer can dispatch `kbsk_…` strings to the bearer store and
+/// route everything else to the OAuth JWKS verifier without duplicating
+/// the literal.
+pub const TOKEN_PREFIX: &str = "kbsk_";
 const ID_LEN: usize = 8;
 const SECRET_BYTES: usize = 32;
 // base64url-no-pad encoding of 32 bytes produces ceil(32*4/3) = 43 characters

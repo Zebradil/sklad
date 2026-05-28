@@ -77,13 +77,149 @@ bounded enums (`tool`, `outcome`, `kind`, `category`).
 Two files matter:
 
 - `state/auth.sqlite` — token DB. Small, copy nightly.
-  Lost: regenerate tokens via the CLI; clients re-pair.
+  **Losing it effectively revokes every bearer token** — Claude Code and
+  scripts will start getting 401s and need to re-pair via `kb-mcp token
+  create`. Include this file in the off-site rsync (it's already an
+  SQLite file safe to copy while idle; for hot copies, snap via `sqlite3
+  .backup` to avoid torn writes).
 - `state/index.sqlite` — search index. **Disposable.** On loss, delete it
   and restart; the server reindexes from the KB git tree on boot.
+- `state/git-key` — SSH deploy key used by `auto_push`. Treat like any
+  other private key; back it up out-of-band (e.g. password manager).
 
-The KB itself (`/data/know`) is a git working tree — push it to a remote
-for off-site backup. The deploy compose file does not auto-push; sub-plan
-09 adds an optional post-commit push hook.
+The KB itself (`/data/know`) is a git working tree. When `KBMCP_GIT__AUTO_PUSH=true`
+(sub-plan 09 default) every successful commit is pushed to the configured
+remote within ~1s; `kb.health.kb_repo_unpushed_commits` surfaces any
+push failures (e.g. non-fast-forward when Obsidian Sync pushed in
+parallel).
+
+### Suggested rsync target
+
+```sh
+# Daily — runs on the VPS, ships to off-site box.
+rsync -av --delete /srv/know/state-mount/auth.sqlite \
+                   /srv/know/state-mount/git-key \
+                   backup@offsite.example:/backups/kb-mcp/
+```
+
+## VPS provisioning runbook (first-time setup)
+
+Sub-plan 09 ships kb-mcp behind Caddy + Logto on a small VPS (1 vCPU /
+1 GB RAM is plenty for a single user). Follow these steps in order.
+
+### 1. DNS
+
+Point two A records (or AAAA + A pairs) at the VPS:
+
+- `kb.<domain>` — MCP transport (Claude.ai Custom Connector hits this)
+- `auth.<domain>` — Logto authorization server (browser flow)
+
+ACME validation runs before Caddy can serve traffic, so the DNS records
+**must** propagate before `docker compose up`. If they don't, Caddy
+retries with backoff; on the first deploy that means burning rate-limit
+quota at Let's Encrypt. Use the staging CA (commented in
+`deploy/caddy/Caddyfile`) until you've confirmed DNS works.
+
+### 2. Repository + volume layout
+
+```sh
+# On the VPS:
+ssh root@<vps>
+adduser --disabled-password know
+su - know
+
+git clone https://github.com/zebradil/know-mcp.git /srv/know/know-mcp
+cd /srv/know/know-mcp/deploy/docker
+
+# Clone the personal KB into the bind-mount path.
+git clone git@github.com:<you>/know.git /srv/know/know-mount
+mkdir -p /srv/know/state-mount
+
+# Distroless nonroot UID owns both mounts.
+sudo chown -R 65532:65532 /srv/know/know-mount /srv/know/state-mount
+```
+
+### 3. SSH deploy key for auto_push
+
+```sh
+ssh-keygen -t ed25519 -f /srv/know/state-mount/git-key -N ""
+sudo chown 65532:65532 /srv/know/state-mount/git-key /srv/know/state-mount/git-key.pub
+# Add the public half as a deploy key on the GitHub repo (write access).
+cat /srv/know/state-mount/git-key.pub
+# Trust github.com's host keys on first use. Pin both ed25519 and rsa so
+# the StrictHostKeyChecking=yes setting in compose.yml's GIT_SSH_COMMAND
+# matches whichever key type the server negotiates. Verify the
+# fingerprints printed below against https://api.github.com/meta before
+# trusting them — otherwise this is plain TOFU.
+ssh-keyscan -t ed25519,rsa -H github.com >> /srv/know/state-mount/known_hosts
+sudo chown 65532:65532 /srv/know/state-mount/known_hosts
+```
+
+### 4. Environment
+
+```sh
+cp .env.example .env   # if a sample lands in-repo; otherwise create it
+$EDITOR .env
+# Set:
+#   KB_DOMAIN, AUTH_DOMAIN, ADMIN_EMAIL,
+#   LOGTO_DB_PASSWORD (random ≥32 chars),
+#   LOGTO_ENDPOINT=https://${AUTH_DOMAIN}
+```
+
+> **Nested-config env vars use `__` (double underscore) as separator.**
+> The Figment loader is configured with `Env::prefixed("KBMCP_").split("__")`,
+> so `KBMCP_GIT__AUTO_PUSH`, `KBMCP_OAUTH__ISSUER`, etc. map to the nested
+> TOML keys. Single-underscore variants like `KBMCP_GIT_AUTO_PUSH` are
+> **silently ignored** — double-check spelling when a config knob appears
+> to have no effect.
+
+> **Runtime image (`debian:bookworm-slim`) carries `git`, `openssh-client`,
+> `wget`, `ca-certificates`.** Track Debian security advisories for these
+> packages and rebuild + redeploy the image on each release tag — the
+> GHCR `release.yml` workflow handles the rebuild, but stale running
+> containers do not auto-update. Plan a redeploy cadence (e.g. monthly,
+> plus immediate on critical CVEs).
+
+### 5. Bring it up
+
+```sh
+docker compose up -d kb-mcp logto-db logto caddy
+docker compose logs -f caddy   # watch ACME issuance
+```
+
+### 6. First bearer token (bootstrap)
+
+The OAuth path covers Claude.ai. Claude Code on a laptop still uses bearer
+tokens — issue one inside the container:
+
+```sh
+docker compose run --rm kb-mcp /kb-mcp token create \
+  --name bootstrap --scopes kb:read,kb:write
+# kbsk_… (capture this; it's printed once)
+```
+
+### 7. Configure Logto + Claude.ai
+
+Open `https://auth.<domain>` in a browser; complete Logto's first-run
+wizard. Create an API resource with identifier
+`https://kb.<domain>/mcp` and scopes `kb:read`, `kb:write`, `kb:admin`.
+Enable Dynamic Client Registration with an admin-gated registration
+token (Logto admin console → Applications → DCR settings). In Claude.ai
+add a Custom Connector pointing at `https://kb.<domain>/mcp`; the
+browser completes the OAuth flow and the connector should list all 32
+tools within a few seconds.
+
+### 8. Verify
+
+```sh
+curl -s https://kb.<domain>/healthz                         # → ok
+curl -s https://kb.<domain>/.well-known/oauth-protected-resource | jq .
+```
+
+In a Claude.ai conversation, run `kb.ping`, `kb.search "test"`, and
+`inbox.capture` with a benign body. Verify the commit appeared on the git
+remote within a few seconds (`git log -1 origin/main` from the KB
+checkout).
 
 ## Common failures
 
@@ -116,6 +252,37 @@ Fix: restart the server.
 Symptom: client gets HTTP 401 with `WWW-Authenticate: Bearer`.
 
 Fix: issue a fresh token via `kb-mcp token create` and update the client.
+
+### "Caddy stuck on ACME"
+
+Symptom: `caddy` container logs `acme: error presenting token` or 503s
+on first hit.
+
+Fix: confirm `kb.<domain>` and `auth.<domain>` both resolve to the VPS's
+public IP from a third-party network. The ACME HTTP-01 challenge needs
+port 80 reachable. If you exhausted Let's Encrypt's rate limit, switch
+to the staging CA (commented in the Caddyfile) until DNS settles.
+
+### "auto_push failed: non-fast-forward"
+
+Symptom: `kb.health.kb_repo_unpushed_commits` climbs; logs show
+`auto_push failed … rejected`. Cause: Obsidian Sync (or a manual
+edit) pushed to the same branch first.
+
+Fix: `cd /srv/know/know-mount && git pull --rebase origin main && git push`.
+v1 does **not** auto-rebase: surfacing the conflict is preferred over
+silent merges that might disturb hand-authored commits.
+
+### "JWKS fetch failed"
+
+Symptom: every Claude.ai call returns 401 with
+`code=unknown_token`; logs show `fetching JWKS: …`.
+
+Fix: confirm `auth.<domain>` is reachable from the `kb-mcp` container
+on the compose network (`docker compose exec kb-mcp curl
+https://auth.<domain>/oidc/.well-known/jwks.json`). When Logto restarts
+keys may rotate — wait for `KBMCP_OAUTH__JWKS_REFRESH_SECONDS` (default
+15 min) or `docker compose restart kb-mcp`.
 
 ## Audit-log verification
 

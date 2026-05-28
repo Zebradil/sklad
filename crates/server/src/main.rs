@@ -3,16 +3,19 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::routing::get;
-use kbmcp_auth::TokenStore;
+use kbmcp_auth::{JwksCache, OauthConfig, Scope, TokenStore};
 use kbmcp_domain::policy::PolicyConfig;
 use kbmcp_domain::templates::Templates;
 use kbmcp_server::config::{Config, LogFormat};
 use kbmcp_server::health::{ReadyState, healthz, readyz};
+use kbmcp_server::well_known::{
+    MetadataBody, ProtectedResourceMetadata, metadata as oauth_metadata,
+};
 use kbmcp_storage::fs::Root;
 use kbmcp_storage::git::Repo;
 use kbmcp_storage::index::Index;
 use kbmcp_storage::watcher::WatcherSignal;
-use kbmcp_storage::write::WritePipeline;
+use kbmcp_storage::write::{AutoPushConfig, PreflightOutcome, WritePipeline};
 use kbmcp_tools::KbMcpHandler;
 use kbmcp_tools::kb::health::HealthState;
 use kbmcp_tools::write::WriteCtx;
@@ -69,7 +72,7 @@ async fn main() -> anyhow::Result<()> {
     kbmcp_storage::reindex::full_reindex(&root, &index).await?;
 
     let repo = Repo::open_or_init(root.path())?;
-    let pipeline = WritePipeline::new(
+    let mut pipeline = WritePipeline::new(
         (*root).clone(),
         Arc::new(Mutex::new(repo)),
         (*index).clone(),
@@ -77,6 +80,39 @@ async fn main() -> anyhow::Result<()> {
         "kb-mcp".to_owned(),
         "noreply@kb-mcp.local".to_owned(),
     );
+    if config.git.auto_push {
+        let cfg = AutoPushConfig {
+            remote: config.git.remote.clone(),
+            branch: config.git.branch.clone(),
+            git_ssh_command: std::env::var("GIT_SSH_COMMAND").ok(),
+        };
+        pipeline = pipeline.with_auto_push(cfg);
+        // Pre-flight verifies the remote is reachable; warn-only so the
+        // operator notices SSH key / host-trust issues at startup. Detached:
+        // `git ls-remote` has a 30s wall clock, and `await`-ing it here would
+        // delay the HTTP listener bind by the same window. The JoinHandle is
+        // discarded — the task continues to run and logs its own result.
+        let preflight_pipeline = pipeline.clone();
+        let remote = config.git.remote.clone();
+        let branch = config.git.branch.clone();
+        tokio::task::spawn_blocking(move || {
+            let outcome: PreflightOutcome = preflight_pipeline.preflight_remote();
+            tracing::info!(
+                remote = %remote,
+                branch = %branch,
+                preflight = %outcome.as_label(),
+                "git auto_push pre-flight complete",
+            );
+            // Per-reason label so an operator can tell SSH key/host-trust
+            // misconfig (non_zero_exit) from a transient outage (timeout)
+            // or missing git binary (spawn_failed).
+            metrics::counter!(
+                "kbmcp_git_preflight_total",
+                "result" => outcome.as_label(),
+            )
+            .increment(1);
+        });
+    }
     let templates = Arc::new(Templates::load(root.path()));
     let write_ctx = WriteCtx::new(
         pipeline,
@@ -128,17 +164,76 @@ async fn main() -> anyhow::Result<()> {
         StreamableHttpServerConfig::default().with_cancellation_token(ct.child_token()),
     );
 
-    let auth = kbmcp_server::auth_layer::AuthLayer::new(token_store);
+    // OAuth Resource-Server wiring. When enabled the AuthLayer dispatches
+    // JWTs to the JWKS cache; bearer kbsk_… tokens keep flowing through the
+    // existing store. The protected-resource metadata document is served at
+    // /.well-known/oauth-protected-resource and advertised in the
+    // WWW-Authenticate header on 401s from the OAuth path.
+    let mut auth = kbmcp_server::auth_layer::AuthLayer::new(token_store);
+    let oauth_metadata_doc = if config.oauth.enabled {
+        // Fail closed: an enabled-but-empty OAuth section would silently
+        // 401 every request with no diagnostic. Collect all missing
+        // fields in one pass so the operator gets the full list, not one
+        // restart per missing field.
+        let missing: Vec<&str> = [
+            ("issuer", &config.oauth.issuer),
+            ("audience", &config.oauth.audience),
+            ("resource_url", &config.oauth.resource_url),
+            ("jwks_uri", &config.oauth.jwks_uri),
+            ("resource_metadata_url", &config.oauth.resource_metadata_url),
+        ]
+        .into_iter()
+        .filter_map(|(name, v)| v.is_empty().then_some(name))
+        .collect();
+        if !missing.is_empty() {
+            anyhow::bail!(
+                "oauth.enabled=true but the following oauth.* fields are empty (or could not be derived): {}",
+                missing.join(", "),
+            );
+        }
+        let oauth_cfg = OauthConfig {
+            issuer: config.oauth.issuer.clone(),
+            audience: config.oauth.audience.clone(),
+            jwks_uri: config.oauth.jwks_uri.clone(),
+            jwks_refresh: Duration::from_secs(config.oauth.jwks_refresh_seconds),
+        };
+        let cache = JwksCache::new(oauth_cfg).map_err(|e| anyhow::anyhow!("{e}"))?;
+        auth = auth.with_oauth(cache, config.oauth.resource_metadata_url.clone());
+        let doc = ProtectedResourceMetadata {
+            resource: config.oauth.resource_url.clone(),
+            authorization_servers: vec![config.oauth.issuer.clone()],
+            bearer_methods_supported: vec!["header".to_owned()],
+            scopes_supported: Scope::ALL.iter().map(|s| s.as_str().to_owned()).collect(),
+            resource_documentation: config.oauth.documentation_url.clone(),
+        };
+        tracing::info!(
+            issuer = %config.oauth.issuer,
+            audience = %config.oauth.audience,
+            "OAuth 2.1 Resource Server enabled",
+        );
+        // Precompute the JSON body so every discovery hit serves cached
+        // bytes — no clone + serde re-serialize per request.
+        Some(MetadataBody::new(&doc))
+    } else {
+        None
+    };
 
     let ready_state = ReadyState {
         index: Arc::clone(&index),
         status: Arc::clone(&server_status),
     };
 
-    let router = Router::new()
+    let mut router = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz).with_state(ready_state))
         .nest_service("/mcp", auth.layer(mcp_service));
+
+    if let Some(body) = oauth_metadata_doc {
+        router = router.route(
+            "/.well-known/oauth-protected-resource",
+            get(oauth_metadata).with_state(body),
+        );
+    }
 
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
