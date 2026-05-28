@@ -167,9 +167,9 @@ mod tests {
 
     #[test]
     fn is_template() {
-        let (dir, root) = setup();
-        assert!(root.is_template(&dir.path().join("templates/daily.md")));
-        assert!(!root.is_template(&dir.path().join("projects/test.md")));
+        let (_dir, root) = setup();
+        assert!(root.is_template(&root.path().join("templates/daily.md")));
+        assert!(!root.is_template(&root.path().join("projects/test.md")));
     }
 
     #[test]
