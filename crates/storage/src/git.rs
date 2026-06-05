@@ -40,6 +40,20 @@ impl Repo {
         Ok(Self { inner, workdir })
     }
 
+    /// Open an existing git repository at `root`. Unlike [`Self::open_or_init`]
+    /// this does not create one — callers that require an already-initialized
+    /// project (e.g. the server boot path, gated by
+    /// [`crate::bootstrap::check`]) use this so a missing repo surfaces as an
+    /// error instead of being silently initialized.
+    pub fn open(root: &Path) -> Result<Self, GitError> {
+        let inner = Repository::open(root)?;
+        let workdir = inner
+            .workdir()
+            .ok_or_else(|| GitError::InvalidPath("bare repo not supported".into()))?
+            .to_path_buf();
+        Ok(Self { inner, workdir })
+    }
+
     pub fn workdir(&self) -> &Path {
         &self.workdir
     }

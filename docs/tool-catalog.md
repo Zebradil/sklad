@@ -20,9 +20,15 @@ is missing an entry below.
 
 ### `kb.list`
 - **Description**: List entities of a given kind. Pagination via opaque cursors. The aliases `project`/`area` expand to include their `_dir` form.
-- **Args**: `{ kind: string, status?: string, tags?: string[], since?: string (YYYY-MM-DD), limit?: number, cursor?: string }`
+- **Args**: `{ kind: Kind, status?: string, tags?: string[], since?: string (YYYY-MM-DD), limit?: number, cursor?: string }` — `kind` is a schema enum; call `kb.kinds` for the values.
 - **Returns**: `Page<EntitySummary>` — `{ items, next_cursor? }`.
-- **Errors**: `-32602` invalid args (incl. malformed cursor); `-32603` internal.
+- **Errors**: `-32602` invalid args (incl. malformed cursor / unknown kind); `-32603` internal.
+
+### `kb.kinds`
+- **Description**: Enumerate every entity kind accepted by `kb.list` / `kb.search`, with descriptions and alias expansion. No args.
+- **Args**: `{}`
+- **Returns**: `{ kinds: { name: string, description: string, expands_to: string[] }[] }`.
+- **Errors**: `-32603` internal.
 
 ### `kb.get`
 - **Description**: Fetch an entity by path OR `{kind, slug}`. Returns `null` if missing.
@@ -137,4 +143,4 @@ them, but every call returns `not_implemented` with structured
 
 ## Total surface
 
-8 read + 11 write + 1 admin + 12 stubs = **32 tools**.
+9 read + 11 write + 1 admin + 12 stubs = **33 tools**.

@@ -72,15 +72,7 @@ pub async fn run(
     }
 
     // Create from template.
-    let mut vars: HashMap<&str, String> = HashMap::new();
-    vars.insert("today", date.clone());
-    vars.insert("date", date.clone());
-    vars.insert("title", date.clone());
-
-    let body = ctx
-        .templates
-        .render("daily", &vars)
-        .unwrap_or_else(|_| default_journal_body(&date));
+    let body = render_daily_body(ctx, &date);
 
     // Ensure parent directories exist on disk before the pipeline tries to
     // resolve the write path (the pipeline canonicalizes the parent, which
@@ -110,4 +102,46 @@ pub async fn run(
 
 fn default_journal_body(date: &str) -> String {
     format!("---\ntags: [journal]\n---\n\n# {date}\n\n## Tasks\n\n## Notes\n")
+}
+
+/// Render the `daily` journal template for `date`, falling back to a built-in
+/// body when the template is missing or fails to render. Shared by
+/// `journal.get_or_create_today` and the create-if-missing path of
+/// `journal.append` so both seed identical entries.
+pub(crate) fn render_daily_body(ctx: &WriteCtx, date: &str) -> String {
+    let mut vars: HashMap<&str, String> = HashMap::new();
+    vars.insert("today", date.to_owned());
+    vars.insert("date", date.to_owned());
+    vars.insert("title", date.to_owned());
+    ctx.templates
+        .render("daily", &vars)
+        .unwrap_or_else(|_| default_journal_body(date))
+}
+
+/// Whether `date`'s journal entry exists, checking the index first and then the
+/// filesystem (force-indexing it if found on disk but missing from the index,
+/// matching `run`'s stale-index fallback). Returns `false` only when the entry
+/// is absent from both.
+pub(crate) async fn journal_exists(ctx: &WriteCtx, date: &str) -> Result<bool, ErrorData> {
+    let path = journal_path_for(date);
+    if ctx
+        .index
+        .get_entity(&path)
+        .await
+        .map_err(error::internal)?
+        .is_some()
+    {
+        return Ok(true);
+    }
+    let abs = ctx.root.path().join(&path);
+    if abs.exists() {
+        let rel = PathBuf::from(&path);
+        if let Ok((entity, tasks)) = kbmcp_storage::parse_file(&ctx.root, &abs, &rel) {
+            if let Err(e) = ctx.index.upsert_entity(&entity, &tasks).await {
+                tracing::warn!(error = %e, path = %path, "failed to index journal file");
+            }
+        }
+        return Ok(true);
+    }
+    Ok(false)
 }

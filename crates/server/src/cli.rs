@@ -1,6 +1,9 @@
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand};
 use kbmcp_auth::{Scope, Scopes, TokenStore};
 use kbmcp_server::config::Config;
+use kbmcp_storage::bootstrap;
 
 #[derive(Parser)]
 #[command(name = "kb-mcp", about = "Knowledge-base MCP server CLI")]
@@ -11,6 +14,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Initialize a knowledge-base project directory (git repo, required
+    /// directories, and .gitignore). Idempotent.
+    Init {
+        /// KB directory to initialize. Defaults to the configured `kb_path`.
+        #[arg(long)]
+        path: Option<PathBuf>,
+    },
     /// Manage bearer tokens
     Token {
         #[command(subcommand)]
@@ -42,19 +52,38 @@ enum TokenAction {
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let config = Config::load()?;
-    let store = TokenStore::open(&config.auth_db_path)
-        .await
-        .map_err(anyhow::Error::from)?;
-    store.migrate().await.map_err(anyhow::Error::from)?;
 
     match cli.command {
-        Commands::Token { action } => match action {
-            TokenAction::Create { name, scopes } => cmd_create(&store, &name, &scopes).await?,
-            TokenAction::List => cmd_list(&store).await?,
-            TokenAction::Revoke { id } => cmd_revoke(&store, &id).await?,
-        },
+        Commands::Init { path } => cmd_init(path.unwrap_or(config.kb_path))?,
+        Commands::Token { action } => {
+            // Only token operations need the auth database.
+            let store = TokenStore::open(&config.auth_db_path)
+                .await
+                .map_err(anyhow::Error::from)?;
+            store.migrate().await.map_err(anyhow::Error::from)?;
+            match action {
+                TokenAction::Create { name, scopes } => cmd_create(&store, &name, &scopes).await?,
+                TokenAction::List => cmd_list(&store).await?,
+                TokenAction::Revoke { id } => cmd_revoke(&store, &id).await?,
+            }
+        }
     }
 
+    Ok(())
+}
+
+fn cmd_init(path: PathBuf) -> anyhow::Result<()> {
+    // Ensure the directory exists before bootstrapping into it.
+    std::fs::create_dir_all(&path)?;
+    let actions = bootstrap::init(&path).map_err(anyhow::Error::from)?;
+    if actions.is_empty() {
+        println!("Already initialized: {}", path.display());
+    } else {
+        println!("Initialized KB project at {}:", path.display());
+        for action in actions {
+            println!("  - {action}");
+        }
+    }
     Ok(())
 }
 

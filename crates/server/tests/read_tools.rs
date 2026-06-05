@@ -282,6 +282,50 @@ async fn kb_list_with_status_filter() {
 }
 
 #[tokio::test]
+async fn kb_kinds_lists_full_set() {
+    let server = spawn_with_fixture().await;
+    let resp = server.call("kb.kinds", json!({})).await;
+    let kinds = &structured(&resp)["kinds"];
+    let names: Vec<&str> = kinds
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            "project",
+            "project_dir",
+            "task",
+            "person",
+            "area",
+            "area_dir",
+            "reference",
+            "journal",
+            "inbox",
+            "template",
+        ]
+    );
+    // `project` alias advertises its directory-form expansion.
+    let project = kinds
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["name"] == "project")
+        .unwrap();
+    assert_eq!(project["expands_to"], json!(["project", "project_dir"]));
+}
+
+#[tokio::test]
+async fn kb_list_rejects_unknown_kind() {
+    let server = spawn_with_fixture().await;
+    let resp = server.call("kb.list", json!({"kind": "bogus"})).await;
+    // Unknown kind is rejected by the input schema (enum), not reachable code.
+    assert!(resp.get("error").is_some(), "expected schema rejection: {resp}");
+}
+
+#[tokio::test]
 async fn kb_list_invalid_since() {
     let server = spawn_with_fixture().await;
     let resp = server

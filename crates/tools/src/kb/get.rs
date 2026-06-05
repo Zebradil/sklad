@@ -11,34 +11,44 @@ use crate::structured;
 use crate::views::{EntityView, mtime_to_iso};
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(untagged, deny_unknown_fields)]
-pub enum Args {
-    ByPath { path: String },
-    ByKindSlug { kind: String, slug: String },
+#[serde(deny_unknown_fields)]
+pub struct Args {
+    /// Full path to the entity file (e.g. `projects/my-project.md`). Mutually exclusive with `kind`+`slug`.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// Entity kind (e.g. `person`). Use together with `slug`. Mutually exclusive with `path`.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Entity slug. Use together with `kind`. Mutually exclusive with `path`.
+    #[serde(default)]
+    pub slug: Option<String>,
 }
 
 pub async fn run(index: &Arc<Index>, args: Args) -> Result<CallToolResult, ErrorData> {
-    let row = match args {
-        Args::ByPath { path } => {
-            let path = path.trim();
-            if path.is_empty() {
-                return Err(error::invalid_args("path", "must not be empty"));
-            }
-            index.get_entity(path).await.map_err(error::internal)?
-        }
-        Args::ByKindSlug { kind, slug } => {
-            let kind = kind.trim();
-            let slug = slug.trim();
-            if kind.is_empty() {
-                return Err(error::invalid_args("kind", "must not be empty"));
-            }
-            if slug.is_empty() {
-                return Err(error::invalid_args("slug", "must not be empty"));
-            }
-            index
-                .get_entity_by_kind_slug(kind, slug)
-                .await
-                .map_err(error::internal)?
+    let path = args
+        .path
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    let kind = args
+        .kind
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    let slug = args
+        .slug
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+
+    let row = match (path.as_deref(), kind.as_deref(), slug.as_deref()) {
+        (Some(path), None, None) => index.get_entity(path).await.map_err(error::internal)?,
+        (None, Some(kind), Some(slug)) => index
+            .get_entity_by_kind_slug(kind, slug)
+            .await
+            .map_err(error::internal)?,
+        _ => {
+            return Err(error::invalid_args(
+                "path|kind+slug",
+                "provide either `path`, or both `kind` and `slug`",
+            ));
         }
     };
 

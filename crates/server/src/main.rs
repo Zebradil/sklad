@@ -71,7 +71,23 @@ async fn main() -> anyhow::Result<()> {
 
     kbmcp_storage::reindex::full_reindex(&root, &index).await?;
 
-    let repo = Repo::open_or_init(root.path())?;
+    // Refuse to start against an uninitialized KB rather than silently
+    // `git init`-ing it. The operator runs `kb-mcp init` to bootstrap.
+    let unmet = kbmcp_storage::bootstrap::check(root.path());
+    if !unmet.is_empty() {
+        let details = unmet
+            .iter()
+            .map(|u| format!("  - {u}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        anyhow::bail!(
+            "knowledge base at {} is not initialized:\n{details}\n\nRun `kb-mcp init` (path: {}) first.",
+            config.kb_path.display(),
+            config.kb_path.display(),
+        );
+    }
+
+    let repo = Repo::open(root.path())?;
     let mut pipeline = WritePipeline::new(
         (*root).clone(),
         Arc::new(Mutex::new(repo)),

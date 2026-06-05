@@ -41,6 +41,7 @@ pub const READ_TOOLS: &[&str] = &[
     "kb.ping",
     "kb.search",
     "kb.list",
+    "kb.kinds",
     "kb.get",
     "tasks.list_due",
     "journal.get_today",
@@ -220,6 +221,14 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
+        name = "kb.kinds",
+        description = "List every entity kind accepted by kb.list / kb.search, with descriptions and alias expansion."
+    )]
+    async fn kb_kinds(&self) -> Result<CallToolResult, ErrorData> {
+        kb::kinds::run().await
+    }
+
+    #[rmcp::tool(
         name = "kb.get",
         description = "Fetch an entity by path OR {kind, slug}. Returns null when missing."
     )]
@@ -343,7 +352,7 @@ impl KbMcpHandler {
 
     #[rmcp::tool(
         name = "journal.append",
-        description = "Append a paragraph (or heading + body) to a journal entry."
+        description = "Append a paragraph (or heading + body) to a journal entry. Auto-creates the day's entry from templates/daily.md if it doesn't exist yet, so no separate journal.get_or_create_today call is needed first. Passing expected_sha for a non-existent day returns a conflict."
     )]
     async fn journal_append(
         &self,
@@ -525,8 +534,8 @@ impl ServerHandler for KbMcpHandler {
             .with_server_info(Implementation::new("kb-mcp", &self.server_version))
             .with_protocol_version(ProtocolVersion::V_2025_03_26)
             .with_instructions(
-                "Knowledge-base MCP server. Read: kb.search, kb.list, kb.get, \
-                 tasks.list_due, journal.get_today, people.get, inbox.list. \
+                "Knowledge-base MCP server. Read: kb.search, kb.list, kb.kinds, \
+                 kb.get, tasks.list_due, journal.get_today, people.get, inbox.list. \
                  Write: inbox.capture, tasks.{create,update,complete}, \
                  journal.{get_or_create_today,append}, \
                  projects.{create,update_status,append_note}, \

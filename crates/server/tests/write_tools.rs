@@ -402,6 +402,86 @@ async fn journal_get_or_create_then_append() {
     assert!(after.contains("morning reflection"));
 }
 
+#[tokio::test]
+async fn journal_append_creates_missing_day() {
+    let server = spawn().await;
+    // No get_or_create_today first; the day's month dir doesn't exist either.
+    let appended = server
+        .call(
+            "journal.append",
+            json!({ "date": "2026-07-15", "body": "today is a great boring day" }),
+        )
+        .await;
+    let s = structured(&appended);
+    assert!(s["commit_sha"].as_str().unwrap().len() >= 40);
+    let path = "journal/2026/07/2026-07-15.md";
+    let after = server.read_kb_file(path).unwrap();
+    // Seeded from templates/daily.md and appended under ## Notes.
+    assert!(after.contains("tags: [journal]"));
+    assert!(after.contains("## Notes"));
+    assert!(after.contains("today is a great boring day"));
+
+    // A second append on the same day must not recreate the file (no Create
+    // collision) and appends below the first note.
+    let appended2 = server
+        .call(
+            "journal.append",
+            json!({ "date": "2026-07-15", "body": "second note" }),
+        )
+        .await;
+    let s2 = structured(&appended2);
+    assert!(s2["commit_sha"].as_str().unwrap().len() >= 40);
+    let after2 = server.read_kb_file(path).unwrap();
+    assert!(after2.contains("today is a great boring day"));
+    assert!(after2.contains("second note"));
+    // Header appears exactly once → not recreated.
+    assert_eq!(after2.matches("tags: [journal]").count(), 1);
+}
+
+#[tokio::test]
+async fn journal_append_missing_day_with_expected_sha_conflicts() {
+    let server = spawn().await;
+    let resp = server
+        .call(
+            "journal.append",
+            json!({
+                "date": "2026-08-01",
+                "body": "should not be written",
+                "expected_sha": "0000000000000000000000000000000000000000",
+            }),
+        )
+        .await;
+    assert_eq!(resp["error"]["code"], -32002);
+    assert_eq!(resp["error"]["data"]["reason"], "conflict");
+    // No file created.
+    assert!(
+        server
+            .read_kb_file("journal/2026/08/2026-08-01.md")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn journal_append_dry_run_missing_day_no_side_effects() {
+    let server = spawn().await;
+    let resp = server
+        .call(
+            "journal.append",
+            json!({ "date": "2026-09-01", "body": "preview only", "dry_run": true }),
+        )
+        .await;
+    let s = structured(&resp);
+    assert!(s["dry_run"].as_bool().unwrap());
+    assert!(s["commit_sha"].is_null());
+    assert!(s["diff"].as_str().unwrap().contains("preview only"));
+    // No filesystem side effects.
+    assert!(
+        server
+            .read_kb_file("journal/2026/09/2026-09-01.md")
+            .is_none()
+    );
+}
+
 // --- projects ---
 
 #[tokio::test]

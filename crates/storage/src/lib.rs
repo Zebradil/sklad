@@ -1,3 +1,4 @@
+pub mod bootstrap;
 pub mod diff;
 pub mod fs;
 pub mod git;

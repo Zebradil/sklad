@@ -1,11 +1,14 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::frontmatter::Frontmatter;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Project,
@@ -20,9 +23,25 @@ pub enum Kind {
     Template,
 }
 
-impl std::fmt::Display for Kind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let s = match self {
+impl Kind {
+    /// Every kind, in canonical order. Single source of truth for callers that
+    /// need to enumerate the kind space (e.g. the `kb.kinds` tool).
+    pub const ALL: [Kind; 10] = [
+        Kind::Project,
+        Kind::ProjectDir,
+        Kind::Task,
+        Kind::Person,
+        Kind::Area,
+        Kind::AreaDir,
+        Kind::Reference,
+        Kind::Journal,
+        Kind::Inbox,
+        Kind::Template,
+    ];
+
+    /// Canonical snake_case wire string for this kind.
+    pub const fn as_str(self) -> &'static str {
+        match self {
             Kind::Project => "project",
             Kind::ProjectDir => "project_dir",
             Kind::Task => "task",
@@ -33,8 +52,13 @@ impl std::fmt::Display for Kind {
             Kind::Journal => "journal",
             Kind::Inbox => "inbox",
             Kind::Template => "template",
-        };
-        f.write_str(s)
+        }
+    }
+}
+
+impl std::fmt::Display for Kind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 

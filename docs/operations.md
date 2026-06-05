@@ -180,14 +180,30 @@ $EDITOR .env
 > containers do not auto-update. Plan a redeploy cadence (e.g. monthly,
 > plus immediate on critical CVEs).
 
-### 5. Bring it up
+### 5. Initialize the KB project
+
+The server refuses to boot against a directory that is not a ready KB project — it must be a
+git repo with the required directories (`journal/ projects/ inbox/ templates/`) and a
+`.gitignore` covering the `.kbmcp.lock.*` / `.kbmcp.tmp.*` sidecar files the write pipeline
+leaves behind. `kb-mcp init` is idempotent and creates whatever is missing (then commits the
+`.gitignore`). Run it once against the mount before bringing the stack up:
+
+```sh
+docker compose run --rm kb-mcp /kb-mcp init
+```
+
+A freshly cloned KB that predates this tooling only gains the sidecar `.gitignore` entries and
+any missing top-level dirs; existing content is untouched. If you skip this, `kb-mcp` exits at
+startup listing the unmet requirements.
+
+### 6. Bring it up
 
 ```sh
 docker compose up -d kb-mcp logto-db logto caddy
 docker compose logs -f caddy   # watch ACME issuance
 ```
 
-### 6. First bearer token (bootstrap)
+### 7. First bearer token (bootstrap)
 
 The OAuth path covers Claude.ai. Claude Code on a laptop still uses bearer
 tokens — issue one inside the container:
@@ -198,7 +214,7 @@ docker compose run --rm kb-mcp /kb-mcp token create \
 # kbsk_… (capture this; it's printed once)
 ```
 
-### 7. Configure Logto + Claude.ai
+### 8. Configure Logto + Claude.ai
 
 Open `https://auth.<domain>` in a browser; complete Logto's first-run
 wizard. Create an API resource with identifier
@@ -209,7 +225,7 @@ add a Custom Connector pointing at `https://kb.<domain>/mcp`; the
 browser completes the OAuth flow and the connector should list all 32
 tools within a few seconds.
 
-### 8. Verify
+### 9. Verify
 
 ```sh
 curl -s https://kb.<domain>/healthz                         # → ok
@@ -222,6 +238,20 @@ remote within a few seconds (`git log -1 origin/main` from the KB
 checkout).
 
 ## Common failures
+
+### "knowledge base ... is not initialized"
+
+Symptom: the `kb-mcp` server exits at startup (container crash-loops) with
+`knowledge base at <path> is not initialized:` followed by a list of unmet
+requirements.
+
+Cause: the KB directory is not a ready project — missing git repo, one of the
+required directories (`journal/ projects/ inbox/ templates/`), or the
+`.gitignore` sidecar patterns. The server validates readiness at boot and
+refuses to `git init` silently.
+
+Fix: run `kb-mcp init` against the KB path
+(`docker compose run --rm kb-mcp /kb-mcp init`). Idempotent — safe to re-run.
 
 ### "stale index"
 

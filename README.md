@@ -18,3 +18,26 @@ cargo test --workspace
 ```
 
 The stable Rust toolchain is selected automatically via `rust-toolchain.toml`.
+
+## Quickstart (local)
+
+```sh
+cargo build -p kbmcp-server --bins        # builds kbmcp-server + kb-mcp
+
+# 1. Initialize the KB project dir (git repo + required dirs + .gitignore).
+#    The server refuses to boot against an uninitialized directory.
+./target/debug/kb-mcp init --path /tmp/kb
+
+# 2. Mint a bearer token.
+KBMCP_AUTH_DB_PATH=/tmp/kb-auth.sqlite \
+  ./target/debug/kb-mcp token create --name laptop --scopes kb:read,kb:write
+
+# 3. Run the server.
+KBMCP_KB_PATH=/tmp/kb \
+KBMCP_AUTH_DB_PATH=/tmp/kb-auth.sqlite \
+KBMCP_OAUTH__ENABLED=false \
+  ./target/debug/kbmcp-server
+```
+
+`kb-mcp init` is idempotent; re-run it any time to repair a KB's structure. See
+[`docs/operations.md`](./docs/operations.md) for the deploy runbook.

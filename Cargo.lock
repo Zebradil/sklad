@@ -1493,6 +1493,7 @@ dependencies = [
  "once_cell",
  "proptest",
  "regex",
+ "schemars",
  "serde",
  "serde_json",
  "serde_yaml",

@@ -10,6 +10,7 @@ publish.workspace = true
 description = "Domain types for kb-mcp (notes, tasks, frontmatter)."
 
 [dependencies]
+schemars = { workspace = true }
 serde = { workspace = true }
 serde_yaml = { workspace = true }
 serde_json = { workspace = true }

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use kbmcp_domain::entity::Kind;
 use kbmcp_storage::index::{Index, ListFilters, SortBy};
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
@@ -17,8 +18,9 @@ const MAX_LIMIT: u32 = 200;
 pub struct Args {
     /// Entity kind to list. The aliases `project` and `area` expand to also
     /// include their directory-form (`project_dir`, `area_dir`). Use the
-    /// explicit `project_dir`/`area_dir` strings to opt out of expansion.
-    pub kind: String,
+    /// explicit `project_dir`/`area_dir` values to opt out of expansion. Call
+    /// `kb.kinds` to enumerate every kind with its description.
+    pub kind: Kind,
     #[serde(default)]
     pub status: Option<String>,
     #[serde(default)]
@@ -33,21 +35,18 @@ pub struct Args {
     pub cursor: Option<String>,
 }
 
-/// Expand "project" → ["project", "project_dir"] and "area" → ["area", "area_dir"].
+/// Expand `project` → ["project", "project_dir"] and `area` → ["area", "area_dir"].
 /// Other kinds map to themselves. Returns the canonical filter set.
-pub fn expand_kind_alias(kind: &str) -> Vec<String> {
+pub fn expand_kind_alias(kind: Kind) -> Vec<String> {
     match kind {
-        "project" => vec!["project".into(), "project_dir".into()],
-        "area" => vec!["area".into(), "area_dir".into()],
-        other => vec![other.to_owned()],
+        Kind::Project => vec![Kind::Project.to_string(), Kind::ProjectDir.to_string()],
+        Kind::Area => vec![Kind::Area.to_string(), Kind::AreaDir.to_string()],
+        other => vec![other.to_string()],
     }
 }
 
 pub async fn run(index: &Arc<Index>, args: Args) -> Result<CallToolResult, ErrorData> {
-    let kind = args.kind.trim();
-    if kind.is_empty() {
-        return Err(error::invalid_args("kind", "must not be empty"));
-    }
+    let kind = args.kind;
     let kinds = expand_kind_alias(kind);
 
     let limit = args.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as i64;
@@ -59,7 +58,7 @@ pub async fn run(index: &Arc<Index>, args: Args) -> Result<CallToolResult, Error
         }
     };
 
-    let sort_by = if kind == "inbox" {
+    let sort_by = if kind == Kind::Inbox {
         SortBy::CapturedDesc
     } else {
         SortBy::Path

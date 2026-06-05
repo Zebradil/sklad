@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use kbmcp_storage::write::{Mutation, WriteRequest};
+use kbmcp_storage::write::{Mutation, WriteError, WriteRequest};
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use crate::date::validate_iso_date;
 use crate::error;
+use crate::journal::get_or_create_today;
 use crate::journal::get_today::{journal_path_for, today_in_tz};
 use crate::write::{WriteCtx, WriteResult, map_write_error};
 
@@ -42,20 +43,62 @@ pub async fn run(
     };
     let path = journal_path_for(&date);
 
+    // Auto-create today's entry if it doesn't exist yet, so callers never need
+    // a separate `journal.get_or_create_today` round-trip first.
+    let existed = get_or_create_today::journal_exists(ctx, &date).await?;
+
+    // A fresh-day append with `expected_sha` is a contradiction: the caller
+    // expected existing content to match. Surface a conflict rather than
+    // silently creating the entry.
+    if !existed && args.expected_sha.is_some() {
+        return Err(map_write_error(WriteError::Conflict {
+            current_sha: String::new(),
+        }));
+    }
+
     let heading = args.heading.clone();
     let body = args.body.clone();
 
-    let mutation = Mutation::Apply(Box::new(move |content: &str| {
-        Ok(append_to_journal(content, heading.as_deref(), &body))
-    }));
+    let (mutation, expected_sha, summary) = if existed {
+        let mutation = Mutation::Apply(Box::new(move |content: &str| {
+            Ok(append_to_journal(content, heading.as_deref(), &body))
+        }));
+        (
+            mutation,
+            args.expected_sha.clone(),
+            format!("append to journal {date}"),
+        )
+    } else {
+        // Seed from the same template `get_or_create_today` uses, then fold the
+        // appended note into the initial content so create + append land as a
+        // single commit. The pipeline handles the dry-run Create with no
+        // filesystem side effects.
+        let seed = get_or_create_today::render_daily_body(ctx, &date);
+        let content = append_to_journal(&seed, heading.as_deref(), &body);
+        // Real (non-dry) Create needs the parent directory to exist; the
+        // pipeline canonicalizes it. Dry-runs skip this to stay side-effect free.
+        if !args.dry_run {
+            let abs = ctx.root.path().join(&path);
+            if let Some(parent) = abs.parent() {
+                tokio::fs::create_dir_all(parent)
+                    .await
+                    .map_err(error::internal)?;
+            }
+        }
+        (
+            Mutation::Create(content),
+            None,
+            format!("create journal entry {date}"),
+        )
+    };
 
     let req = WriteRequest {
         path: PathBuf::from(&path),
         mutation,
-        expected_sha: args.expected_sha.clone(),
+        expected_sha,
         dry_run: args.dry_run,
         tool_name: "journal.append",
-        summary: format!("append to journal {date}"),
+        summary,
         identity,
     };
 
