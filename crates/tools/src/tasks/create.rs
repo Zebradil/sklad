@@ -34,19 +34,52 @@ pub enum ParentRef {
     ByKindSlug(ByKindSlugRef),
 }
 
+/// Task priority, in descending urgency.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PriorityArg {
+    Highest,
+    High,
+    Medium,
+    Low,
+    Lowest,
+}
+
+impl From<PriorityArg> for Priority {
+    fn from(p: PriorityArg) -> Self {
+        match p {
+            PriorityArg::Highest => Priority::Highest,
+            PriorityArg::High => Priority::High,
+            PriorityArg::Medium => Priority::Medium,
+            PriorityArg::Low => Priority::Low,
+            PriorityArg::Lowest => Priority::Lowest,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Args {
     pub parent: ParentRef,
     pub text: String,
+    /// Due date, ISO 8601 `YYYY-MM-DD` (e.g. `2026-06-30`).
     #[serde(default)]
+    #[schemars(extend("format" = "date"))]
     pub due: Option<String>,
+    /// Scheduled date, ISO 8601 `YYYY-MM-DD` (e.g. `2026-06-30`).
     #[serde(default)]
+    #[schemars(extend("format" = "date"))]
     pub scheduled: Option<String>,
+    /// Start date, ISO 8601 `YYYY-MM-DD` (e.g. `2026-06-30`).
     #[serde(default)]
+    #[schemars(extend("format" = "date"))]
     pub start: Option<String>,
+    /// One of `highest`, `high`, `medium`, `low`, `lowest`.
     #[serde(default)]
-    pub priority: Option<String>,
+    pub priority: Option<PriorityArg>,
+    /// Recurrence rule: `every [N] <day|week|month|year>(s)`,
+    /// e.g. `every day`, `every 2 weeks`, `every month`. Weekday names
+    /// (e.g. `every monday`) are not supported.
     #[serde(default)]
     pub recurrence: Option<String>,
     #[serde(default)]
@@ -63,10 +96,7 @@ pub async fn run(
     if args.text.trim().is_empty() {
         return Err(error::invalid_args("text", "must not be empty"));
     }
-    let priority = match args.priority.as_deref() {
-        None => None,
-        Some(s) => Some(parse_priority(s).map_err(|m| error::invalid_args("priority", m))?),
-    };
+    let priority = args.priority.map(Priority::from);
     if let Some(d) = &args.due {
         validate_iso_date(d).map_err(|m| error::invalid_args("due", m))?;
     }
@@ -151,17 +181,6 @@ pub(crate) async fn resolve_parent(
                 )
             })
         }
-    }
-}
-
-pub(crate) fn parse_priority(s: &str) -> Result<Priority, &'static str> {
-    match s {
-        "highest" => Ok(Priority::Highest),
-        "high" => Ok(Priority::High),
-        "medium" => Ok(Priority::Medium),
-        "low" => Ok(Priority::Low),
-        "lowest" => Ok(Priority::Lowest),
-        _ => Err("must be highest|high|medium|low|lowest"),
     }
 }
 

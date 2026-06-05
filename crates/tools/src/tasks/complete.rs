@@ -20,7 +20,9 @@ use crate::write::{WriteCtx, WriteResult, map_write_error};
 pub struct Args {
     pub id_marker: String,
     pub expected_sha: String,
+    /// Completion date, ISO 8601 `YYYY-MM-DD` (e.g. `2026-06-30`). Defaults to today (UTC).
     #[serde(default)]
+    #[schemars(extend("format" = "date"))]
     pub done_date: Option<String>,
     #[serde(default)]
     pub dry_run: bool,

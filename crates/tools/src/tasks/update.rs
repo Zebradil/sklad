@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use crate::date::validate_iso_date;
 use crate::error;
-use crate::tasks::create::{parse_priority, task_view_json};
+use crate::tasks::create::{PriorityArg, task_view_json};
 use crate::write::id::nanoid12;
 use crate::write::task_edit::{TaskPatch, replace_line, rewrite_line};
 use crate::write::{WriteCtx, WriteResult, map_write_error};
@@ -20,14 +20,23 @@ pub struct Patch {
     #[serde(default)]
     pub text: Option<String>,
     /// `null` clears, missing leaves untouched.
+    /// `null` clears; ISO 8601 `YYYY-MM-DD` (e.g. `2026-06-30`).
     #[serde(default, deserialize_with = "deserialize_double_option")]
+    #[schemars(extend("format" = "date"))]
     pub due: Option<Option<String>>,
+    /// `null` clears; ISO 8601 `YYYY-MM-DD` (e.g. `2026-06-30`).
     #[serde(default, deserialize_with = "deserialize_double_option")]
+    #[schemars(extend("format" = "date"))]
     pub scheduled: Option<Option<String>>,
+    /// `null` clears; ISO 8601 `YYYY-MM-DD` (e.g. `2026-06-30`).
     #[serde(default, deserialize_with = "deserialize_double_option")]
+    #[schemars(extend("format" = "date"))]
     pub start: Option<Option<String>>,
+    /// `null` clears; one of `highest`, `high`, `medium`, `low`, `lowest`.
     #[serde(default, deserialize_with = "deserialize_double_option")]
-    pub priority: Option<Option<String>>,
+    pub priority: Option<Option<PriorityArg>>,
+    /// `null` clears. Recurrence rule: `every [N] <day|week|month|year>(s)`,
+    /// e.g. `every day`, `every 2 weeks`. Weekday names not supported.
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub recurrence: Option<Option<String>>,
     #[serde(default)]
@@ -61,13 +70,10 @@ pub async fn run(
     args: Args,
 ) -> Result<CallToolResult, ErrorData> {
     // Pre-validate all patch fields before paying for I/O.
-    let priority_opt = match &args.patch.priority {
-        None => None,
-        Some(None) => Some(None),
-        Some(Some(s)) => Some(Some(
-            parse_priority(s).map_err(|m| error::invalid_args("patch.priority", m))?,
-        )),
-    };
+    let priority_opt = args
+        .patch
+        .priority
+        .map(|inner| inner.map(kbmcp_domain::tasks::Priority::from));
     if let Some(Some(d)) = &args.patch.due {
         validate_iso_date(d).map_err(|m| error::invalid_args("patch.due", m))?;
     }
