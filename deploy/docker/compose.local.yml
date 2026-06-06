@@ -1,0 +1,60 @@
+# Local OAuth dry-run: Logto + Postgres on http://localhost, NO Caddy/TLS.
+#
+# This is test-plan.md "Layer 3, option 2" — a way to exercise the real
+# JwksCache / AuthLayer::with_oauth path against tokens minted by an actual
+# Logto instance, before committing to the live VPS deploy (Layer 4).
+#
+# kb-mcp itself is NOT in this file: run it on the host (cargo / the debug
+# binary) so that "localhost" means the same thing to kb-mcp, to your curl
+# commands, and to the Logto browser console. Running kb-mcp in a container
+# here would reintroduce the issuer-host-vs-fetch-host split that the VPS
+# compose.yml handles with DNS — unnecessary friction for a local dry-run.
+#
+# Bring up:   docker compose -f compose.local.yml up -d
+# Tear down:  docker compose -f compose.local.yml down -v   (-v drops the DB)
+#
+# Ports published to the host:
+#   3001 — Logto OIDC + Management API   (issuer base: http://localhost:3001/oidc)
+#   3002 — Logto admin console           (http://localhost:3002)
+
+services:
+  logto:
+    image: svhd/logto:1.36.0
+    container_name: kb-logto-local
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+      - "3002:3002"
+    environment:
+      - DB_URL=postgres://logto:logto-local-dev@logto-db:5432/logto
+      # Both endpoints must be the host-reachable URLs: the OIDC `iss` claim,
+      # discovery document, and admin-console redirect are all derived from
+      # them. http (no TLS) is fine for a localhost dry-run.
+      - ENDPOINT=http://localhost:3001
+      - ADMIN_ENDPOINT=http://localhost:3002
+      - PORT=3001
+    depends_on:
+      logto-db:
+        condition: service_healthy
+
+  logto-db:
+    image: postgres:16-alpine
+    container_name: kb-logto-db-local
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U logto -d logto"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    environment:
+      - POSTGRES_USER=logto
+      # Hardcoded throwaway password — this stack only ever binds to
+      # localhost and the DB volume is dropped with `down -v`.
+      - POSTGRES_PASSWORD=logto-local-dev
+      - POSTGRES_DB=logto
+    volumes:
+      - logto_db_local:/var/lib/postgresql/data
+
+volumes:
+  logto_db_local:
