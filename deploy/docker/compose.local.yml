@@ -22,6 +22,11 @@ services:
     image: svhd/logto:1.36.0
     container_name: kb-logto-local
     restart: unless-stopped
+    # The default image command (`npm run start`) does NOT initialize the
+    # Postgres schema, so a fresh DB crash-loops with `relation "systems"
+    # does not exist`. Seed first; `--swe` ("skip when exists") makes this
+    # idempotent across restarts.
+    entrypoint: ["sh", "-c", "npm run cli db seed -- --swe && npm run start"]
     ports:
       - "3001:3001"
       - "3002:3002"

@@ -112,6 +112,11 @@ services:
     # handle. Bump deliberately + verify against the Logto release notes.
     image: svhd/logto:1.36.0
     restart: unless-stopped
+    # The default image command (`npm run start`) does NOT initialize the
+    # Postgres schema; a fresh DB crash-loops with `relation "systems" does
+    # not exist`. Seed first — `--swe` ("skip when exists") keeps redeploys
+    # idempotent.
+    entrypoint: ["sh", "-c", "npm run cli db seed -- --swe && npm run start"]
     expose:
       - "3001"
     environment:
