@@ -102,6 +102,23 @@ rsync -av --delete /srv/know/state-mount/auth.sqlite \
                    backup@offsite.example:/backups/kb-mcp/
 ```
 
+## Deployment targets
+
+Two supported topologies share the same image and config:
+
+- **VPS / local** — `deploy/docker/compose.yml` + `deploy/caddy/Caddyfile`
+  (Caddy terminates TLS, Logto + Postgres in the same stack). Runbook below.
+- **Homelab k3s** — image pulled from `oci.zebradil.dev/zebradil/know-mcp`
+  (published by `.github/workflows/oci.yml`), deployed via the
+  [myks-homelab](https://github.com/zebradil/myks-homelab) GitOps repo. TLS +
+  IPv6 ingress come from Traefik + cert-manager; Logto + Postgres run as k8s
+  workloads. Two edge caveats specific to k3s: (1) the `/mcp` route and the
+  Logto host **must not** sit behind the cluster's Authelia middleware —
+  claude.ai cannot pass an interstitial; (2) set `KBMCP_OAUTH__JWKS_URI`
+  explicitly to Logto's `/oidc/jwks` (the auto-derived
+  `<issuer>/.well-known/jwks.json` 404s). See
+  `docs/kb-mcp-deploy-plan.md` in the homelab repo.
+
 ## VPS provisioning runbook (first-time setup)
 
 Sub-plan 09 ships kb-mcp behind Caddy + Logto on a small VPS (1 vCPU /
@@ -176,9 +193,9 @@ $EDITOR .env
 > **Runtime image (`debian:bookworm-slim`) carries `git`, `openssh-client`,
 > `wget`, `ca-certificates`.** Track Debian security advisories for these
 > packages and rebuild + redeploy the image on each release tag — the
-> GHCR `release.yml` workflow handles the rebuild, but stale running
-> containers do not auto-update. Plan a redeploy cadence (e.g. monthly,
-> plus immediate on critical CVEs).
+> `oci.yml` workflow handles the rebuild (push to `main` and on `vX.Y.Z`
+> tags), but stale running containers do not auto-update. Plan a redeploy
+> cadence (e.g. monthly, plus immediate on critical CVEs).
 
 ### 5. Initialize the KB project
 
