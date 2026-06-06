@@ -55,3 +55,5 @@ git2 = { workspace = true }
 insta = { version = "1", features = ["json"] }
 tempfile = "3"
 sha1 = { workspace = true }
+jsonwebtoken = { workspace = true }
+wiremock = "0.6"
