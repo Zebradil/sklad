@@ -48,6 +48,11 @@ RUN apt-get update \
 # names — the init container shells out to `kb-mcp init` to bootstrap the KB.
 COPY --from=builder /app/target/release/kbmcp-server /usr/local/bin/kbmcp-server
 COPY --from=builder /app/target/release/kb-mcp /usr/local/bin/kb-mcp
+# The KB lives on a mounted volume whose dir is typically root-owned, while
+# the process runs as nonroot. libgit2 (like git) refuses such "dubious
+# ownership" repos. Allowlist all paths system-wide so it opens regardless
+# of volume owner; the container is single-purpose and single-user.
+RUN git config --system --add safe.directory '*'
 EXPOSE 8080
 # Pin HOME so git/ssh write any incidental files (e.g. `~/.ssh/` perms
 # probes, transient lockfiles) under nonroot's home instead of falling
