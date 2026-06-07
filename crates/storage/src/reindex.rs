@@ -68,6 +68,9 @@ pub async fn full_reindex(root: &Root, index: &Index) -> anyhow::Result<Stats> {
                 task_count += tasks.len();
                 entity_count += 1;
             }
+            Err(e) if crate::is_unrecognized_path(&e) => {
+                tracing::trace!(path = %rel_path.display(), "skipping non-KB file during reindex");
+            }
             Err(e) => {
                 tracing::warn!(path = %rel_path.display(), error = %e, "skipping file during reindex");
             }
@@ -142,6 +145,9 @@ pub async fn reindex_subtree(
         match parse_file(root, abs_path, rel_path) {
             Ok((entity, tasks)) => {
                 index.upsert_entity(&entity, &tasks).await?;
+            }
+            Err(e) if crate::is_unrecognized_path(&e) => {
+                tracing::trace!(path = %rel_path.display(), "skipping non-KB file during subtree reindex");
             }
             Err(e) => {
                 tracing::warn!(path = %rel_path.display(), error = %e, "failed to parse during subtree reindex");

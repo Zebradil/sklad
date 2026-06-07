@@ -17,6 +17,17 @@ use kbmcp_domain::tasks;
 
 use crate::fs::Root;
 
+/// True when a [`parse_file`] error is just "this path isn't a KB entity"
+/// (e.g. a root-level `README.md`/`CLAUDE.md`). Callers that scan arbitrary
+/// files — the watcher and reindexer — use this to skip such paths quietly
+/// instead of logging a warning on every pass.
+pub fn is_unrecognized_path(err: &anyhow::Error) -> bool {
+    matches!(
+        err.downcast_ref::<path::PathError>(),
+        Some(path::PathError::Unrecognized(_))
+    )
+}
+
 pub fn parse_file(
     root: &Root,
     abs_path: &Path,
@@ -24,10 +35,11 @@ pub fn parse_file(
 ) -> anyhow::Result<(Entity, Vec<tasks::TaskLine>)> {
     let (content, blob_sha) = root.read_with_sha(abs_path)?;
 
-    let (kind, slug) = match path::classify(rel_path) {
-        Ok(v) => v,
-        Err(e) => anyhow::bail!("cannot classify {}: {e}", rel_path.display()),
-    };
+    let (kind, slug) = path::classify(rel_path)
+        // Preserve the typed PathError in the chain so callers can tell an
+        // expected "not a KB entity" skip apart from a real parse failure
+        // (see `is_unrecognized_path`).
+        .map_err(|e| anyhow::Error::new(e).context(format!("cannot classify {}", rel_path.display())))?;
 
     if kind == Kind::Template {
         // Index templates but don't parse tasks from them

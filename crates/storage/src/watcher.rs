@@ -159,6 +159,9 @@ pub fn start_watcher(
                                     tracing::debug!(path = %rel_path.display(), tasks = tasks.len(), "reindexed");
                                 }
                             }
+                            Err(e) if crate::is_unrecognized_path(&e) => {
+                                tracing::trace!(path = %rel_path.display(), "skipping non-KB file after watch event");
+                            }
                             Err(e) => {
                                 tracing::warn!(path = %rel_path.display(), error = %e, "failed to parse after watch event");
                             }
