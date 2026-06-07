@@ -8,8 +8,17 @@
 ARG RUST_VERSION=1.90
 
 FROM rust:${RUST_VERSION}-slim-bookworm AS chef
+# git2 uses vendored-openssl, so OpenSSL is built from source: needs full
+# perl (FindBin.pm), make, and a C toolchain. pkg-config/libssl-dev are
+# kept for any crate that links system OpenSSL.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends pkg-config libssl-dev \
+    && apt-get install -y --no-install-recommends \
+        pkg-config \
+        libssl-dev \
+        perl \
+        make \
+        gcc \
+        g++ \
     && rm -rf /var/lib/apt/lists/*
 RUN cargo install cargo-chef --locked --version 0.1.71
 WORKDIR /app
