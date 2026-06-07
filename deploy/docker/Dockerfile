@@ -43,11 +43,15 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 65532 nonroot \
     && useradd --system --uid 65532 --gid 65532 --home /home/nonroot --create-home nonroot
-COPY --from=builder /app/target/release/kbmcp-server /usr/local/bin/kb-mcp
+# Two binaries from the kbmcp-server package: the server (kbmcp-server) and
+# the CLI (kb-mcp, which owns `init`/`token`). Ship both under their real
+# names — the init container shells out to `kb-mcp init` to bootstrap the KB.
+COPY --from=builder /app/target/release/kbmcp-server /usr/local/bin/kbmcp-server
+COPY --from=builder /app/target/release/kb-mcp /usr/local/bin/kb-mcp
 EXPOSE 8080
 # Pin HOME so git/ssh write any incidental files (e.g. `~/.ssh/` perms
 # probes, transient lockfiles) under nonroot's home instead of falling
 # back to `/` and tripping read-only-FS errors at runtime.
 ENV HOME=/home/nonroot
 USER nonroot:nonroot
-ENTRYPOINT ["/usr/local/bin/kb-mcp"]
+ENTRYPOINT ["/usr/local/bin/kbmcp-server"]
