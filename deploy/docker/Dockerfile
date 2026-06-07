@@ -11,7 +11,7 @@ FROM rust:${RUST_VERSION}-slim-bookworm AS chef
 RUN apt-get update \
     && apt-get install -y --no-install-recommends pkg-config libssl-dev \
     && rm -rf /var/lib/apt/lists/*
-RUN cargo install cargo-chef --locked --version 0.1.67
+RUN cargo install cargo-chef --locked --version 0.1.71
 WORKDIR /app
 
 FROM chef AS planner
