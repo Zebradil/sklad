@@ -52,7 +52,6 @@ pub async fn run() -> Result<CallToolResult, ErrorData> {
             expands_to: expand_kind_alias(kind),
         })
         .collect();
-    let value =
-        serde_json::to_value(&KindsResponse { kinds }).map_err(error::internal)?;
+    let value = serde_json::to_value(&KindsResponse { kinds }).map_err(error::internal)?;
     Ok(CallToolResult::structured(value))
 }

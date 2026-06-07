@@ -143,7 +143,10 @@ fn check_gitignore(root: &Path) -> Status {
     if missing.is_empty() {
         Status::Ok
     } else {
-        Status::Missing(format!(".gitignore missing patterns: {}", missing.join(", ")))
+        Status::Missing(format!(
+            ".gitignore missing patterns: {}",
+            missing.join(", ")
+        ))
     }
 }
 
@@ -217,7 +220,11 @@ mod tests {
     fn check_reports_all_unmet_on_empty_dir() {
         let dir = tmp();
         let unmet = check(dir.path());
-        assert_eq!(unmet.len(), REQUIREMENTS.len(), "all requirements unmet: {unmet:?}");
+        assert_eq!(
+            unmet.len(),
+            REQUIREMENTS.len(),
+            "all requirements unmet: {unmet:?}"
+        );
     }
 
     #[test]

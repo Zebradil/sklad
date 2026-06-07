@@ -322,7 +322,10 @@ async fn kb_list_rejects_unknown_kind() {
     let server = spawn_with_fixture().await;
     let resp = server.call("kb.list", json!({"kind": "bogus"})).await;
     // Unknown kind is rejected by the input schema (enum), not reachable code.
-    assert!(resp.get("error").is_some(), "expected schema rejection: {resp}");
+    assert!(
+        resp.get("error").is_some(),
+        "expected schema rejection: {resp}"
+    );
 }
 
 #[tokio::test]
