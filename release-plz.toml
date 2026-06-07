@@ -1,0 +1,48 @@
+# release-plz config. Single shared workspace version -> one tag, one release,
+# one CHANGELOG. All crates inherit [workspace.package] version, so they bump in
+# lockstep; we route the tag / GitHub release / changelog through the product
+# crate (kbmcp-server) and silence the four libraries so they don't each try to
+# cut a tag at the same version (which would collide on `vX.Y.Z`).
+
+[workspace]
+# Single tag for the whole workspace; matches oci.yml's `v*` trigger.
+git_tag_name = "v{{ version }}"
+git_release_enable = true
+changelog_update = true
+# Don't fold `cargo update` churn into the release PR.
+dependencies_update = false
+pr_labels = ["release"]
+
+# Product crate: owns the tag, the GitHub release, and the single root CHANGELOG.
+[[package]]
+name = "kbmcp-server"
+git_tag_enable = true
+git_release_enable = true
+changelog_update = true
+changelog_path = "CHANGELOG.md"
+
+# Library crates: version bumps in lockstep (inherited), but no tag / release /
+# changelog of their own.
+[[package]]
+name = "kbmcp-domain"
+git_tag_enable = false
+git_release_enable = false
+changelog_update = false
+
+[[package]]
+name = "kbmcp-storage"
+git_tag_enable = false
+git_release_enable = false
+changelog_update = false
+
+[[package]]
+name = "kbmcp-auth"
+git_tag_enable = false
+git_release_enable = false
+changelog_update = false
+
+[[package]]
+name = "kbmcp-tools"
+git_tag_enable = false
+git_release_enable = false
+changelog_update = false

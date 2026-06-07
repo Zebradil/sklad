@@ -1,0 +1,67 @@
+# Conventional-commit driven releasing via release-plz.
+#
+# On every push to main this:
+#   1. opens/updates a "chore: release" PR that bumps the workspace version
+#      (Cargo.toml + Cargo.lock) and rewrites CHANGELOG.md from commit history;
+#   2. when that PR merges, creates the git tag vX.Y.Z and a GitHub Release.
+#
+# Nothing is published to crates.io (the workspace is `publish = false`).
+# The vX.Y.Z tag is what fans out into the image build in oci.yml.
+#
+# IMPORTANT: this must NOT run with the default GITHUB_TOKEN. Tags and PRs
+# created with GITHUB_TOKEN do not trigger other workflows, which would mean
+# the release PR never runs CI and the pushed tag never triggers oci.yml.
+# We mint a GitHub App token instead (no expiry, repo-scoped).
+#
+# Required repo secrets:
+#   RELEASE_PLZ_APP_ID          - the GitHub App's App ID
+#   RELEASE_PLZ_APP_PRIVATE_KEY - the App's private key (PEM)
+#
+# PAT fallback: drop the create-github-app-token step and set
+#   token: ${{ secrets.RELEASE_PLZ_TOKEN }}   (classic PAT, `repo` scope)
+# on both the checkout and the release-plz steps below.
+
+name: release-plz
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: release-plz-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-plz:
+    name: release-plz
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Mint GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.RELEASE_PLZ_APP_ID }}
+          private-key: ${{ secrets.RELEASE_PLZ_APP_PRIVATE_KEY }}
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Show Rust toolchain
+        run: rustup show
+
+      - name: Cache cargo registry/build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run release-plz
+        uses: release-plz/action@v0.5
+        with:
+          command: release-plz
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
