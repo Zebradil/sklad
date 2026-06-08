@@ -57,10 +57,16 @@ async fn setup(strategy: PullStrategy) -> Fixture {
     let work = base.join("work");
     let external = base.join("external");
 
-    git(base, &["init", "--bare", "-b", "main", bare.to_str().unwrap()]);
+    git(
+        base,
+        &["init", "--bare", "-b", "main", bare.to_str().unwrap()],
+    );
 
     // Working clone owned by the pipeline.
-    git(base, &["clone", bare.to_str().unwrap(), work.to_str().unwrap()]);
+    git(
+        base,
+        &["clone", bare.to_str().unwrap(), work.to_str().unwrap()],
+    );
     git(&work, &["config", "user.name", "pipeline"]);
     git(&work, &["config", "user.email", "pipeline@example.com"]);
     write(&work, "projects/seed.md", &entity_doc("seed"));
@@ -69,14 +75,19 @@ async fn setup(strategy: PullStrategy) -> Fixture {
     git(&work, &["push", "origin", "main"]);
 
     // External clone (the out-of-band writer).
-    git(base, &["clone", bare.to_str().unwrap(), external.to_str().unwrap()]);
+    git(
+        base,
+        &["clone", bare.to_str().unwrap(), external.to_str().unwrap()],
+    );
     git(&external, &["config", "user.name", "external"]);
     git(&external, &["config", "user.email", "external@example.com"]);
 
     let root = Root::new(work.clone()).unwrap();
     let repo = Arc::new(Mutex::new(Repo::open(root.path()).unwrap()));
     let index = Index::open_in_memory().await.unwrap();
-    kbmcp_storage::reindex::full_reindex(&root, &index).await.unwrap();
+    kbmcp_storage::reindex::full_reindex(&root, &index)
+        .await
+        .unwrap();
 
     let pipeline = WritePipeline::new(
         root,
@@ -152,10 +163,19 @@ async fn rebase_replays_local_over_nonconflicting_remote() {
     let outcome = fx.pipeline.pull_once().await;
     assert_eq!(outcome, PullOutcome::Updated);
 
-    assert!(fx.work.join("projects/local.md").exists(), "local file kept");
-    assert!(fx.work.join("projects/remote.md").exists(), "remote file pulled");
+    assert!(
+        fx.work.join("projects/local.md").exists(),
+        "local file kept"
+    );
+    assert!(
+        fx.work.join("projects/remote.md").exists(),
+        "remote file pulled"
+    );
     // Local commit now sits on top of the remote tip → remote is an ancestor.
-    git(&fx.work, &["merge-base", "--is-ancestor", "origin/main", "HEAD"]);
+    git(
+        &fx.work,
+        &["merge-base", "--is-ancestor", "origin/main", "HEAD"],
+    );
 }
 
 /// Both sides edit the same file differently → rebase conflicts, aborts

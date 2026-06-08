@@ -1318,8 +1318,8 @@ fn run_git_pull(
                 // surviving rebase-merge/-apply dir means a conflict-marked
                 // tree the indexer must never see.
                 let abort = run_git(workdir, ssh, &["rebase", "--abort"]);
-                let stuck = git_dir.join("rebase-merge").exists()
-                    || git_dir.join("rebase-apply").exists();
+                let stuck =
+                    git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists();
                 if !matches!(abort, GitRun::Ok) || stuck {
                     tracing::error!(remote = %cfg.remote, branch = %cfg.branch, stderr = %stderr,
                         "auto_pull: rebase conflict AND abort failed; repo left mid-rebase. \
