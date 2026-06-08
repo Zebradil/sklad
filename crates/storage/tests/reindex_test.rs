@@ -1,11 +1,11 @@
 use std::path::PathBuf;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use kbmcp_domain::entity::{Entity, Kind};
 use kbmcp_domain::frontmatter::Frontmatter;
 use kbmcp_storage::fs::Root;
 use kbmcp_storage::index::Index;
-use kbmcp_storage::reindex::full_reindex;
+use kbmcp_storage::reindex::{full_reindex, reindex_subtree};
 
 fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/know-mini")
@@ -274,6 +274,79 @@ async fn delete_entities_under_glob_escaping() {
 
     let count_after = index.entity_count().await.unwrap();
     assert_eq!(count_after, count_before - 1);
+}
+
+const PROJECT_MD: &str = "---\nstatus: active\ntags: [rust]\nstarted: 2026-05-14\n---\n\n# Foo\n";
+
+/// reindex_subtree must reparse a file only when its on-disk mtime differs from
+/// the indexed row. Unchanged files (the common case under a spurious directory
+/// event) are skipped, which is what keeps phantom watcher events cheap.
+#[tokio::test]
+async fn reindex_subtree_skips_unchanged_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let kb = tmp.path();
+    std::fs::create_dir(kb.join("projects")).unwrap();
+    let file = kb.join("projects/foo.md");
+    std::fs::write(&file, PROJECT_MD).unwrap();
+
+    let root = Root::new(kb.to_path_buf()).unwrap();
+    let index = Index::open_in_memory().await.unwrap();
+
+    // First pass indexes the new file.
+    let n1 = reindex_subtree(&root, &index, root.path()).await.unwrap();
+    assert_eq!(n1, 1, "first reindex should index the new file");
+    assert!(
+        index
+            .entity_mtime("projects/foo.md")
+            .await
+            .unwrap()
+            .is_some(),
+        "file should now be indexed with an mtime"
+    );
+
+    // Second pass with no on-disk change must skip the reparse.
+    let n2 = reindex_subtree(&root, &index, root.path()).await.unwrap();
+    assert_eq!(n2, 0, "unchanged file must be skipped, not reparsed");
+
+    // Bump the file's mtime to a distinct, later second so the guard sees a
+    // genuine change (set_modified avoids a >1s sleep and same-second flakiness).
+    let stored = index
+        .entity_mtime("projects/foo.md")
+        .await
+        .unwrap()
+        .unwrap();
+    let bumped = SystemTime::UNIX_EPOCH + Duration::from_secs(stored as u64 + 10);
+    let f = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+    f.set_modified(bumped).unwrap();
+    drop(f);
+
+    let n3 = reindex_subtree(&root, &index, root.path()).await.unwrap();
+    assert_eq!(n3, 1, "a changed mtime must trigger a reparse");
+}
+
+/// entity_mtime returns the stored second for an indexed path and None otherwise.
+#[tokio::test]
+async fn entity_mtime_lookup() {
+    let root = Root::new(fixture_path()).unwrap();
+    let index = Index::open_in_memory().await.unwrap();
+    full_reindex(&root, &index).await.unwrap();
+
+    assert!(
+        index
+            .entity_mtime("projects/test-project.md")
+            .await
+            .unwrap()
+            .is_some(),
+        "indexed entity should report an mtime"
+    );
+    assert!(
+        index
+            .entity_mtime("projects/does-not-exist.md")
+            .await
+            .unwrap()
+            .is_none(),
+        "missing path should report no mtime"
+    );
 }
 
 // Helpers for CapturedDesc tests — synthetic entities with known captured dates.

@@ -67,6 +67,10 @@ Available metrics (label sets in parentheses):
 - `kbmcp_index_tasks` — gauge, sampled every 30s.
 - `kbmcp_watcher_events_total{kind}` — counter (kinds: `changed`,
   `removed`, `directory_removed`, `directory_changed`).
+- `kbmcp_watcher_skipped_total{kind}` — counter; watcher events dropped
+  because the file's on-disk mtime already matched the index (no reparse).
+  A high ratio of skipped-to-events means the volume is emitting spurious
+  notifications — see the `KBMCP_WATCH` section under Common failures.
 - `kbmcp_git_repo_size_bytes` — gauge, sampled hourly.
 
 User-supplied values (paths, slugs) are **never** label values — only
@@ -289,10 +293,33 @@ Fix: `cd /data/know && git push`. The server doesn't push automatically.
 ### "watcher silent"
 
 Symptom: file changes don't appear in `kb.search` even after several
-seconds. Cause: watcher thread crashed (rare; logs as `error="watcher
-channel closed"`).
+seconds. Causes: (1) the watcher thread crashed (rare; logs as
+`error="watcher channel closed"`) — fix by restarting; (2) the watcher is
+disabled (`KBMCP_WATCH=false`) and the change was made out-of-band — see
+below.
 
-Fix: restart the server.
+### File watcher toggle (`KBMCP_WATCH`)
+
+The filesystem watcher reindexes on changes made *behind the server's
+back*. It is **on by default** (`KBMCP_WATCH=true`). The write path already
+updates the index inline after every write, and startup runs a full
+reindex, so the watcher only earns its keep when something edits the KB
+files out-of-band (Obsidian Sync, a `git pull` into the volume, manual
+edits).
+
+Set `KBMCP_WATCH=false` when this process has **exclusive ownership** of
+the KB directory — e.g. a single-replica container where nothing else
+writes the volume. This drops the recursive inotify watch and its
+per-event wakeups entirely. Trade-off: out-of-band edits are not picked up
+until the next write to that file or a restart (which full-reindexes).
+
+> **High idle CPU with the watcher on?** Some volume types (e.g. networked
+> or attribute-noisy block storage) emit a steady stream of spurious
+> filesystem notifications. The watcher skips files whose on-disk mtime
+> already matches the index (`kbmcp_watcher_skipped_total` climbs while
+> `kbmcp_index_entities` stays flat), so these are cheap — but on an
+> exclusive-ownership deployment, prefer `KBMCP_WATCH=false` to avoid the
+> wakeups altogether.
 
 ### "token revoked"
 

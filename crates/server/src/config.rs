@@ -19,6 +19,16 @@ pub struct Config {
     /// Falls back to UTC if the value cannot be parsed at call time.
     pub journal_tz: String,
 
+    /// Run the filesystem watcher that reindexes on out-of-band file changes.
+    /// On (`true`) by default. Safe to disable when this process has exclusive
+    /// ownership of the KB directory (e.g. a single-replica container with no
+    /// external writer): the write path already updates the index inline and
+    /// startup runs a full reindex, so the watcher only earns its keep when
+    /// something edits the files behind the server's back. Disabling it avoids
+    /// the recursive inotify watch and its per-event wakeups entirely.
+    #[serde(default = "default_watch")]
+    pub watch: bool,
+
     /// Sub-plan 09 — git auto-push after every commit. Off by default; on
     /// when deployed behind the public OAuth endpoint so each Claude.ai
     /// write reaches the off-site mirror within seconds.
@@ -57,6 +67,11 @@ impl Default for GitConfig {
             branch: "main".to_owned(),
         }
     }
+}
+
+/// Default for [`Config::watch`] — the watcher runs unless explicitly disabled.
+fn default_watch() -> bool {
+    true
 }
 
 /// Hard ceiling on `oauth.jwks_refresh_seconds`. 24h is the longest any
@@ -129,6 +144,7 @@ impl Default for Config {
             kb_path: PathBuf::from("../know"),
             index_db_path: PathBuf::from("state/index.sqlite"),
             journal_tz: "UTC".to_owned(),
+            watch: true,
             git: GitConfig::default(),
             oauth: OauthSettings::default(),
         }

@@ -140,11 +140,23 @@ pub async fn reindex_subtree(
     })
     .await?;
 
-    let count = paths.len();
+    let mut count = 0usize;
     for (abs_path, rel_path) in &paths {
+        // Skip files whose on-disk mtime already matches the indexed row. A
+        // directory event re-walks the whole subtree, but unchanged files cost
+        // only a stat + index lookup here instead of a full parse + upsert —
+        // which keeps spurious directory notifications from re-indexing the KB.
+        let path_key = rel_path.to_string_lossy().replace('\\', "/");
+        if let Some(disk_mtime) = crate::fs_mtime_secs(abs_path) {
+            if matches!(index.entity_mtime(&path_key).await, Ok(Some(stored)) if stored == disk_mtime)
+            {
+                continue;
+            }
+        }
         match parse_file(root, abs_path, rel_path) {
             Ok((entity, tasks)) => {
                 index.upsert_entity(&entity, &tasks).await?;
+                count += 1;
             }
             Err(e) if crate::is_unrecognized_path(&e) => {
                 tracing::trace!(path = %rel_path.display(), "skipping non-KB file during subtree reindex");

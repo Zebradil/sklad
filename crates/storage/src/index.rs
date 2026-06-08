@@ -691,6 +691,18 @@ impl Index {
         Ok(rows.iter().map(|r| r.get("path")).collect())
     }
 
+    /// Stored mtime (epoch seconds) for `path`, or `None` when the path is not
+    /// indexed. Lets the watcher and subtree reindex cheaply detect that an
+    /// on-disk file already matches its indexed row and skip the parse + upsert.
+    pub async fn entity_mtime(&self, path: &str) -> anyhow::Result<Option<i64>> {
+        let path = normalize_path_sep(path);
+        let row: Option<(i64,)> = sqlx::query_as("SELECT mtime FROM entities WHERE path = ?")
+            .bind(&path)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| r.0))
+    }
+
     pub async fn entity_count(&self) -> anyhow::Result<i64> {
         let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM entities")
             .fetch_one(&self.pool)

@@ -28,6 +28,20 @@ pub fn is_unrecognized_path(err: &anyhow::Error) -> bool {
     )
 }
 
+/// File mtime as whole epoch seconds — the resolution the index persists in
+/// `entities.mtime`. Returns `None` when the path is missing or its mtime is
+/// unreadable. The watcher and subtree reindex use this to skip re-parsing a
+/// file whose on-disk mtime already matches the indexed row, so spurious
+/// filesystem events (e.g. attribute-only `IN_ATTRIB` notifications some
+/// volumes emit) don't trigger redundant parse + upsert work.
+pub fn fs_mtime_secs(path: &Path) -> Option<i64> {
+    let mtime = path.metadata().and_then(|m| m.modified()).ok()?;
+    mtime
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs() as i64)
+}
+
 pub fn parse_file(
     root: &Root,
     abs_path: &Path,
@@ -39,7 +53,9 @@ pub fn parse_file(
         // Preserve the typed PathError in the chain so callers can tell an
         // expected "not a KB entity" skip apart from a real parse failure
         // (see `is_unrecognized_path`).
-        .map_err(|e| anyhow::Error::new(e).context(format!("cannot classify {}", rel_path.display())))?;
+        .map_err(|e| {
+            anyhow::Error::new(e).context(format!("cannot classify {}", rel_path.display()))
+        })?;
 
     if kind == Kind::Template {
         // Index templates but don't parse tasks from them

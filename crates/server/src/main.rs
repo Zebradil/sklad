@@ -62,12 +62,20 @@ async fn main() -> anyhow::Result<()> {
     let watcher_signal = WatcherSignal::default();
     let last_lag_ms = Arc::clone(&watcher_signal.last_lag_ms);
 
-    kbmcp_storage::watcher::start_watcher(
-        Arc::clone(&root),
-        Arc::clone(&index),
-        Some(watcher_signal),
-    )?;
-    tracing::info!("file watcher started");
+    if config.watch {
+        kbmcp_storage::watcher::start_watcher(
+            Arc::clone(&root),
+            Arc::clone(&index),
+            Some(watcher_signal),
+        )?;
+        tracing::info!("file watcher started");
+    } else {
+        tracing::info!(
+            "file watcher disabled (watch = false); index stays current via the \
+             write path and startup reindex, but out-of-band edits are not picked \
+             up until the next write to that file or a restart"
+        );
+    }
 
     kbmcp_storage::reindex::full_reindex(&root, &index).await?;
 
