@@ -108,11 +108,9 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Layer cache on Harbor (no GHA 10 GB cap → the base/apt layers
-          # never get evicted). The heavy cargo artifacts live in the cache
-          # mounts above, not in layers, so this ref stays small.
-          # ignore-error: a Harbor-side blob-upload rejection (proxy size
-          # limit / robot perms) must not fail the build — the cargo speedup
-          # comes from the cache mounts above, this only caches base layers.
-          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache
-          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache,mode=max,ignore-error=true
+          # No registry layer cache: oci.zebradil.dev is behind Cloudflare,
+          # whose 100 MB upload cap rejects the builder toolchain layer with
+          # a 413. The build speedup comes entirely from the BuildKit cache
+          # mounts above (persisted via buildkit-cache-dance), so a layer
+          # cache would only save the apt-install layer — not worth fighting
+          # the proxy limit for.
