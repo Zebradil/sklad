@@ -20,7 +20,10 @@ on:
 
 env:
   REGISTRY: oci.zebradil.dev
-  IMAGE_NAME: ${{ github.repository }}
+  # Lowercased literal: OCI repo names must be lowercase. metadata-action
+  # lowercases image tags on its own, but the raw cache-to registry ref does
+  # not — `${{ github.repository }}` is `Zebradil/know-mcp` (uppercase Z).
+  IMAGE_NAME: zebradil/know-mcp
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
