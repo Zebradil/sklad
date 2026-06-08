@@ -57,6 +57,11 @@ pub struct GitConfig {
     pub auto_push: bool,
     pub remote: String,
     pub branch: String,
+    /// Periodically `fetch` + integrate `remote/branch` into the working copy
+    /// so out-of-band updates (pushed to the repo by other writers) reach this
+    /// replica without a restart. Off by default.
+    #[serde(default)]
+    pub auto_pull: AutoPullSettings,
 }
 
 impl Default for GitConfig {
@@ -65,6 +70,43 @@ impl Default for GitConfig {
             auto_push: true,
             remote: "origin".to_owned(),
             branch: "main".to_owned(),
+            auto_pull: AutoPullSettings::default(),
+        }
+    }
+}
+
+/// Conflict-resolution strategy for [`AutoPullSettings`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PullStrategy {
+    /// `merge --ff-only`: integrate only when the local branch has not
+    /// diverged. Safe for read-only replicas; skips (and surfaces via
+    /// `kb_repo_behind_remote`) the moment local and remote both committed.
+    FfOnly,
+    /// `rebase`: replay this replica's unpushed local commits on top of the
+    /// fetched remote tip. The right fit when both this server and external
+    /// writers commit to the same repo. Conflicts abort cleanly and surface
+    /// via `kbmcp_git_pull_conflicts_total`; never leaves conflict markers in
+    /// the working tree.
+    Rebase,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutoPullSettings {
+    /// Master switch. Off by default.
+    pub enabled: bool,
+    /// Seconds between pull attempts. Clamped to
+    /// `[AUTO_PULL_INTERVAL_MIN, AUTO_PULL_INTERVAL_MAX]` at load.
+    pub interval_secs: u64,
+    pub strategy: PullStrategy,
+}
+
+impl Default for AutoPullSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval_secs: AUTO_PULL_INTERVAL_DEFAULT,
+            strategy: PullStrategy::Rebase,
         }
     }
 }
@@ -87,6 +129,23 @@ pub const JWKS_REFRESH_DEFAULT: u64 = 900;
 const _: () = assert!(
     JWKS_REFRESH_DEFAULT >= JWKS_REFRESH_MIN && JWKS_REFRESH_DEFAULT <= JWKS_REFRESH_MAX,
     "JWKS_REFRESH_DEFAULT must lie within [JWKS_REFRESH_MIN, JWKS_REFRESH_MAX]",
+);
+
+/// Floor on `git.auto_pull.interval_secs`. A tighter cadence would spawn
+/// near-continuous `git fetch` shell-outs (each bounded by the 30s git
+/// timeout) and stall writes behind the rebase gate for little benefit.
+pub const AUTO_PULL_INTERVAL_MIN: u64 = 30;
+/// Ceiling on `git.auto_pull.interval_secs`. 24h is the longest a replica
+/// can sensibly lag the upstream repo before the feature is pointless.
+pub const AUTO_PULL_INTERVAL_MAX: u64 = 24 * 60 * 60;
+/// Default pull cadence: 5 minutes. Frequent enough that out-of-band
+/// updates land promptly, sparse enough that the rebase gate rarely
+/// collides with a write.
+pub const AUTO_PULL_INTERVAL_DEFAULT: u64 = 300;
+const _: () = assert!(
+    AUTO_PULL_INTERVAL_DEFAULT >= AUTO_PULL_INTERVAL_MIN
+        && AUTO_PULL_INTERVAL_DEFAULT <= AUTO_PULL_INTERVAL_MAX,
+    "AUTO_PULL_INTERVAL_DEFAULT must lie within [AUTO_PULL_INTERVAL_MIN, AUTO_PULL_INTERVAL_MAX]",
 );
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -203,6 +262,19 @@ impl Config {
                 ))));
             }
         }
+
+        // Reject an out-of-range pull cadence rather than silently clamping:
+        // a typo'd interval (e.g. seconds vs ms) should fail loudly at boot,
+        // matching how `jwks_refresh_seconds` is handled above.
+        if cfg.git.auto_pull.enabled {
+            let secs = cfg.git.auto_pull.interval_secs;
+            if !(AUTO_PULL_INTERVAL_MIN..=AUTO_PULL_INTERVAL_MAX).contains(&secs) {
+                return Err(Box::new(figment::Error::from(format!(
+                    "git.auto_pull.interval_secs={secs} out of range \
+                     [{AUTO_PULL_INTERVAL_MIN}, {AUTO_PULL_INTERVAL_MAX}]"
+                ))));
+            }
+        }
         Ok(cfg)
     }
 
@@ -248,6 +320,26 @@ fn origin_of(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_pull_defaults_off_with_rebase() {
+        let g = GitConfig::default();
+        assert!(!g.auto_pull.enabled);
+        assert_eq!(g.auto_pull.strategy, PullStrategy::Rebase);
+        assert_eq!(g.auto_pull.interval_secs, AUTO_PULL_INTERVAL_DEFAULT);
+    }
+
+    #[test]
+    fn pull_strategy_serde_is_kebab_case() {
+        assert_eq!(
+            serde_json::to_string(&PullStrategy::FfOnly).unwrap(),
+            "\"ff-only\""
+        );
+        assert_eq!(
+            serde_json::from_str::<PullStrategy>("\"rebase\"").unwrap(),
+            PullStrategy::Rebase
+        );
+    }
 
     #[test]
     fn origin_of_strips_path() {

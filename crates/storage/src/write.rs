@@ -3,6 +3,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tokio::sync::RwLock as AsyncRwLock;
+
 use fs2::FileExt;
 use git2::Signature;
 use kbmcp_auth::TokenIdentity;
@@ -126,6 +128,74 @@ pub struct AutoPushConfig {
 /// a tokio blocking-pool slot per write.
 const GIT_CMD_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Conflict-resolution strategy for [`AutoPullConfig`]. Mirrors the server's
+/// `config::PullStrategy`; kept local so the storage crate has no dependency
+/// on the server config types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PullStrategy {
+    /// `merge --ff-only`: integrate only when local has not diverged.
+    FfOnly,
+    /// `rebase`: replay local unpushed commits atop the fetched remote tip.
+    Rebase,
+}
+
+/// Periodically `fetch` + integrate the remote branch into the working copy.
+/// Drives [`WritePipeline::pull_once`].
+#[derive(Debug, Clone)]
+pub struct AutoPullConfig {
+    pub remote: String,
+    pub branch: String,
+    pub strategy: PullStrategy,
+    /// Optional override for `GIT_SSH_COMMAND` (shared with auto-push).
+    pub git_ssh_command: Option<String>,
+}
+
+/// Outcome of one [`WritePipeline::pull_once`] tick. Variants double as
+/// metric label values so an operator can distinguish a healthy no-op from a
+/// divergence or a transient network failure without grepping logs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PullOutcome {
+    /// Auto-pull not configured; nothing attempted.
+    NotConfigured,
+    /// Fetched, but the local branch was already at the remote tip — HEAD did
+    /// not move, no reindex needed.
+    UpToDate,
+    /// Fetched + integrated; HEAD moved. The caller has reindexed and (when
+    /// auto-push is on) pushed the rebased commits.
+    Updated,
+    /// Local and remote diverged and the strategy could not integrate:
+    /// `ff-only` saw a non-fast-forward, or a `rebase` hit a conflict and was
+    /// aborted cleanly. The working tree is unchanged; manual intervention is
+    /// needed. Surfaced via `kb_repo_behind_remote`.
+    Diverged,
+    /// `git fetch` returned a non-zero exit (auth/permission/DNS/offline).
+    FetchFailed,
+    /// A `git` child exceeded `GIT_CMD_TIMEOUT` and was killed.
+    Timeout,
+    /// A `git` process could not be spawned (binary missing, FD exhaustion).
+    SpawnFailed,
+    /// A `rebase` conflict was followed by a failed `rebase --abort`, leaving
+    /// `.git/rebase-merge`/`rebase-apply` behind. Auto-pull halts and the repo
+    /// is flagged unhealthy: the working tree may hold conflict markers, so it
+    /// must NOT be reindexed until an operator resolves it.
+    StuckState,
+}
+
+impl PullOutcome {
+    pub fn as_label(self) -> &'static str {
+        match self {
+            PullOutcome::NotConfigured => "not_configured",
+            PullOutcome::UpToDate => "up_to_date",
+            PullOutcome::Updated => "updated",
+            PullOutcome::Diverged => "diverged",
+            PullOutcome::FetchFailed => "fetch_failed",
+            PullOutcome::Timeout => "timeout",
+            PullOutcome::SpawnFailed => "spawn_failed",
+            PullOutcome::StuckState => "stuck_state",
+        }
+    }
+}
+
 /// Outcome of [`WritePipeline::preflight_remote`]. The variants double as
 /// metric label values so an operator can tell SSH key / host-trust
 /// failures from transient unreachability without grepping logs.
@@ -167,10 +237,23 @@ pub struct WritePipeline {
     author_name: String,
     author_email: String,
     auto_push: Option<AutoPushConfig>,
+    auto_pull: Option<AutoPullConfig>,
+    /// Read/write gate separating worktree mutations from the auto-pull
+    /// rebase. Writes take the **read** side around steps 9–11 (file
+    /// rename + commit + index update); the pull task takes the **write**
+    /// side around its fetch + rebase. Concurrent writes still proceed in
+    /// parallel (shared read), but a pull waits for all in-flight writes to
+    /// finish committing first — so `git rebase` always starts against a
+    /// clean tree and never trips over a half-written file. tokio's RwLock
+    /// is write-preferring, so a pending pull won't starve under write load.
+    /// Always present; when auto-pull is disabled nobody takes the write
+    /// side, so the read guard is uncontended (a cheap atomic).
+    git_gate: Arc<AsyncRwLock<()>>,
     /// Serializes background `git push` shell-outs. Without this, two near-
     /// simultaneous writes spawn racing `git push` children against the
     /// same remote — the loser logs as failure and is hidden by the next
-    /// `kb_repo_unpushed_commits` tick.
+    /// `kb_repo_unpushed_commits` tick. The pull task also takes this lock
+    /// around its post-rebase push so it can't race a write-triggered push.
     push_lock: Arc<Mutex<()>>,
     /// "A write happened, please push." Set by every caller; cleared by the
     /// push task before each push attempt. The push task re-runs while the
@@ -200,6 +283,8 @@ impl WritePipeline {
             author_name,
             author_email,
             auto_push: None,
+            auto_pull: None,
+            git_gate: Arc::new(AsyncRwLock::new(())),
             push_lock: Arc::new(Mutex::new(())),
             push_dirty: Arc::new(AtomicBool::new(false)),
         }
@@ -210,6 +295,152 @@ impl WritePipeline {
     pub fn with_auto_push(mut self, cfg: AutoPushConfig) -> Self {
         self.auto_push = Some(cfg);
         self
+    }
+
+    /// Enable periodic `fetch` + integrate of the remote branch. Drives
+    /// [`Self::pull_once`], which the server calls on an interval timer.
+    pub fn with_auto_pull(mut self, cfg: AutoPullConfig) -> Self {
+        self.auto_pull = Some(cfg);
+        self
+    }
+
+    /// Best-effort background `git push` of `HEAD` to the configured remote.
+    /// No-op when `auto_push` is disabled. Spawned blocking so network
+    /// latency never stalls the caller; coalesces concurrent pushes via
+    /// `push_lock` + `push_dirty` so a commit that lands mid-push still gets
+    /// a trailing push. Errors surface only as logs +
+    /// `kb_repo_unpushed_commits`, never to the caller.
+    ///
+    /// The JoinHandle is intentionally dropped: shutdown does NOT wait for
+    /// in-flight pushes. SIGTERM mid-push orphans the `git` child (still
+    /// bounded by `GIT_CMD_TIMEOUT`). Acceptable because the commit is
+    /// already durable on disk; the next boot re-pushes it via
+    /// `kb_repo_unpushed_commits`.
+    fn spawn_push(&self) {
+        let Some(push_cfg) = self.auto_push.clone() else {
+            return;
+        };
+        let root_path = self.root.path().to_path_buf();
+        let push_lock = self.push_lock.clone();
+        let push_dirty = self.push_dirty.clone();
+        // Mark "a commit needs pushing" before attempting the lock. If
+        // another push is in flight, it will observe `dirty == true` after
+        // its own push completes and re-run — guaranteeing the trailing
+        // commit always reaches the remote without waiting for the next write.
+        push_dirty.store(true, Ordering::Release);
+        tokio::task::spawn_blocking(move || {
+            // Coalesce concurrent pushes. When a push is already in flight,
+            // `try_lock` returns `WouldBlock` — drop this attempt; the
+            // in-flight push will see our `push_dirty` flag and re-run.
+            //
+            // Poisoned mutex: a prior push panicked. Recover the guard so the
+            // queue keeps draining; log + bump failure counter so the prior
+            // panic doesn't stay hidden.
+            let _guard = match push_lock.try_lock() {
+                Ok(g) => g,
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    tracing::debug!(
+                        "auto_push: another push in flight; flagged for trailing re-run"
+                    );
+                    metrics::counter!("kbmcp_git_auto_push_coalesced_total").increment(1);
+                    return;
+                }
+                Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                    tracing::warn!("auto_push lock poisoned by prior panic; recovering");
+                    metrics::counter!(
+                        "kbmcp_git_auto_push_failures_total",
+                        "reason" => "lock_poisoned",
+                    )
+                    .increment(1);
+                    poisoned.into_inner()
+                }
+            };
+            // Loop until no commit landed during our push. Bounded by the
+            // rate of writes — under steady write load this would spin, but
+            // the lock is held so callers fall back to the "another push in
+            // flight" path and just set the flag.
+            loop {
+                // Clear before the push: any concurrent write between here
+                // and the end of `run_git_push` re-sets the flag and forces
+                // another iteration.
+                push_dirty.store(false, Ordering::Release);
+                // Catch panics from `run_git_push` so the JoinHandle drop
+                // does not silently swallow them.
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    run_git_push(&root_path, &push_cfg);
+                }));
+                if result.is_err() {
+                    tracing::error!("auto_push task panicked");
+                    metrics::counter!(
+                        "kbmcp_git_auto_push_failures_total",
+                        "reason" => "panic",
+                    )
+                    .increment(1);
+                    // Don't loop on panic — the next write will re-trigger
+                    // and the flag is still set.
+                    break;
+                }
+                if !push_dirty.load(Ordering::Acquire) {
+                    break;
+                }
+                metrics::counter!("kbmcp_git_auto_push_trailing_total").increment(1);
+            }
+        });
+    }
+
+    /// Run one auto-pull tick: `fetch` the remote branch, then integrate it
+    /// with the configured strategy (`ff-only` or `rebase`). Returns the
+    /// [`PullOutcome`]; the server's interval task logs it and emits metrics.
+    ///
+    /// Locking: takes the **exclusive** side of the git gate (so all in-flight
+    /// writes finish committing first and none start during the rebase) and,
+    /// inside the blocking section, the `push_lock` (so no push reads HEAD
+    /// while it is being rewritten). On a successful HEAD move it runs a full
+    /// reindex (still under the gate, so no write can race the reindexed tree)
+    /// and, when auto-push is enabled, pushes the rebased commits.
+    ///
+    /// Never leaves conflict markers in the working tree: a `rebase` conflict
+    /// is aborted before this returns, and if the abort itself fails the tick
+    /// returns [`PullOutcome::StuckState`] **without** reindexing.
+    pub async fn pull_once(&self) -> PullOutcome {
+        let Some(cfg) = self.auto_pull.clone() else {
+            return PullOutcome::NotConfigured;
+        };
+
+        // Exclusive gate: drains in-flight writes and blocks new ones for the
+        // duration of fetch + rebase (+ reindex below). tokio's RwLock is
+        // write-preferring, so this can't starve under steady write load.
+        let _gate = self.git_gate.write().await;
+
+        let root_path = self.root.path().to_path_buf();
+        let repo = Arc::clone(&self.repo);
+        let push_lock = self.push_lock.clone();
+        let cfg_for_blocking = cfg.clone();
+
+        let outcome = tokio::task::spawn_blocking(move || {
+            run_git_pull(&root_path, &cfg_for_blocking, &repo, &push_lock)
+        })
+        .await
+        .unwrap_or_else(|e| {
+            tracing::error!(error = %e, "pull task panicked");
+            PullOutcome::StuckState
+        });
+
+        // Reindex only when the integration actually moved HEAD. Held under
+        // the gate so a write can't commit a change the reindex would miss.
+        // StuckState is deliberately excluded: the tree may carry conflict
+        // markers and must not reach the index.
+        if outcome == PullOutcome::Updated {
+            if let Err(e) = crate::reindex::full_reindex(&self.root, &self.index).await {
+                tracing::error!(error = %e, "reindex after pull failed; watcher will reconcile");
+            }
+            // Rebase rewrote local commits onto the remote tip, leaving this
+            // replica ahead of the remote. Push them back (no-op when
+            // auto-push is disabled).
+            self.spawn_push();
+        }
+
+        outcome
     }
 
     /// Verify the configured remote is reachable. Best-effort: invokes
@@ -736,6 +967,15 @@ impl WritePipeline {
             tid = collapse(&req.identity.token_id),
         );
 
+        // Hold the read side of the git gate across steps 9–11. This admits
+        // concurrent writes (shared read) but blocks the auto-pull rebase
+        // (exclusive write) until every in-flight write has finished its
+        // commit, so `git rebase` never starts against a tree that has a
+        // renamed-but-not-yet-committed file in it. Dropped at function exit,
+        // after the index update below. Uncontended (a cheap atomic) when
+        // auto-pull is disabled.
+        let _gate = self.git_gate.read().await;
+
         // Steps 9+10 are blocking (filesystem writes and git commit with
         // thread-sleep retry backoff). Run them on the blocking thread pool so
         // they cannot stall Tokio worker threads under contention.
@@ -915,80 +1155,7 @@ impl WritePipeline {
         // commit is already durable on disk; the next boot re-pushes it via
         // `kb_repo_unpushed_commits`. Holding shutdown open per write would
         // fight `stop_grace_period` under the compose supervisor.
-        if let Some(push_cfg) = self.auto_push.clone() {
-            let root_path = self.root.path().to_path_buf();
-            let push_lock = self.push_lock.clone();
-            let push_dirty = self.push_dirty.clone();
-            // Mark "a commit needs pushing" before attempting the lock. If
-            // another push is in flight, it will observe `dirty == true`
-            // after its own push completes and re-run — guaranteeing the
-            // trailing commit always reaches the remote without waiting
-            // for the next write.
-            push_dirty.store(true, Ordering::Release);
-            tokio::task::spawn_blocking(move || {
-                // Coalesce concurrent pushes. When a push is already in
-                // flight, `try_lock` returns `WouldBlock` — drop this
-                // attempt; the in-flight push will see our `push_dirty`
-                // flag and re-run.
-                //
-                // Poisoned mutex: a prior push panicked. Recover the
-                // guard so the queue keeps draining; log + bump failure
-                // counter so the prior panic doesn't stay hidden.
-                let _guard = match push_lock.try_lock() {
-                    Ok(g) => g,
-                    Err(std::sync::TryLockError::WouldBlock) => {
-                        tracing::debug!(
-                            "auto_push: another push in flight; flagged for trailing re-run"
-                        );
-                        metrics::counter!("kbmcp_git_auto_push_coalesced_total").increment(1);
-                        return;
-                    }
-                    Err(std::sync::TryLockError::Poisoned(poisoned)) => {
-                        tracing::warn!("auto_push lock poisoned by prior panic; recovering");
-                        metrics::counter!(
-                            "kbmcp_git_auto_push_failures_total",
-                            "reason" => "lock_poisoned",
-                        )
-                        .increment(1);
-                        poisoned.into_inner()
-                    }
-                };
-                // Loop until no commit landed during our push. Bounded by
-                // the rate of writes — under steady write load this would
-                // spin, but the lock is held so callers fall back to the
-                // "another push in flight" path and just set the flag.
-                loop {
-                    // Clear before the push: any concurrent write between
-                    // here and the end of `run_git_push` re-sets the flag
-                    // and forces another iteration. Ordering: AcqRel so
-                    // the clear happens-before the swap below.
-                    push_dirty.store(false, Ordering::Release);
-                    // Catch panics from `run_git_push` so the JoinHandle
-                    // drop does not silently swallow them. The
-                    // spawn_blocking pool itself recovers, but without
-                    // this hook the operator has no visibility into
-                    // recurring panic loops.
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        run_git_push(&root_path, &push_cfg);
-                    }));
-                    if result.is_err() {
-                        tracing::error!("auto_push task panicked");
-                        metrics::counter!(
-                            "kbmcp_git_auto_push_failures_total",
-                            "reason" => "panic",
-                        )
-                        .increment(1);
-                        // Don't loop on panic — the next write will
-                        // re-trigger and the flag is still set.
-                        break;
-                    }
-                    if !push_dirty.load(Ordering::Acquire) {
-                        break;
-                    }
-                    metrics::counter!("kbmcp_git_auto_push_trailing_total").increment(1);
-                }
-            });
-        }
+        self.spawn_push();
 
         Ok(WriteOutcome {
             new_blob_sha,
@@ -1036,6 +1203,137 @@ fn run_git_push(workdir: &Path, cfg: &AutoPushConfig) {
             metrics::counter!("kbmcp_git_auto_push_failures_total", "reason" => reason)
                 .increment(1);
         }
+    }
+}
+
+/// Result of one `git` shell-out used by the pull path.
+enum GitRun {
+    /// Exited 0.
+    Ok,
+    /// Exited non-zero; carries stderr for logging.
+    NonZero(String),
+    /// Did not exit within `GIT_CMD_TIMEOUT`.
+    Timeout,
+    /// Could not be spawned (binary missing, FD exhaustion).
+    SpawnFailed,
+}
+
+/// Run `git <args>` in `workdir` with the shared 30s timeout and prompt
+/// suppression. `ssh` overrides `GIT_SSH_COMMAND` when set.
+fn run_git(workdir: &Path, ssh: Option<&str>, args: &[&str]) -> GitRun {
+    let mut cmd = std::process::Command::new("git");
+    cmd.current_dir(workdir)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0");
+    if let Some(env) = ssh {
+        cmd.env("GIT_SSH_COMMAND", env);
+    }
+    match run_with_timeout(cmd, GIT_CMD_TIMEOUT) {
+        Ok(out) if out.status.success() => GitRun::Ok,
+        Ok(out) => GitRun::NonZero(String::from_utf8_lossy(&out.stderr).into_owned()),
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => GitRun::Timeout,
+        Err(_) => GitRun::SpawnFailed,
+    }
+}
+
+/// Synchronous body of one auto-pull tick. Runs on the blocking pool while
+/// the caller holds the exclusive git gate. Serializes against pushes via
+/// `push_lock`, fetches the remote branch, integrates per `cfg.strategy`, and
+/// reports whether HEAD moved. Never leaves the working tree mid-rebase.
+fn run_git_pull(
+    workdir: &Path,
+    cfg: &AutoPullConfig,
+    repo: &Arc<Mutex<Repo>>,
+    push_lock: &Arc<Mutex<()>>,
+) -> PullOutcome {
+    let ssh = cfg.git_ssh_command.as_deref();
+
+    // Serialize against in-flight pushes: a push reads HEAD, and we are about
+    // to rewrite it. Wait rather than skip — pull is infrequent. A poisoned
+    // lock means a prior push panicked; recover the guard so auto-pull isn't
+    // wedged forever.
+    let _push_guard = push_lock.lock().unwrap_or_else(|p| p.into_inner());
+
+    // Snapshot HEAD and the git dir up front. A poisoned repo mutex is
+    // recovered (git2's handle isn't left in a corrupt state by a panic).
+    let (head_before, git_dir) = {
+        let r = repo.lock().unwrap_or_else(|p| p.into_inner());
+        (r.head_oid().ok().flatten(), r.git_dir().to_path_buf())
+    };
+
+    // Step 1: fetch. Updates remote-tracking refs + FETCH_HEAD only; does not
+    // touch HEAD, the index, or the working tree.
+    match run_git(workdir, ssh, &["fetch", &cfg.remote, &cfg.branch]) {
+        GitRun::Ok => {}
+        GitRun::NonZero(stderr) => {
+            tracing::warn!(remote = %cfg.remote, branch = %cfg.branch, stderr = %stderr,
+                "auto_pull: fetch failed");
+            return PullOutcome::FetchFailed;
+        }
+        GitRun::Timeout => return PullOutcome::Timeout,
+        GitRun::SpawnFailed => return PullOutcome::SpawnFailed,
+    }
+
+    // Step 2: integrate FETCH_HEAD.
+    let integrate = match cfg.strategy {
+        PullStrategy::FfOnly => run_git(workdir, ssh, &["merge", "--ff-only", "FETCH_HEAD"]),
+        // autoStash=false: the gate already guarantees a clean tree, and
+        // autostash would mask a real dirty-tree bug + risk a stash-pop
+        // conflict. Plain (linear) rebase — this replica authors simple
+        // commits, never merges.
+        PullStrategy::Rebase => run_git(
+            workdir,
+            ssh,
+            &["-c", "rebase.autoStash=false", "rebase", "FETCH_HEAD"],
+        ),
+    };
+
+    match integrate {
+        GitRun::Ok => {
+            let head_after = {
+                let r = repo.lock().unwrap_or_else(|p| p.into_inner());
+                r.head_oid().ok().flatten()
+            };
+            if head_after == head_before {
+                PullOutcome::UpToDate
+            } else {
+                tracing::info!(
+                    remote = %cfg.remote, branch = %cfg.branch,
+                    before = ?head_before.map(|o| o.to_string()),
+                    after = ?head_after.map(|o| o.to_string()),
+                    "auto_pull: integrated remote changes",
+                );
+                PullOutcome::Updated
+            }
+        }
+        GitRun::NonZero(stderr) => match cfg.strategy {
+            PullStrategy::FfOnly => {
+                tracing::warn!(remote = %cfg.remote, branch = %cfg.branch, stderr = %stderr,
+                    "auto_pull: local diverged, ff-only refused (manual merge needed)");
+                PullOutcome::Diverged
+            }
+            PullStrategy::Rebase => {
+                // Conflict (or other rebase failure). Abort to restore the
+                // pre-rebase tree, then verify no rebase state lingers — a
+                // surviving rebase-merge/-apply dir means a conflict-marked
+                // tree the indexer must never see.
+                let abort = run_git(workdir, ssh, &["rebase", "--abort"]);
+                let stuck = git_dir.join("rebase-merge").exists()
+                    || git_dir.join("rebase-apply").exists();
+                if !matches!(abort, GitRun::Ok) || stuck {
+                    tracing::error!(remote = %cfg.remote, branch = %cfg.branch, stderr = %stderr,
+                        "auto_pull: rebase conflict AND abort failed; repo left mid-rebase. \
+                         Auto-pull halted until an operator resolves it");
+                    PullOutcome::StuckState
+                } else {
+                    tracing::warn!(remote = %cfg.remote, branch = %cfg.branch, stderr = %stderr,
+                        "auto_pull: rebase conflict, aborted cleanly (manual rebase needed)");
+                    PullOutcome::Diverged
+                }
+            }
+        },
+        GitRun::Timeout => PullOutcome::Timeout,
+        GitRun::SpawnFailed => PullOutcome::SpawnFailed,
     }
 }
 

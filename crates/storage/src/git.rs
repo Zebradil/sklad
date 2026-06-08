@@ -147,6 +147,29 @@ impl Repo {
         Ok(commit_oid)
     }
 
+    /// Path to the repository's git directory (the `.git` folder for a normal
+    /// checkout). Used by auto-pull to probe for a stuck `rebase-merge` /
+    /// `rebase-apply` state after a failed `rebase --abort`.
+    pub fn git_dir(&self) -> &Path {
+        self.inner.path()
+    }
+
+    /// Current `HEAD` commit oid, or `None` on an unborn branch (empty repo).
+    /// Used by the auto-pull task to detect whether a fetch+integrate moved
+    /// the branch (and therefore whether a reindex + push is warranted).
+    pub fn head_oid(&self) -> Result<Option<Oid>, GitError> {
+        match self.inner.head() {
+            Ok(head) => Ok(Some(head.peel_to_commit()?.id())),
+            Err(e)
+                if e.code() == git2::ErrorCode::UnbornBranch
+                    || e.code() == git2::ErrorCode::NotFound =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
     /// True if the working tree has no uncommitted changes for `file_rel`.
     /// Defensive only — not load-bearing in the pipeline.
     pub fn status_clean_for(&self, file_rel: &Path) -> bool {

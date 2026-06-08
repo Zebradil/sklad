@@ -15,7 +15,9 @@ use kbmcp_storage::fs::Root;
 use kbmcp_storage::git::Repo;
 use kbmcp_storage::index::Index;
 use kbmcp_storage::watcher::WatcherSignal;
-use kbmcp_storage::write::{AutoPushConfig, PreflightOutcome, WritePipeline};
+use kbmcp_storage::write::{
+    AutoPullConfig, AutoPushConfig, PreflightOutcome, PullOutcome, PullStrategy, WritePipeline,
+};
 use kbmcp_tools::KbMcpHandler;
 use kbmcp_tools::kb::health::HealthState;
 use kbmcp_tools::write::WriteCtx;
@@ -135,6 +137,73 @@ async fn main() -> anyhow::Result<()> {
                 "result" => outcome.as_label(),
             )
             .increment(1);
+        });
+    }
+    if config.git.auto_pull.enabled {
+        let strategy = match config.git.auto_pull.strategy {
+            kbmcp_server::config::PullStrategy::FfOnly => PullStrategy::FfOnly,
+            kbmcp_server::config::PullStrategy::Rebase => PullStrategy::Rebase,
+        };
+        let cfg = AutoPullConfig {
+            remote: config.git.remote.clone(),
+            branch: config.git.branch.clone(),
+            strategy,
+            git_ssh_command: std::env::var("GIT_SSH_COMMAND").ok(),
+        };
+        pipeline = pipeline.with_auto_pull(cfg);
+
+        // Periodic pull loop. Detached: it owns its own clone of the pipeline
+        // and runs for the process lifetime. First tick fires one interval in
+        // (not at boot) so it doesn't race the startup full-reindex above.
+        let pull_pipeline = pipeline.clone();
+        let interval_secs = config.git.auto_pull.interval_secs;
+        let remote = config.git.remote.clone();
+        let branch = config.git.branch.clone();
+        let strategy_label = match config.git.auto_pull.strategy {
+            kbmcp_server::config::PullStrategy::FfOnly => "ff-only",
+            kbmcp_server::config::PullStrategy::Rebase => "rebase",
+        };
+        tracing::info!(
+            remote = %remote, branch = %branch, strategy = strategy_label,
+            interval_secs, "git auto_pull enabled",
+        );
+        tokio::spawn(async move {
+            let period = std::time::Duration::from_secs(interval_secs);
+            let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+            loop {
+                ticker.tick().await;
+                let outcome = pull_pipeline.pull_once().await;
+                metrics::counter!(
+                    "kbmcp_git_pull_total",
+                    "result" => outcome.as_label(),
+                )
+                .increment(1);
+                match outcome {
+                    PullOutcome::UpToDate | PullOutcome::Updated => {
+                        metrics::gauge!("kb_repo_behind_remote").set(0.0);
+                    }
+                    PullOutcome::Diverged => {
+                        metrics::gauge!("kb_repo_behind_remote").set(1.0);
+                        metrics::counter!("kbmcp_git_pull_conflicts_total").increment(1);
+                    }
+                    PullOutcome::StuckState => {
+                        metrics::gauge!("kb_repo_behind_remote").set(1.0);
+                        metrics::counter!("kbmcp_git_pull_conflicts_total").increment(1);
+                        tracing::error!(
+                            remote = %remote, branch = %branch,
+                            "git auto_pull halted: repo left mid-rebase, manual fix required",
+                        );
+                        break;
+                    }
+                    PullOutcome::FetchFailed
+                    | PullOutcome::Timeout
+                    | PullOutcome::SpawnFailed
+                    | PullOutcome::NotConfigured => {
+                        // Transient/network (or unreachable NotConfigured):
+                        // leave the gauge as-is and retry next tick.
+                    }
+                }
+            }
         });
     }
     let templates = Arc::new(Templates::load(root.path()));

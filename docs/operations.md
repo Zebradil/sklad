@@ -97,6 +97,49 @@ remote within ~1s; `kb.health.kb_repo_unpushed_commits` surfaces any
 push failures (e.g. non-fast-forward when Obsidian Sync pushed in
 parallel).
 
+### Auto-pull (keeping a replica in sync)
+
+When the same repo is updated by other writers (another replica, Obsidian
+Sync, a CI job pushing to the remote), enable `git.auto_pull` so this
+process periodically integrates those commits instead of going stale until
+the next restart:
+
+```toml
+[git.auto_pull]
+enabled       = true
+interval_secs = 300       # clamped to [30, 86400]
+strategy      = "rebase"  # "rebase" | "ff-only"
+```
+
+Or via env: `KBMCP_GIT__AUTO_PULL__ENABLED=true`,
+`KBMCP_GIT__AUTO_PULL__STRATEGY=rebase`,
+`KBMCP_GIT__AUTO_PULL__INTERVAL_SECS=300`.
+
+Each tick runs `git fetch` then integrates the remote branch:
+
+- **`rebase`** (default, for bidirectional writers): replays this replica's
+  unpushed local commits on top of the fetched remote tip, then pushes them
+  back (when `auto_push` is on). A conflict aborts the rebase cleanly — the
+  working tree is never left with conflict markers — and surfaces as
+  `kb_repo_behind_remote=1` + `kbmcp_git_pull_conflicts_total`.
+- **`ff-only`** (for read-only replicas): integrates only when local has not
+  diverged; otherwise skips and raises `kb_repo_behind_remote`.
+
+Concurrency: the pull holds an exclusive gate that drains in-flight writes
+and blocks new ones for the duration of the fetch+rebase+reindex, so the
+rebase always runs against a clean tree. Writes are low-frequency, the gate
+is write-preferring (no starvation), and a pull only reindexes when HEAD
+actually moved. Shares `GIT_SSH_COMMAND` with auto-push.
+
+Metrics: `kbmcp_git_pull_total{result=…}` (one of `up_to_date`, `updated`,
+`diverged`, `fetch_failed`, `timeout`, `spawn_failed`, `stuck_state`),
+`kbmcp_git_pull_conflicts_total`, and the `kb_repo_behind_remote` gauge.
+
+A `stuck_state` result (a rebase conflict whose `--abort` also failed)
+**halts the pull loop** and leaves the repo flagged behind: the tree may be
+mid-rebase, so it is deliberately not reindexed. Resolve by hand (see the
+non-fast-forward entry below) and restart the process.
+
 ### Suggested rsync target
 
 ```sh
@@ -344,8 +387,13 @@ Symptom: `kb.health.kb_repo_unpushed_commits` climbs; logs show
 edit) pushed to the same branch first.
 
 Fix: `cd /srv/know/know-mount && git pull --rebase origin main && git push`.
-v1 does **not** auto-rebase: surfacing the conflict is preferred over
-silent merges that might disturb hand-authored commits.
+By default the server does **not** auto-rebase: surfacing the conflict is
+preferred over silent merges that might disturb hand-authored commits. To
+have the server integrate remote commits itself, enable `git.auto_pull`
+with `strategy = "rebase"` (see *Auto-pull* above); it rebases non-
+conflicting divergence automatically and only surfaces true conflicts
+(`kbmcp_git_pull_conflicts_total`, `kb_repo_behind_remote=1`) for manual
+resolution.
 
 ### "JWKS fetch failed"
 
