@@ -1,13 +1,14 @@
 # syntax=docker/dockerfile:1.7
 
-# Multi-stage build using cargo-chef for cacheable dependency compilation.
-# Stages: chef (toolchain) → planner (recipe) → builder (cook + build) → runtime.
-# Runtime is debian-slim (not distroless) because the auto_push pipeline
-# shells out to `git push` over SSH and the healthcheck shells out to
-# `wget`; both need real binaries in the image.
+# Two-stage build. The builder compiles the workspace with BuildKit cache
+# mounts for cargo's registry, git, and target dirs, so dependencies are not
+# recompiled across CI runs (the mounts are persisted by buildkit-cache-dance
+# in the workflow). Runtime is debian-slim (not distroless) because the
+# auto_push pipeline shells out to `git push` over SSH and the healthcheck
+# shells out to `wget`; both need real binaries in the image.
 ARG RUST_VERSION=1.90
 
-FROM rust:${RUST_VERSION}-slim-bookworm AS chef
+FROM rust:${RUST_VERSION}-slim-bookworm AS builder
 # git2 uses vendored-openssl, so OpenSSL is built from source: needs full
 # perl (FindBin.pm), make, and a C toolchain. pkg-config/libssl-dev are
 # kept for any crate that links system OpenSSL.
@@ -20,18 +21,19 @@ RUN apt-get update \
         gcc \
         g++ \
     && rm -rf /var/lib/apt/lists/*
-RUN cargo install cargo-chef --locked --version 0.1.71
 WORKDIR /app
-
-FROM chef AS planner
 COPY . .
-RUN cargo chef prepare --recipe-path recipe.json
-
-FROM chef AS builder
-COPY --from=planner /app/recipe.json recipe.json
-RUN cargo chef cook --release --recipe-path recipe.json
-COPY . .
-RUN cargo build --release -p kbmcp-server
+# Cache mounts keep cargo's registry/git and the target dir warm between
+# builds; only changed workspace crates recompile. The compiled artifacts
+# live inside the target mount and do NOT persist into the image layer, so
+# copy the two binaries out to /out, which COPY --from=builder can read.
+# CARGO_HOME is /usr/local/cargo in the official rust image.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/app/target,sharing=locked \
+    cargo build --release -p kbmcp-server \
+    && mkdir -p /out \
+    && cp target/release/kbmcp-server target/release/kb-mcp /out/
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
@@ -46,8 +48,8 @@ RUN apt-get update \
 # Two binaries from the kbmcp-server package: the server (kbmcp-server) and
 # the CLI (kb-mcp, which owns `init`/`token`). Ship both under their real
 # names — the init container shells out to `kb-mcp init` to bootstrap the KB.
-COPY --from=builder /app/target/release/kbmcp-server /usr/local/bin/kbmcp-server
-COPY --from=builder /app/target/release/kb-mcp /usr/local/bin/kb-mcp
+COPY --from=builder /out/kbmcp-server /usr/local/bin/kbmcp-server
+COPY --from=builder /out/kb-mcp /usr/local/bin/kb-mcp
 # The KB lives on a mounted volume whose dir is typically root-owned, while
 # the process runs as nonroot. libgit2 (like git) refuses such "dubious
 # ownership" repos. Allowlist all paths system-wide so it opens regardless

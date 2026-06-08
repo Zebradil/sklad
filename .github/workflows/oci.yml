@@ -56,6 +56,46 @@ jobs:
             type=sha
             type=raw,value=latest,enable={{is_default_branch}}
 
+      # --- cargo cache persistence -------------------------------------
+      # BuildKit `--mount=type=cache` dirs are not exported by the registry
+      # layer cache below, so persist them across runs via actions/cache +
+      # buildkit-cache-dance. registry/git are keyed on Cargo.lock (only
+      # re-saved when deps change); target rolls per-commit so the most
+      # recent incremental build is always restored.
+      - name: Cache cargo registry
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: cargo-registry
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-registry-
+
+      - name: Cache cargo git
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: cargo-git
+          key: cargo-git-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-git-
+
+      - name: Cache cargo target
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: cargo-target
+          key: cargo-target-${{ github.sha }}
+          restore-keys: cargo-target-
+
+      # Injects the cached host dirs into the build's cache mounts (main)
+      # and extracts them back out afterwards (post). Declared last so its
+      # post-step (extract) runs before the actions/cache saves above.
+      - name: Inject cargo caches into BuildKit
+        uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
+        with:
+          cache-map: |
+            {
+              "cargo-registry": "/usr/local/cargo/registry",
+              "cargo-git": "/usr/local/cargo/git",
+              "cargo-target": "/app/target"
+            }
+
       - name: Build and push image
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
         with:
@@ -65,5 +105,8 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Layer cache on Harbor (no GHA 10 GB cap → the base/apt layers
+          # never get evicted). The heavy cargo artifacts live in the cache
+          # mounts above, not in layers, so this ref stays small.
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache,mode=max
