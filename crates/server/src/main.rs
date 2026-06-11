@@ -254,7 +254,13 @@ async fn main() -> anyhow::Result<()> {
             ))
         },
         LocalSessionManager::default().into(),
-        StreamableHttpServerConfig::default().with_cancellation_token(ct.child_token()),
+        // rmcp's default Host allowlist is loopback-only; behind a reverse
+        // proxy on a public domain that rejects every request post-auth as a
+        // DNS-rebinding attempt. Feed it the resolved allowlist (loopback +
+        // the OAuth public host, or an explicit `allowed_hosts` override).
+        StreamableHttpServerConfig::default()
+            .with_allowed_hosts(config.resolved_allowed_hosts())
+            .with_cancellation_token(ct.child_token()),
     );
 
     // OAuth Resource-Server wiring. When enabled the AuthLayer dispatches

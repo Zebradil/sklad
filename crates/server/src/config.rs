@@ -40,6 +40,18 @@ pub struct Config {
     /// bearer tokens (`kbsk_…`) keep flowing through the existing store.
     #[serde(default)]
     pub oauth: OauthSettings,
+
+    /// Hostnames accepted in the `/mcp` request `Host` (HTTP/2 `:authority`)
+    /// header. The rmcp transport runs a DNS-rebinding guard whose default
+    /// allows only loopback (`localhost`/`127.0.0.1`/`::1`), so once the
+    /// server sits behind a reverse proxy on a public hostname **every**
+    /// request is rejected after auth with "disallowed Host header". Leave
+    /// empty (default) to keep the loopback hosts and auto-append the public
+    /// host derived from the OAuth audience/resource URL; set explicitly to
+    /// override (e.g. a bearer-only public deploy with no OAuth configured).
+    /// See `Config::resolved_allowed_hosts`.
+    #[serde(default)]
+    pub allowed_hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -206,6 +218,7 @@ impl Default for Config {
             watch: true,
             git: GitConfig::default(),
             oauth: OauthSettings::default(),
+            allowed_hosts: Vec::new(),
         }
     }
 }
@@ -278,6 +291,41 @@ impl Config {
         Ok(cfg)
     }
 
+    /// Hosts to pass to the rmcp transport's `Host`-header allowlist.
+    ///
+    /// rmcp's `StreamableHttpServerConfig` defaults the allowlist to loopback
+    /// only; behind a reverse proxy that terminates TLS for a public domain
+    /// the inbound `Host` is the public name, so the default rejects every
+    /// authenticated request as a "possible DNS rebinding attempt". When the
+    /// operator set `allowed_hosts` explicitly we honor it verbatim; otherwise
+    /// we keep the loopback defaults (Layer-1 bearer smoke, `kubectl
+    /// port-forward`, probes) and append the public host parsed from the OAuth
+    /// `resource_url`/`audience`. Entries are bare hosts (no port), which rmcp
+    /// matches against any inbound port.
+    pub fn resolved_allowed_hosts(&self) -> Vec<String> {
+        if !self.allowed_hosts.is_empty() {
+            return self.allowed_hosts.clone();
+        }
+        let mut hosts = vec![
+            "localhost".to_string(),
+            "127.0.0.1".to_string(),
+            "::1".to_string(),
+        ];
+        if self.oauth.enabled {
+            for url in [
+                self.oauth.resource_url.as_str(),
+                self.oauth.audience.as_str(),
+            ] {
+                if let Some(host) = host_of(url) {
+                    if !hosts.contains(&host) {
+                        hosts.push(host);
+                    }
+                }
+            }
+        }
+        hosts
+    }
+
     pub fn warn_on_public_bind(&self) {
         if self.listen.ip().is_unspecified() {
             tracing::warn!(
@@ -317,6 +365,23 @@ fn origin_of(url: &str) -> Option<String> {
     Some(format!("{scheme}://{host}"))
 }
 
+/// Bare host (no scheme, no path, no port) of a `http(s)://host[:port]/…` URL,
+/// reusing [`origin_of`]'s validation. Used to derive the rmcp Host allowlist
+/// entry from the OAuth audience. The port is intentionally dropped: rmcp
+/// treats a port-less allow entry as matching any inbound port, and Claude.ai
+/// reaches the public host over the implicit 443 (no explicit port).
+fn host_of(url: &str) -> Option<String> {
+    let origin = origin_of(url)?;
+    let (_scheme, host) = origin.split_once("://")?;
+    // `origin_of` keeps `host[:port]`; strip a trailing `:port` (not an IPv6
+    // literal, which `origin_of` would have carried as `[..]`).
+    let host = match host.rsplit_once(':') {
+        Some((h, _port)) if !host.starts_with('[') => h,
+        _ => host,
+    };
+    Some(host.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,6 +403,57 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<PullStrategy>("\"rebase\"").unwrap(),
             PullStrategy::Rebase
+        );
+    }
+
+    #[test]
+    fn host_of_extracts_bare_host() {
+        assert_eq!(
+            host_of("https://kb.example.com/mcp"),
+            Some("kb.example.com".to_owned())
+        );
+        // Port stripped — rmcp matches a port-less allow entry against any port.
+        assert_eq!(
+            host_of("https://kb.example.com:8443/mcp"),
+            Some("kb.example.com".to_owned())
+        );
+        assert_eq!(host_of("not-a-url"), None);
+    }
+
+    #[test]
+    fn allowed_hosts_derive_from_oauth_audience() {
+        let mut cfg = Config::default();
+        cfg.oauth.enabled = true;
+        cfg.oauth.audience = "https://kb.example.com/mcp".to_owned();
+        cfg.oauth.resource_url = "https://kb.example.com/mcp".to_owned();
+        let hosts = cfg.resolved_allowed_hosts();
+        assert!(hosts.contains(&"localhost".to_owned()));
+        assert!(hosts.contains(&"127.0.0.1".to_owned()));
+        assert!(hosts.contains(&"::1".to_owned()));
+        assert!(hosts.contains(&"kb.example.com".to_owned()));
+        // resource_url + audience share a host — appended once, not twice.
+        assert_eq!(
+            hosts.iter().filter(|h| *h == "kb.example.com").count(),
+            1
+        );
+    }
+
+    #[test]
+    fn allowed_hosts_explicit_override_wins() {
+        let mut cfg = Config::default();
+        cfg.oauth.enabled = true;
+        cfg.oauth.audience = "https://kb.example.com/mcp".to_owned();
+        cfg.allowed_hosts = vec!["only.example.com".to_owned()];
+        // Explicit list is honored verbatim — no loopback, no derived host.
+        assert_eq!(cfg.resolved_allowed_hosts(), vec!["only.example.com"]);
+    }
+
+    #[test]
+    fn allowed_hosts_default_is_loopback_only_without_oauth() {
+        let cfg = Config::default();
+        assert_eq!(
+            cfg.resolved_allowed_hosts(),
+            vec!["localhost", "127.0.0.1", "::1"]
         );
     }
 
