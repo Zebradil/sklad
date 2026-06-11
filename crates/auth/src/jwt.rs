@@ -69,9 +69,15 @@ struct Claims {
     sub: Option<String>,
     #[serde(default)]
     jti: Option<String>,
-    /// Space-separated per RFC 8693 §4.2 (Logto/Authentik both follow this).
+    /// Space-separated scope string per RFC 8693 §4.2 / RFC 9068 §2.2.3
+    /// (Logto, Authentik, Keycloak follow this).
     #[serde(default)]
     scope: Option<String>,
+    /// Array-of-strings scope claim emitted by some authorization servers
+    /// (Authelia, Azure AD) instead of — or alongside — the space-delimited
+    /// `scope`. Both are merged so the resource server accepts either shape.
+    #[serde(default)]
+    scp: Option<Vec<String>>,
 }
 
 #[derive(Clone)]
@@ -390,7 +396,7 @@ impl JwksCache {
         })?;
         let claims = data.claims;
 
-        let scopes = parse_scopes(claims.scope.as_deref().unwrap_or(""));
+        let scopes = scopes_from_claims(claims.scope.as_deref(), claims.scp.as_deref());
 
         // Stable per-token identifier: prefer `jti` (per-token), fall back
         // to `sub` (per-subject). When neither is present, derive a stable
@@ -529,6 +535,22 @@ fn fallback_token_id(token: &str) -> String {
 const FALLBACK_TOKEN_PREFIX: &str = "oauth:";
 const FALLBACK_TOKEN_HEX_BYTES: usize = 8;
 
+/// Merge the two scope claim shapes an access token may carry into one
+/// [`Scopes`]. RFC 9068 §2.2.3 specifies the space-delimited `scope` string
+/// (Logto, Authentik, Keycloak), but Authelia and Azure AD instead emit an
+/// `scp` array. Accept either — or both — so a single resource server works
+/// across authorization servers.
+fn scopes_from_claims(scope: Option<&str>, scp: Option<&[String]>) -> Scopes {
+    let mut tokens = scope.unwrap_or_default().to_owned();
+    if let Some(scp) = scp {
+        for s in scp {
+            tokens.push(' ');
+            tokens.push_str(s);
+        }
+    }
+    parse_scopes(&tokens)
+}
+
 fn parse_scopes(s: &str) -> Scopes {
     let mut scopes = Vec::new();
     let mut dropped: Vec<&str> = Vec::new();
@@ -558,6 +580,47 @@ mod tests {
         assert!(s.contains(Scope::KbRead));
         assert!(s.contains(Scope::KbWrite));
         assert!(!s.contains(Scope::KbAdmin));
+    }
+
+    #[test]
+    fn scopes_from_scp_array() {
+        // Authelia/Azure shape: `scp` array, no `scope` string.
+        let scp = vec![
+            "kb:read".to_owned(),
+            "kb:write".to_owned(),
+            "kb:admin".to_owned(),
+            "offline_access".to_owned(),
+        ];
+        let s = scopes_from_claims(None, Some(&scp));
+        assert!(s.contains(Scope::KbRead));
+        assert!(s.contains(Scope::KbWrite));
+        assert!(s.contains(Scope::KbAdmin));
+    }
+
+    #[test]
+    fn scopes_from_scope_string_only() {
+        let s = scopes_from_claims(Some("kb:read kb:write"), None);
+        assert!(s.contains(Scope::KbRead));
+        assert!(s.contains(Scope::KbWrite));
+        assert!(!s.contains(Scope::KbAdmin));
+    }
+
+    #[test]
+    fn scopes_merge_both_shapes() {
+        let scp = vec!["kb:admin".to_owned()];
+        let s = scopes_from_claims(Some("kb:read"), Some(&scp));
+        assert!(s.contains(Scope::KbRead));
+        assert!(s.contains(Scope::KbAdmin));
+    }
+
+    #[test]
+    fn claims_deserialize_scp_array() {
+        // The exact shape Authelia 4.39 emits in an `at+jwt` access token.
+        let json = r#"{"sub":"u","jti":"j","scp":["kb:read","kb:write"]}"#;
+        let claims: Claims = serde_json::from_str(json).unwrap();
+        let s = scopes_from_claims(claims.scope.as_deref(), claims.scp.as_deref());
+        assert!(s.contains(Scope::KbRead));
+        assert!(s.contains(Scope::KbWrite));
     }
 
     #[test]
