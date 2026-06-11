@@ -4,11 +4,14 @@ mod ping;
 mod structured;
 mod views;
 
+pub mod areas;
+pub mod archive;
 pub mod inbox;
 pub mod journal;
 pub mod kb;
 pub mod people;
 pub mod projects;
+pub mod reference;
 pub mod stubs;
 pub mod tasks;
 pub mod write;
@@ -47,10 +50,13 @@ pub const READ_TOOLS: &[&str] = &[
     "journal_get_today",
     "people_get",
     "inbox_list",
+    "kb_backlinks",
+    "kb_related",
+    "kb_git_log",
 ];
 
 /// Admin-scoped tools (require `kb:admin`).
-pub const ADMIN_TOOLS: &[&str] = &["kb_health"];
+pub const ADMIN_TOOLS: &[&str] = &["kb_health", "archive_move", "archive_restore"];
 
 /// Non-stub write tool names. Used for scope mapping and startup logging.
 /// Stub tool names live in `stubs::STUB_TOOLS` and are also write-scoped.
@@ -66,6 +72,13 @@ pub const WRITE_TOOLS: &[&str] = &[
     "projects_append_note",
     "people_create",
     "people_append_note",
+    "areas_create",
+    "areas_update_status",
+    "areas_append_note",
+    "reference_create",
+    "reference_append_note",
+    "tasks_move",
+    "kb_diff_preview",
 ];
 
 /// Tool name → required scope. Read tools require `kb:read`; write tools
@@ -428,102 +441,166 @@ impl KbMcpHandler {
         people::append_note::run(self.write_ctx()?, id, args).await
     }
 
-    // --- stubs ------------------------------------------------------------
+    // --- areas (write) ----------------------------------------------------
 
-    #[rmcp::tool(name = "areas_create", description = "Stub — post-launch.")]
+    #[rmcp::tool(
+        name = "areas_create",
+        description = "Create areas/<slug>.md from templates/area.md. Errors on collision."
+    )]
     async fn areas_create(
         &self,
-        Parameters(_): Parameters<stubs::AreasCreateArgs>,
+        Parameters(args): Parameters<areas::create::Args>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("areas_create")
+        let id = identity_or_anonymous(extract_identity(&context));
+        areas::create::run(self.write_ctx()?, id, args).await
     }
 
-    #[rmcp::tool(name = "areas_update_status", description = "Stub — post-launch.")]
+    #[rmcp::tool(
+        name = "areas_update_status",
+        description = "Update area frontmatter status. status=done requires confirm and archives."
+    )]
     async fn areas_update_status(
         &self,
-        Parameters(_): Parameters<stubs::AreasUpdateStatusArgs>,
+        Parameters(args): Parameters<areas::update_status::Args>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("areas_update_status")
+        let id = identity_or_anonymous(extract_identity(&context));
+        areas::update_status::run(self.write_ctx()?, id, args).await
     }
 
-    #[rmcp::tool(name = "areas_append_note", description = "Stub — post-launch.")]
+    #[rmcp::tool(
+        name = "areas_append_note",
+        description = "Append a dated note under the area's ## Notes section."
+    )]
     async fn areas_append_note(
         &self,
-        Parameters(_): Parameters<stubs::AreasAppendNoteArgs>,
+        Parameters(args): Parameters<areas::append_note::Args>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("areas_append_note")
+        let id = identity_or_anonymous(extract_identity(&context));
+        areas::append_note::run(self.write_ctx()?, id, args).await
     }
 
-    #[rmcp::tool(name = "reference_create", description = "Stub — post-launch.")]
+    // --- reference (write) ------------------------------------------------
+
+    #[rmcp::tool(
+        name = "reference_create",
+        description = "Create reference/<slug>.md (nested slug allowed) from templates/reference.md."
+    )]
     async fn reference_create(
         &self,
-        Parameters(_): Parameters<stubs::ReferenceCreateArgs>,
+        Parameters(args): Parameters<reference::create::Args>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("reference_create")
+        let id = identity_or_anonymous(extract_identity(&context));
+        reference::create::run(self.write_ctx()?, id, args).await
     }
 
-    #[rmcp::tool(name = "reference_append_note", description = "Stub — post-launch.")]
+    #[rmcp::tool(
+        name = "reference_append_note",
+        description = "Append a dated note under the reference note's ## Notes section."
+    )]
     async fn reference_append_note(
         &self,
-        Parameters(_): Parameters<stubs::ReferenceAppendNoteArgs>,
+        Parameters(args): Parameters<reference::append_note::Args>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("reference_append_note")
+        let id = identity_or_anonymous(extract_identity(&context));
+        reference::append_note::run(self.write_ctx()?, id, args).await
     }
 
-    #[rmcp::tool(name = "tasks_move", description = "Stub — post-launch.")]
+    // --- tasks_move (write) -----------------------------------------------
+
+    #[rmcp::tool(
+        name = "tasks_move",
+        description = "Move a task line from one parent entity's ## Tasks section to another's."
+    )]
     async fn tasks_move(
         &self,
-        Parameters(_): Parameters<stubs::TasksMoveArgs>,
+        Parameters(args): Parameters<tasks::move_::Args>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("tasks_move")
+        let id = identity_or_anonymous(extract_identity(&context));
+        tasks::move_::run(self.write_ctx()?, id, args).await
     }
 
-    #[rmcp::tool(name = "kb_backlinks", description = "Stub — post-launch.")]
+    // --- kb read helpers --------------------------------------------------
+
+    #[rmcp::tool(
+        name = "kb_backlinks",
+        description = "Find entities whose body references a target via wikilinks or markdown links."
+    )]
     async fn kb_backlinks(
         &self,
-        Parameters(_): Parameters<stubs::KbBacklinksArgs>,
+        Parameters(args): Parameters<kb::backlinks::Args>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("kb_backlinks")
+        kb::backlinks::run(&self.index, args).await
     }
 
-    #[rmcp::tool(name = "kb_related", description = "Stub — post-launch.")]
+    #[rmcp::tool(
+        name = "kb_related",
+        description = "Find entities related to a source entity, ranked by shared-tag overlap."
+    )]
     async fn kb_related(
         &self,
-        Parameters(_): Parameters<stubs::KbRelatedArgs>,
+        Parameters(args): Parameters<kb::related::Args>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("kb_related")
+        kb::related::run(&self.index, args).await
     }
 
-    #[rmcp::tool(name = "kb_git_log", description = "Stub — post-launch.")]
+    #[rmcp::tool(
+        name = "kb_git_log",
+        description = "Recent commit history of the KB repo, optionally filtered to a path."
+    )]
     async fn kb_git_log(
         &self,
-        Parameters(_): Parameters<stubs::KbGitLogArgs>,
+        Parameters(args): Parameters<kb::git_log::Args>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("kb_git_log")
+        kb::git_log::run(&self.root, args).await
     }
 
-    #[rmcp::tool(name = "kb_diff_preview", description = "Stub — post-launch.")]
+    // --- kb_diff_preview (write) ------------------------------------------
+
+    #[rmcp::tool(
+        name = "kb_diff_preview",
+        description = "Preview the unified diff of a full-content write without committing."
+    )]
     async fn kb_diff_preview(
         &self,
-        Parameters(_): Parameters<stubs::KbDiffPreviewArgs>,
+        Parameters(args): Parameters<kb::diff_preview::Args>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("kb_diff_preview")
+        let id = identity_or_anonymous(extract_identity(&context));
+        kb::diff_preview::run(self.write_ctx()?, id, args).await
     }
 
-    #[rmcp::tool(name = "archive_move", description = "Stub — post-launch.")]
+    // --- archive (admin) --------------------------------------------------
+
+    #[rmcp::tool(
+        name = "archive_move",
+        description = "Move an entity to archive/<path>. Destructive; requires confirm=true."
+    )]
     async fn archive_move(
         &self,
-        Parameters(_): Parameters<stubs::ArchiveMoveArgs>,
+        Parameters(args): Parameters<archive::move_::Args>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("archive_move")
+        let id = identity_or_anonymous(extract_identity(&context));
+        archive::move_::run(self.write_ctx()?, id, args).await
     }
 
-    #[rmcp::tool(name = "archive_restore", description = "Stub — post-launch.")]
+    #[rmcp::tool(
+        name = "archive_restore",
+        description = "Restore an entity from archive/<path> back to its original path."
+    )]
     async fn archive_restore(
         &self,
-        Parameters(_): Parameters<stubs::ArchiveRestoreArgs>,
+        Parameters(args): Parameters<archive::restore::Args>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("archive_restore")
+        let id = identity_or_anonymous(extract_identity(&context));
+        archive::restore::run(self.write_ctx()?, id, args).await
     }
 }
 

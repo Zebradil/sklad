@@ -163,6 +163,21 @@ pub fn replace_line(content: &str, line_no: usize, replacement: &str) -> String 
     out
 }
 
+/// Remove the 1-based `line_no` line from `content`. Preserves trailing
+/// newline shape. Out-of-range `line_no` returns the content unchanged.
+pub fn remove_line(content: &str, line_no: usize) -> String {
+    let trailing_newline = content.ends_with('\n');
+    let mut lines: Vec<String> = content.lines().map(str::to_owned).collect();
+    if line_no >= 1 && line_no <= lines.len() {
+        lines.remove(line_no - 1);
+    }
+    let mut out = lines.join("\n");
+    if trailing_newline && !out.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
 /// Insert a task line under a `## Tasks` heading. If the heading does not
 /// exist, append both heading and task to the end of the file. Returns the
 /// new content.
@@ -285,6 +300,21 @@ mod tests {
     #[test]
     fn next_occurrence_unsupported() {
         assert!(next_occurrence("every monday", "2026-05-19").is_none());
+    }
+
+    #[test]
+    fn remove_line_drops_target_and_keeps_shape() {
+        let body = "# Title\n\n- [ ] one 🆔 aaa\n- [ ] two 🆔 bbb\n";
+        let out = remove_line(body, 3);
+        assert!(!out.contains("🆔 aaa"));
+        assert!(out.contains("🆔 bbb"));
+        assert!(out.ends_with('\n'));
+    }
+
+    #[test]
+    fn remove_line_out_of_range_is_noop() {
+        let body = "a\nb\n";
+        assert_eq!(remove_line(body, 99), body);
     }
 
     #[test]

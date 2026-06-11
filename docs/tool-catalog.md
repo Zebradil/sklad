@@ -60,6 +60,24 @@ is missing an entry below.
 - **Returns**: `Page<EntitySummary>`.
 - **Errors**: `-32602` invalid args; `-32603` internal.
 
+### `kb_backlinks`
+- **Description**: Find entities whose body references a target via Obsidian wikilinks (`[[X]]`, `[[X|alias]]`, `[[X#sec]]`) or markdown links pointing at the target's path. Scans every entity body.
+- **Args**: `{ target: string, limit?: number }` — `target` is a path, slug, or title (matched case-insensitively).
+- **Returns**: `{ items: { path, kind, slug, matches: string[] }[] }`.
+- **Errors**: `-32602` invalid args; `-32603` internal.
+
+### `kb_related`
+- **Description**: Find entities related to a source entity, ranked by shared-tag overlap (descending, then path).
+- **Args**: `{ path: string } | { kind: string, slug: string }` plus optional `limit?: number`.
+- **Returns**: `{ source_path, items: { path, kind, slug, shared_tags: string[], shared_count }[] }`.
+- **Errors**: `-32602` invalid args (incl. source not found); `-32603` internal.
+
+### `kb_git_log`
+- **Description**: Recent commit history of the KB repo, newest first, optionally filtered to commits touching a path.
+- **Args**: `{ limit?: number, path?: string }`
+- **Returns**: `{ commits: { sha, short_sha, author, email, time, summary, message }[] }`.
+- **Errors**: `-32603` internal.
+
 ## Write tools (scope: `kb:write`)
 
 All write tools accept an optional `dry_run: bool` and return `WriteResult`
@@ -114,6 +132,44 @@ Common errors: `-32001` path_denied/not_found, `-32002` conflict (stale
 - **Args**: `{ slug: string, text: string, expected_sha?: string, dry_run?: bool }`
 - **Returns**: `WriteResult`.
 
+### `areas_create`
+- **Description**: Create `areas/<slug>.md` from `templates/area.md` (falls back to a built-in body). Mirrors `projects_create`.
+- **Args**: `{ title: string, slug?: string, tags?: string[], dry_run?: bool }`
+- **Returns**: `WriteResult` with `entity`.
+- **Errors**: `-32001` path_denied if `areas/<slug>.md` already exists.
+
+### `areas_update_status`
+- **Description**: Update area frontmatter status. Mirrors `projects_update_status`.
+- **Args**: `{ slug: string, status: string, expected_sha: string, confirm?: bool, dry_run?: bool }` (status ∈ `active|paused|done`).
+- **Returns**: `WriteResult`. `status=done` triggers the three-commit archive flow to `archive/areas/<slug>.md`.
+- **Errors**: `-32005` confirm_required if archiving without `confirm: true`.
+
+### `areas_append_note`
+- **Args**: `{ slug: string, text: string, expected_sha?: string, dry_run?: bool }`
+- **Returns**: `WriteResult`. Appends a dated note under `## Notes`.
+
+### `reference_create`
+- **Description**: Create `reference/<slug>.md` (nested slug like `books/rust-book` allowed) from `templates/reference.md` (falls back to a built-in body).
+- **Args**: `{ title: string, slug?: string, tags?: string[], dry_run?: bool }`
+- **Returns**: `WriteResult` with `entity`.
+- **Errors**: `-32001` path_denied if the file already exists; `-32602` invalid slug.
+
+### `reference_append_note`
+- **Args**: `{ slug: string, text: string, expected_sha?: string, dry_run?: bool }`
+- **Returns**: `WriteResult`. Appends a dated note under `## Notes`.
+
+### `tasks_move`
+- **Description**: Move a task line from one parent entity's `## Tasks` section to another's. Two commits: remove from source (under `expected_sha`), then insert into the destination. The destination is pre-checked to exist before the source removal.
+- **Args**: `{ id_marker: string, to: { path: string } | { kind: string, slug: string }, expected_sha: string, from_path?: string, dry_run?: bool }`
+- **Returns**: `WriteResult` with `task` (projected at its new location) + `id_marker`.
+- **Errors**: `-32002` conflict on stale source `expected_sha`; `-32602` invalid args (task/destination not found, same source & destination).
+
+### `kb_diff_preview`
+- **Description**: Preview the unified diff + policy verdict of a full-content write without committing. Runs the pipeline in `dry_run` mode (`Create` when the target is absent, else `ReplaceContent`).
+- **Args**: `{ path: string, content: string }`
+- **Returns**: `WriteResult` with `dry_run: true` and `diff` populated; `commit_sha` is null.
+- **Errors**: `-32003` policy_violation; `-32603` internal.
+
 ## Admin tools (scope: `kb:admin`)
 
 ### `kb_health`
@@ -122,25 +178,18 @@ Common errors: `-32001` path_denied/not_found, `-32002` conflict (stale
 - **Returns**: `{ version, uptime_seconds, kb_path, kb_repo_head, kb_repo_dirty, kb_repo_unpushed_commits, index_entities, index_tasks, watcher_lag_ms, last_write_outcome? }`
 - **Errors**: `-32603` if invoked on a server instance without health state.
 
-## Stubs (scope: `kb:write`, all return `-32000 not_implemented`)
+### `archive_move`
+- **Description**: Move an entity to `archive/<path>`. Destructive. Copies the file under `archive/` first, then deletes the original (two commits).
+- **Args**: `{ path: string, expected_sha?: string, confirm?: bool, dry_run?: bool }`
+- **Returns**: `WriteResult` with `entity` = `{ archived_path, former_path }`.
+- **Errors**: `-32005` confirm_required without `confirm: true`; `-32001` not_found; `-32002` conflict on stale `expected_sha`.
 
-These tools are registered with empty `{}` args so MCP clients can enumerate
-them, but every call returns `not_implemented` with structured
-`{reason, tool, planned_phase}`. Real implementations land post-launch.
-
-- `areas_create` — planned_phase: post-launch
-- `areas_update_status` — planned_phase: post-launch
-- `areas_append_note` — planned_phase: post-launch
-- `reference_create` — planned_phase: post-launch
-- `reference_append_note` — planned_phase: post-launch
-- `tasks_move` — planned_phase: post-launch
-- `kb_backlinks` — planned_phase: post-launch
-- `kb_related` — planned_phase: post-launch
-- `kb_git_log` — planned_phase: post-launch
-- `kb_diff_preview` — planned_phase: post-launch
-- `archive_move` — planned_phase: post-launch
-- `archive_restore` — planned_phase: post-launch
+### `archive_restore`
+- **Description**: Inverse of `archive_move`. Recreates the entity at its original path from `archive/<path>`, then deletes the archived copy.
+- **Args**: `{ path: string, dry_run?: bool }` (a leading `archive/` is stripped).
+- **Returns**: `WriteResult` with `entity` = `{ restored_path, former_archive_path }`.
+- **Errors**: `-32001` not_found (no archived copy); `-32001` path_denied if the original path already exists.
 
 ## Total surface
 
-9 read + 11 write + 1 admin + 12 stubs = **33 tools**.
+12 read + 18 write + 3 admin = **33 tools**.

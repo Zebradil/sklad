@@ -95,7 +95,7 @@ pub async fn run(
     vars.insert("title", args.title.clone());
     vars.insert("slug", slug.clone());
     vars.insert("today", today.clone());
-    vars.insert("tags", format_tags(&args.tags));
+    vars.insert("tags", crate::write::format_tags(&args.tags));
     vars.insert("goal", args.goal.clone().unwrap_or_default());
     vars.insert("initial_tasks", tasks_section.clone());
 
@@ -127,21 +127,9 @@ pub async fn run(
     Ok(CallToolResult::structured(value))
 }
 
-fn format_tags(tags: &[String]) -> String {
-    if tags.is_empty() {
-        "[]".to_owned()
-    } else {
-        let quoted: Vec<String> = tags
-            .iter()
-            .map(|t| serde_json::to_string(t).unwrap_or_else(|_| format!("{t:?}")))
-            .collect();
-        format!("[{}]", quoted.join(", "))
-    }
-}
-
 fn default_project_body(args: &Args, slug: &str, today: &str, tasks_section: &str) -> String {
     let goal = args.goal.clone().unwrap_or_default();
-    let tags = format_tags(&args.tags);
+    let tags = crate::write::format_tags(&args.tags);
     let mut body = String::new();
     body.push_str("---\n");
     body.push_str("status: active\n");

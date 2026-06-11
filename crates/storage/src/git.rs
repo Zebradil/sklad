@@ -18,6 +18,26 @@ pub struct Repo {
     workdir: PathBuf,
 }
 
+/// One commit's metadata, as returned by [`Repo::log`].
+#[derive(Debug, Clone)]
+pub struct CommitInfo {
+    pub sha: String,
+    pub short_sha: String,
+    pub author: String,
+    pub email: String,
+    pub time_iso: String,
+    pub summary: String,
+    pub message: String,
+}
+
+/// Render a git commit time (seconds since epoch, with tz offset) as RFC 3339
+/// in UTC. Offset is folded into the instant so the result is unambiguous.
+fn commit_time_to_iso(when: git2::Time) -> String {
+    jiff::Timestamp::from_second(when.seconds())
+        .map(|t| t.to_string())
+        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_owned())
+}
+
 impl Repo {
     /// Open an existing git repository at `root`. If `root` is not a repo, a
     /// new one is initialized in place (so a freshly mounted KB volume becomes
@@ -170,6 +190,72 @@ impl Repo {
         }
     }
 
+    /// Walk commit history from `HEAD`, newest first, returning up to `limit`
+    /// commits. When `path_filter` is `Some`, only commits that touched that
+    /// path (added/modified/deleted it relative to their first parent) are
+    /// included. Returns an empty vec on an unborn branch (empty repo).
+    pub fn log(
+        &self,
+        limit: usize,
+        path_filter: Option<&Path>,
+    ) -> Result<Vec<CommitInfo>, GitError> {
+        if self.head_oid()?.is_none() {
+            return Ok(Vec::new());
+        }
+        let mut walk = self.inner.revwalk()?;
+        walk.push_head()?;
+        walk.set_sorting(git2::Sort::TIME)?;
+
+        let mut out = Vec::with_capacity(limit.min(64));
+        for oid_res in walk {
+            if out.len() >= limit {
+                break;
+            }
+            let oid = oid_res?;
+            let commit = self.inner.find_commit(oid)?;
+
+            if let Some(path) = path_filter {
+                if !self.commit_touched_path(&commit, path)? {
+                    continue;
+                }
+            }
+
+            let sha = oid.to_string();
+            let author = commit.author();
+            let when = commit.time();
+            out.push(CommitInfo {
+                short_sha: sha.chars().take(12).collect(),
+                sha,
+                author: author.name().unwrap_or("").to_owned(),
+                email: author.email().unwrap_or("").to_owned(),
+                time_iso: commit_time_to_iso(when),
+                summary: commit.summary().unwrap_or("").to_owned(),
+                message: commit.message().unwrap_or("").to_owned(),
+            });
+        }
+        Ok(out)
+    }
+
+    /// True if `commit` changed `path` relative to its first parent (or, for a
+    /// root commit, if `path` exists in its tree).
+    fn commit_touched_path(
+        &self,
+        commit: &git2::Commit<'_>,
+        path: &Path,
+    ) -> Result<bool, GitError> {
+        let tree = commit.tree()?;
+        let parent_tree = match commit.parent(0) {
+            Ok(parent) => Some(parent.tree()?),
+            Err(_) => None,
+        };
+        let mut opts = git2::DiffOptions::new();
+        opts.pathspec(path);
+        let diff =
+            self.inner
+                .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut opts))?;
+        Ok(diff.deltas().len() > 0)
+    }
+
     /// True if the working tree has no uncommitted changes for `file_rel`.
     /// Defensive only — not load-bearing in the pipeline.
     pub fn status_clean_for(&self, file_rel: &Path) -> bool {
@@ -207,6 +293,41 @@ mod tests {
             .commit_change(Path::new("hello.md"), "init", &sig)
             .unwrap();
         assert_ne!(oid, Oid::zero());
+    }
+
+    #[test]
+    fn log_returns_commits_newest_first_with_path_filter() {
+        let dir = TempDir::new().unwrap();
+        let repo = Repo::open_or_init(dir.path()).unwrap();
+        let sig = Signature::now("kb-mcp", "noreply@example.com").unwrap();
+
+        std::fs::write(dir.path().join("a.md"), "a1\n").unwrap();
+        repo.commit_change(Path::new("a.md"), "add a", &sig).unwrap();
+        std::fs::write(dir.path().join("b.md"), "b1\n").unwrap();
+        repo.commit_change(Path::new("b.md"), "add b", &sig).unwrap();
+
+        // Unfiltered: newest first.
+        let all = repo.log(10, None).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].summary, "add b");
+        assert_eq!(all[1].summary, "add a");
+        assert_eq!(all[0].sha.len(), 40);
+        assert_eq!(all[0].short_sha.len(), 12);
+
+        // Path-filtered: only the commit that touched a.md.
+        let only_a = repo.log(10, Some(Path::new("a.md"))).unwrap();
+        assert_eq!(only_a.len(), 1);
+        assert_eq!(only_a[0].summary, "add a");
+
+        // limit is honored.
+        assert_eq!(repo.log(1, None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn log_on_empty_repo_is_empty() {
+        let dir = TempDir::new().unwrap();
+        let repo = Repo::open_or_init(dir.path()).unwrap();
+        assert!(repo.log(10, None).unwrap().is_empty());
     }
 
     #[test]

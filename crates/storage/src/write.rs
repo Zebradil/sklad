@@ -591,6 +591,69 @@ impl WritePipeline {
         res
     }
 
+    /// Variant of [`Self::execute`] that allows deleting a file under
+    /// `archive/**`. Used by `archive_restore` to remove the archived copy
+    /// after recreating the original. Only `Delete` mutations are permitted;
+    /// all other deny prefixes still apply.
+    pub async fn execute_archive_delete(
+        &self,
+        req: WriteRequest<'_>,
+    ) -> Result<WriteOutcome, WriteError> {
+        let started = Instant::now();
+        let tool_name = req.tool_name;
+        let dry_run = req.dry_run;
+        let rel_str = {
+            let normalized: PathBuf = req
+                .path
+                .components()
+                .filter(|c| !matches!(c, std::path::Component::CurDir))
+                .collect();
+            normalized
+                .to_string_lossy()
+                .replace('\\', "/")
+                .chars()
+                .map(|c| if c.is_control() { '\u{FFFD}' } else { c })
+                .collect::<String>()
+        };
+        if !rel_str.starts_with("archive/") && rel_str != "archive" {
+            return Err(WriteError::PathDenied(format!(
+                "execute_archive_delete requires a path under archive/, got: {rel_str}"
+            )));
+        }
+        if !matches!(&req.mutation, Mutation::Delete) {
+            return Err(WriteError::PathDenied(format!(
+                "execute_archive_delete only permits Delete mutations, got: {:?}",
+                &req.mutation
+            )));
+        }
+        let res = self.execute_inner_with(req, &["archive"]).await;
+        match &res {
+            Ok(out) => {
+                tracing::info!(
+                    outcome = "ok",
+                    path = %out.path,
+                    tool = %tool_name,
+                    commit_sha = out.commit_sha.as_deref().unwrap_or(""),
+                    dry_run,
+                    duration_ms = started.elapsed().as_millis() as u64,
+                    "write pipeline ok (archive delete)"
+                );
+            }
+            Err(e) => {
+                tracing::warn!(
+                    outcome = "error",
+                    path = %rel_str,
+                    tool = %tool_name,
+                    dry_run,
+                    duration_ms = started.elapsed().as_millis() as u64,
+                    error = %e,
+                    "write pipeline err (archive delete)"
+                );
+            }
+        }
+        res
+    }
+
     pub async fn execute(&self, req: WriteRequest<'_>) -> Result<WriteOutcome, WriteError> {
         let started = Instant::now();
         // Normalize the path the same way execute_inner does so that error
