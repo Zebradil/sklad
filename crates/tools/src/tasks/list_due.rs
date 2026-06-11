@@ -45,7 +45,7 @@ pub async fn run(index: &Arc<Index>, args: Args) -> Result<CallToolResult, Error
     if args.cursor.is_some() {
         return Err(error::invalid_args(
             "cursor",
-            "pagination by cursor is not yet implemented for tasks.list_due",
+            "pagination by cursor is not yet implemented for tasks_list_due",
         ));
     }
 

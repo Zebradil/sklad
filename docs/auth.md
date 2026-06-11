@@ -36,9 +36,9 @@ The DB lives at `state/auth.sqlite` by default (`KBMCP_AUTH_DB_PATH` overrides).
 
 | Scope      | String     | What it allows                             |
 |------------|------------|--------------------------------------------|
-| `KbRead`   | `kb:read`  | Read tools (`kb.search`, `kb.list`, …).    |
-| `KbWrite`  | `kb:write` | Mutating tools (`tasks.create`, …).        |
-| `KbAdmin`  | `kb:admin` | Admin tools (`kb.health`).                 |
+| `KbRead`   | `kb:read`  | Read tools (`kb_search`, `kb_list`, …).    |
+| `KbWrite`  | `kb:write` | Mutating tools (`tasks_create`, …).        |
+| `KbAdmin`  | `kb:admin` | Admin tools (`kb_health`).                 |
 
 Scopes are stored as space-separated strings: `"kb:read kb:write"`. A token
 with `kb:write` does **not** implicitly have `kb:read` — grant both if you

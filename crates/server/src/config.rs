@@ -15,7 +15,7 @@ pub struct Config {
     pub auth_db_path: PathBuf,
     pub kb_path: PathBuf,
     pub index_db_path: PathBuf,
-    /// IANA TZ identifier used to compute "today" for journal.get_today.
+    /// IANA TZ identifier used to compute "today" for journal_get_today.
     /// Falls back to UTC if the value cannot be parsed at call time.
     pub journal_tz: String,
 
@@ -64,7 +64,7 @@ pub enum LogFormat {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GitConfig {
     /// Push to `remote/branch` after every successful commit. Failures are
-    /// logged at WARN and surfaced via `kb.health.kb_repo_unpushed_commits`;
+    /// logged at WARN and surfaced via `kb_health.kb_repo_unpushed_commits`;
     /// the pipeline never retries inline.
     pub auto_push: bool,
     pub remote: String,

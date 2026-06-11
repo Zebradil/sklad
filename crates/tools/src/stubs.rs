@@ -42,16 +42,16 @@ pub fn run_stub(tool: &'static str) -> Result<CallToolResult, ErrorData> {
 
 /// List of (tool_name, planned_phase) pairs for the startup log + docs.
 pub const STUB_TOOLS: &[(&str, &str)] = &[
-    ("areas.create", "post-launch"),
-    ("areas.update_status", "post-launch"),
-    ("areas.append_note", "post-launch"),
-    ("reference.create", "post-launch"),
-    ("reference.append_note", "post-launch"),
-    ("tasks.move", "post-launch"),
-    ("kb.backlinks", "post-launch"),
-    ("kb.related", "post-launch"),
-    ("kb.git_log", "post-launch"),
-    ("kb.diff_preview", "post-launch"),
-    ("archive.move", "post-launch"),
-    ("archive.restore", "post-launch"),
+    ("areas_create", "post-launch"),
+    ("areas_update_status", "post-launch"),
+    ("areas_append_note", "post-launch"),
+    ("reference_create", "post-launch"),
+    ("reference_append_note", "post-launch"),
+    ("tasks_move", "post-launch"),
+    ("kb_backlinks", "post-launch"),
+    ("kb_related", "post-launch"),
+    ("kb_git_log", "post-launch"),
+    ("kb_diff_preview", "post-launch"),
+    ("archive_move", "post-launch"),
+    ("archive_restore", "post-launch"),
 ];

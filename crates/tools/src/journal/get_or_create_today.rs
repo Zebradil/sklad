@@ -90,7 +90,7 @@ pub async fn run(
         mutation: Mutation::Create(body.clone()),
         expected_sha: None,
         dry_run: args.dry_run,
-        tool_name: "journal.get_or_create_today",
+        tool_name: "journal_get_or_create_today",
         summary: format!("create journal entry {date}"),
         identity,
     };
@@ -106,8 +106,8 @@ fn default_journal_body(date: &str) -> String {
 
 /// Render the `daily` journal template for `date`, falling back to a built-in
 /// body when the template is missing or fails to render. Shared by
-/// `journal.get_or_create_today` and the create-if-missing path of
-/// `journal.append` so both seed identical entries.
+/// `journal_get_or_create_today` and the create-if-missing path of
+/// `journal_append` so both seed identical entries.
 pub(crate) fn render_daily_body(ctx: &WriteCtx, date: &str) -> String {
     let mut vars: HashMap<&str, String> = HashMap::new();
     vars.insert("today", date.to_owned());

@@ -38,34 +38,34 @@ pub fn version() -> &'static str {
 
 /// Read-only tool names. Used for scope mapping and startup logging.
 pub const READ_TOOLS: &[&str] = &[
-    "kb.ping",
-    "kb.search",
-    "kb.list",
-    "kb.kinds",
-    "kb.get",
-    "tasks.list_due",
-    "journal.get_today",
-    "people.get",
-    "inbox.list",
+    "kb_ping",
+    "kb_search",
+    "kb_list",
+    "kb_kinds",
+    "kb_get",
+    "tasks_list_due",
+    "journal_get_today",
+    "people_get",
+    "inbox_list",
 ];
 
 /// Admin-scoped tools (require `kb:admin`).
-pub const ADMIN_TOOLS: &[&str] = &["kb.health"];
+pub const ADMIN_TOOLS: &[&str] = &["kb_health"];
 
 /// Non-stub write tool names. Used for scope mapping and startup logging.
 /// Stub tool names live in `stubs::STUB_TOOLS` and are also write-scoped.
 pub const WRITE_TOOLS: &[&str] = &[
-    "inbox.capture",
-    "tasks.create",
-    "tasks.update",
-    "tasks.complete",
-    "journal.get_or_create_today",
-    "journal.append",
-    "projects.create",
-    "projects.update_status",
-    "projects.append_note",
-    "people.create",
-    "people.append_note",
+    "inbox_capture",
+    "tasks_create",
+    "tasks_update",
+    "tasks_complete",
+    "journal_get_or_create_today",
+    "journal_append",
+    "projects_create",
+    "projects_update_status",
+    "projects_append_note",
+    "people_create",
+    "people_append_note",
 ];
 
 /// Tool name → required scope. Read tools require `kb:read`; write tools
@@ -172,7 +172,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "kb.ping",
+        name = "kb_ping",
         description = "Health-check: returns server version and current time"
     )]
     fn kb_ping(&self) -> Result<CallToolResult, ErrorData> {
@@ -182,14 +182,14 @@ impl KbMcpHandler {
     // --- admin tools ------------------------------------------------------
 
     #[rmcp::tool(
-        name = "kb.health",
+        name = "kb_health",
         description = "Admin: structured server status (version, uptime, repo head, watcher lag, last write)."
     )]
     async fn kb_health(&self) -> Result<CallToolResult, ErrorData> {
         let health = self.health.as_ref().ok_or_else(|| {
             ErrorData::new(
                 ErrorCode::INTERNAL_ERROR,
-                "kb.health is not configured on this server instance".to_owned(),
+                "kb_health is not configured on this server instance".to_owned(),
                 None::<serde_json::Value>,
             )
         })?;
@@ -199,7 +199,7 @@ impl KbMcpHandler {
     // --- read tools -------------------------------------------------------
 
     #[rmcp::tool(
-        name = "kb.search",
+        name = "kb_search",
         description = "Full-text search over entities and tasks. Returns ranked hits."
     )]
     async fn kb_search(
@@ -210,7 +210,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "kb.list",
+        name = "kb_list",
         description = "List entities of a given kind. Returns Page<EntitySummary>."
     )]
     async fn kb_list(
@@ -221,15 +221,15 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "kb.kinds",
-        description = "List every entity kind accepted by kb.list / kb.search, with descriptions and alias expansion."
+        name = "kb_kinds",
+        description = "List every entity kind accepted by kb_list / kb_search, with descriptions and alias expansion."
     )]
     async fn kb_kinds(&self) -> Result<CallToolResult, ErrorData> {
         kb::kinds::run().await
     }
 
     #[rmcp::tool(
-        name = "kb.get",
+        name = "kb_get",
         description = "Fetch an entity by path OR {kind, slug}. Returns null when missing."
     )]
     async fn kb_get(
@@ -240,7 +240,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "tasks.list_due",
+        name = "tasks_list_due",
         description = "List tasks by due-date scope (today / overdue / upcoming / range)."
     )]
     async fn tasks_list_due(
@@ -251,7 +251,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "journal.get_today",
+        name = "journal_get_today",
         description = "Read-only fetch of today's journal entry. Returns null when missing."
     )]
     async fn journal_get_today(
@@ -262,7 +262,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "people.get",
+        name = "people_get",
         description = "Fetch one person by exact slug OR fuzzy name."
     )]
     async fn people_get(
@@ -273,7 +273,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "inbox.list",
+        name = "inbox_list",
         description = "List inbox items, newest first. Supports limit / since / cursor."
     )]
     async fn inbox_list(
@@ -286,7 +286,7 @@ impl KbMcpHandler {
     // --- write tools ------------------------------------------------------
 
     #[rmcp::tool(
-        name = "inbox.capture",
+        name = "inbox_capture",
         description = "Append a new inbox note. Returns commit + diff and the created entity."
     )]
     async fn inbox_capture(
@@ -299,7 +299,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "tasks.create",
+        name = "tasks_create",
         description = "Create a task under a project / area / journal page. Returns the new id_marker."
     )]
     async fn tasks_create(
@@ -312,7 +312,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "tasks.update",
+        name = "tasks_update",
         description = "Update task fields by id_marker with expected_sha optimistic concurrency."
     )]
     async fn tasks_update(
@@ -325,7 +325,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "tasks.complete",
+        name = "tasks_complete",
         description = "Mark a task complete; recurrence rules generate the next occurrence."
     )]
     async fn tasks_complete(
@@ -338,7 +338,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "journal.get_or_create_today",
+        name = "journal_get_or_create_today",
         description = "Fetch today's journal, creating it from templates/daily.md if absent."
     )]
     async fn journal_get_or_create_today(
@@ -351,8 +351,8 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "journal.append",
-        description = "Append a paragraph (or heading + body) to a journal entry. Auto-creates the day's entry from templates/daily.md if it doesn't exist yet, so no separate journal.get_or_create_today call is needed first. Passing expected_sha for a non-existent day returns a conflict."
+        name = "journal_append",
+        description = "Append a paragraph (or heading + body) to a journal entry. Auto-creates the day's entry from templates/daily.md if it doesn't exist yet, so no separate journal_get_or_create_today call is needed first. Passing expected_sha for a non-existent day returns a conflict."
     )]
     async fn journal_append(
         &self,
@@ -364,7 +364,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "projects.create",
+        name = "projects_create",
         description = "Create projects/<slug>.md from templates/project.md. Errors on collision."
     )]
     async fn projects_create(
@@ -377,7 +377,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "projects.update_status",
+        name = "projects_update_status",
         description = "Update project frontmatter status. status=done requires confirm and archives."
     )]
     async fn projects_update_status(
@@ -390,7 +390,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "projects.append_note",
+        name = "projects_append_note",
         description = "Append a dated note under the project's ## Notes section."
     )]
     async fn projects_append_note(
@@ -403,7 +403,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "people.create",
+        name = "people_create",
         description = "Create people/<slug>.md from templates/person.md."
     )]
     async fn people_create(
@@ -416,7 +416,7 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "people.append_note",
+        name = "people_append_note",
         description = "Append a dated note under the person's ## Notes section."
     )]
     async fn people_append_note(
@@ -430,100 +430,100 @@ impl KbMcpHandler {
 
     // --- stubs ------------------------------------------------------------
 
-    #[rmcp::tool(name = "areas.create", description = "Stub — post-launch.")]
+    #[rmcp::tool(name = "areas_create", description = "Stub — post-launch.")]
     async fn areas_create(
         &self,
         Parameters(_): Parameters<stubs::AreasCreateArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("areas.create")
+        stubs::run_stub("areas_create")
     }
 
-    #[rmcp::tool(name = "areas.update_status", description = "Stub — post-launch.")]
+    #[rmcp::tool(name = "areas_update_status", description = "Stub — post-launch.")]
     async fn areas_update_status(
         &self,
         Parameters(_): Parameters<stubs::AreasUpdateStatusArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("areas.update_status")
+        stubs::run_stub("areas_update_status")
     }
 
-    #[rmcp::tool(name = "areas.append_note", description = "Stub — post-launch.")]
+    #[rmcp::tool(name = "areas_append_note", description = "Stub — post-launch.")]
     async fn areas_append_note(
         &self,
         Parameters(_): Parameters<stubs::AreasAppendNoteArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("areas.append_note")
+        stubs::run_stub("areas_append_note")
     }
 
-    #[rmcp::tool(name = "reference.create", description = "Stub — post-launch.")]
+    #[rmcp::tool(name = "reference_create", description = "Stub — post-launch.")]
     async fn reference_create(
         &self,
         Parameters(_): Parameters<stubs::ReferenceCreateArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("reference.create")
+        stubs::run_stub("reference_create")
     }
 
-    #[rmcp::tool(name = "reference.append_note", description = "Stub — post-launch.")]
+    #[rmcp::tool(name = "reference_append_note", description = "Stub — post-launch.")]
     async fn reference_append_note(
         &self,
         Parameters(_): Parameters<stubs::ReferenceAppendNoteArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("reference.append_note")
+        stubs::run_stub("reference_append_note")
     }
 
-    #[rmcp::tool(name = "tasks.move", description = "Stub — post-launch.")]
+    #[rmcp::tool(name = "tasks_move", description = "Stub — post-launch.")]
     async fn tasks_move(
         &self,
         Parameters(_): Parameters<stubs::TasksMoveArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("tasks.move")
+        stubs::run_stub("tasks_move")
     }
 
-    #[rmcp::tool(name = "kb.backlinks", description = "Stub — post-launch.")]
+    #[rmcp::tool(name = "kb_backlinks", description = "Stub — post-launch.")]
     async fn kb_backlinks(
         &self,
         Parameters(_): Parameters<stubs::KbBacklinksArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("kb.backlinks")
+        stubs::run_stub("kb_backlinks")
     }
 
-    #[rmcp::tool(name = "kb.related", description = "Stub — post-launch.")]
+    #[rmcp::tool(name = "kb_related", description = "Stub — post-launch.")]
     async fn kb_related(
         &self,
         Parameters(_): Parameters<stubs::KbRelatedArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("kb.related")
+        stubs::run_stub("kb_related")
     }
 
-    #[rmcp::tool(name = "kb.git_log", description = "Stub — post-launch.")]
+    #[rmcp::tool(name = "kb_git_log", description = "Stub — post-launch.")]
     async fn kb_git_log(
         &self,
         Parameters(_): Parameters<stubs::KbGitLogArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("kb.git_log")
+        stubs::run_stub("kb_git_log")
     }
 
-    #[rmcp::tool(name = "kb.diff_preview", description = "Stub — post-launch.")]
+    #[rmcp::tool(name = "kb_diff_preview", description = "Stub — post-launch.")]
     async fn kb_diff_preview(
         &self,
         Parameters(_): Parameters<stubs::KbDiffPreviewArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("kb.diff_preview")
+        stubs::run_stub("kb_diff_preview")
     }
 
-    #[rmcp::tool(name = "archive.move", description = "Stub — post-launch.")]
+    #[rmcp::tool(name = "archive_move", description = "Stub — post-launch.")]
     async fn archive_move(
         &self,
         Parameters(_): Parameters<stubs::ArchiveMoveArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("archive.move")
+        stubs::run_stub("archive_move")
     }
 
-    #[rmcp::tool(name = "archive.restore", description = "Stub — post-launch.")]
+    #[rmcp::tool(name = "archive_restore", description = "Stub — post-launch.")]
     async fn archive_restore(
         &self,
         Parameters(_): Parameters<stubs::ArchiveRestoreArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        stubs::run_stub("archive.restore")
+        stubs::run_stub("archive_restore")
     }
 }
 
@@ -534,9 +534,9 @@ impl ServerHandler for KbMcpHandler {
             .with_server_info(Implementation::new("kb-mcp", &self.server_version))
             .with_protocol_version(ProtocolVersion::V_2025_03_26)
             .with_instructions(
-                "Knowledge-base MCP server. Read: kb.search, kb.list, kb.kinds, \
-                 kb.get, tasks.list_due, journal.get_today, people.get, inbox.list. \
-                 Write: inbox.capture, tasks.{create,update,complete}, \
+                "Knowledge-base MCP server. Read: kb_search, kb_list, kb_kinds, \
+                 kb_get, tasks_list_due, journal_get_today, people_get, inbox_list. \
+                 Write: inbox_capture, tasks.{create,update,complete}, \
                  journal.{get_or_create_today,append}, \
                  projects.{create,update_status,append_note}, \
                  people.{create,append_note}. Stubs return not_implemented."
@@ -731,7 +731,7 @@ impl ServerHandler for KbMcpHandler {
             _ => (None, None),
         };
 
-        // Update last-write tracking for kb.health. Limited to real mutating
+        // Update last-write tracking for kb_health. Limited to real mutating
         // tools — stubs return not_implemented without touching state, so
         // recording them would make `last_write_outcome` misleading.
         if WRITE_TOOLS.contains(&tool_name.as_str()) {

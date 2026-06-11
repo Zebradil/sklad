@@ -112,7 +112,7 @@ pub const DENY_PREFIXES: &[&str] = &["templates", "archive", ".git", ".obsidian"
 /// Auto-push hook: shells out to `git push <remote> <branch>` after each
 /// successful commit. Failures are logged at WARN, increment the
 /// `kbmcp_git_auto_push_failures_total` counter, and naturally surface via
-/// `kb.health.kb_repo_unpushed_commits` (which counts commits ahead of the
+/// `kb_health.kb_repo_unpushed_commits` (which counts commits ahead of the
 /// remote-tracking branch). The pipeline never retries inline.
 #[derive(Debug, Clone)]
 pub struct AutoPushConfig {
@@ -517,8 +517,8 @@ impl WritePipeline {
     /// error. On success a git commit is created unless `dry_run` is set or
     /// the request is a no-op (content is already identical to the new value).
     /// Variant of [`Self::execute`] that allows writes under `archive/**`.
-    /// Used by `projects.update_status` (when archiving a done project) and
-    /// future `archive.move` / `archive.restore` tools. All other deny
+    /// Used by `projects_update_status` (when archiving a done project) and
+    /// future `archive_move` / `archive_restore` tools. All other deny
     /// prefixes (`templates/`, `.git/`, …) still apply.
     pub async fn execute_archive_create(
         &self,
@@ -1147,7 +1147,7 @@ impl WritePipeline {
 
         // Step 12 (sub-plan 09): best-effort auto_push. Spawned blocking so
         // network latency doesn't stall the response. Errors are logged and
-        // surface only via kb.health.kb_repo_unpushed_commits.
+        // surface only via kb_health.kb_repo_unpushed_commits.
         //
         // The JoinHandle is intentionally dropped: shutdown does NOT wait
         // for in-flight pushes. SIGTERM mid-push will orphan the `git`
@@ -1188,7 +1188,7 @@ fn run_git_push(workdir: &Path, cfg: &AutoPushConfig) {
                 branch = %cfg.branch,
                 code = ?out.status.code(),
                 stderr = %stderr,
-                "auto_push failed (kb.health.kb_repo_unpushed_commits will reflect this)",
+                "auto_push failed (kb_health.kb_repo_unpushed_commits will reflect this)",
             );
             metrics::counter!("kbmcp_git_auto_push_failures_total", "reason" => "non_zero_exit")
                 .increment(1);

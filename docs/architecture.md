@@ -53,7 +53,7 @@ queries, and commits every mutation.
 - `crates/domain` — pure types: `Entity`, `TaskLine`, `Frontmatter`, slug, policy regexes, templates.
 - `crates/auth` — token storage (sqlite), bearer parsing, scope model.
 - `crates/storage` — filesystem adapter, sqlite index + FTS5, git wrapper, notify watcher, write pipeline.
-- `crates/tools` — MCP tool surface (read tools, write tools, stubs, `kb.health`).
+- `crates/tools` — MCP tool surface (read tools, write tools, stubs, `kb_health`).
 - `crates/server` — binary entrypoint, axum router, config, auth tower layer, Prometheus metrics, health endpoints.
 
 ## Request lifecycle
@@ -80,7 +80,7 @@ queries, and commits every mutation.
 - **Audit log**: every tool call emits one JSON line (when `log_format=json`).
 - **Prometheus metrics**: separate listener on `127.0.0.1:9090` (default).
 - **Liveness/readiness**: `/healthz`, `/readyz` on the main listener.
-- **`kb.health`** admin tool: same data the operator sees, exposed to the LLM.
+- **`kb_health`** admin tool: same data the operator sees, exposed to the LLM.
 
 ## Cross-sub-plan summaries
 

@@ -23,7 +23,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in canonical order. Single source of truth for callers that
-    /// need to enumerate the kind space (e.g. the `kb.kinds` tool).
+    /// need to enumerate the kind space (e.g. the `kb_kinds` tool).
     pub const ALL: [Kind; 10] = [
         Kind::Project,
         Kind::ProjectDir,

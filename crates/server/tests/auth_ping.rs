@@ -264,10 +264,10 @@ async fn valid_token_returns_200_and_completes_handshake() {
         .await
         .unwrap();
 
-    // 3. call kb.ping
+    // 3. call kb_ping
     let call_req = jsonrpc(
         "tools/call",
-        Some(json!({ "name": "kb.ping" })),
+        Some(json!({ "name": "kb_ping" })),
         Some(json!(2)),
     );
     let (status, resp, _) = post_rpc(
@@ -369,7 +369,7 @@ async fn www_authenticate_header_present_on_401() {
 
 #[tokio::test]
 async fn wrong_scope_returns_jsonrpc_forbidden() {
-    // kb.ping requires kb:read — issue a token with only kb:write
+    // kb_ping requires kb:read — issue a token with only kb:write
     let server = spawn_server_with_scopes(vec![Scope::KbWrite]).await;
     let client = Client::new();
 
@@ -400,10 +400,10 @@ async fn wrong_scope_returns_jsonrpc_forbidden() {
         .await
         .unwrap();
 
-    // 3. call kb.ping — should fail with -32001 forbidden
+    // 3. call kb_ping — should fail with -32001 forbidden
     let call_req = jsonrpc(
         "tools/call",
-        Some(json!({ "name": "kb.ping" })),
+        Some(json!({ "name": "kb_ping" })),
         Some(json!(2)),
     );
     let (status, resp, _) = post_rpc(

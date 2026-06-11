@@ -239,14 +239,14 @@ fn structured(resp: &Value) -> Value {
     resp["result"]["structuredContent"].clone()
 }
 
-// --- inbox.capture ---
+// --- inbox_capture ---
 
 #[tokio::test]
 async fn inbox_capture_writes_and_commits() {
     let server = spawn().await;
     let resp = server
         .call(
-            "inbox.capture",
+            "inbox_capture",
             json!({
                 "title": "Hello",
                 "body": "first note",
@@ -268,7 +268,7 @@ async fn inbox_capture_dry_run_produces_diff_no_commit() {
     let server = spawn().await;
     let resp = server
         .call(
-            "inbox.capture",
+            "inbox_capture",
             json!({ "title": "dry", "body": "preview only", "dry_run": true }),
         )
         .await;
@@ -278,7 +278,7 @@ async fn inbox_capture_dry_run_produces_diff_no_commit() {
     assert!(s["diff"].as_str().unwrap().contains("preview only"));
 }
 
-// --- tasks.create / tasks.update / tasks.complete ---
+// --- tasks_create / tasks_update / tasks_complete ---
 
 #[tokio::test]
 async fn tasks_lifecycle_create_update_complete() {
@@ -286,7 +286,7 @@ async fn tasks_lifecycle_create_update_complete() {
 
     let create = server
         .call(
-            "tasks.create",
+            "tasks_create",
             json!({
                 "parent": { "kind": "project", "slug": "test-project" },
                 "text": "design the new flow",
@@ -306,7 +306,7 @@ async fn tasks_lifecycle_create_update_complete() {
     let sha = git_blob_sha(&file);
     let update = server
         .call(
-            "tasks.update",
+            "tasks_update",
             json!({
                 "id_marker": id_marker,
                 "patch": { "due": "2026-07-01" },
@@ -322,7 +322,7 @@ async fn tasks_lifecycle_create_update_complete() {
     let sha2 = git_blob_sha(&updated);
     let complete = server
         .call(
-            "tasks.complete",
+            "tasks_complete",
             json!({
                 "id_marker": id_marker,
                 "expected_sha": sha2,
@@ -342,7 +342,7 @@ async fn tasks_update_stale_sha_conflicts() {
     let server = spawn().await;
     let create = server
         .call(
-            "tasks.create",
+            "tasks_create",
             json!({
                 "parent": { "kind": "project", "slug": "test-project" },
                 "text": "thing to do",
@@ -356,7 +356,7 @@ async fn tasks_update_stale_sha_conflicts() {
 
     let resp = server
         .call(
-            "tasks.update",
+            "tasks_update",
             json!({
                 "id_marker": id_marker,
                 "patch": { "text": "renamed" },
@@ -375,7 +375,7 @@ async fn journal_get_or_create_then_append() {
     let server = spawn().await;
     let created = server
         .call(
-            "journal.get_or_create_today",
+            "journal_get_or_create_today",
             json!({ "date": "2026-05-20" }),
         )
         .await;
@@ -390,7 +390,7 @@ async fn journal_get_or_create_then_append() {
 
     let appended = server
         .call(
-            "journal.append",
+            "journal_append",
             json!({ "date": "2026-05-20", "body": "morning reflection" }),
         )
         .await;
@@ -408,7 +408,7 @@ async fn journal_append_creates_missing_day() {
     // No get_or_create_today first; the day's month dir doesn't exist either.
     let appended = server
         .call(
-            "journal.append",
+            "journal_append",
             json!({ "date": "2026-07-15", "body": "today is a great boring day" }),
         )
         .await;
@@ -425,7 +425,7 @@ async fn journal_append_creates_missing_day() {
     // collision) and appends below the first note.
     let appended2 = server
         .call(
-            "journal.append",
+            "journal_append",
             json!({ "date": "2026-07-15", "body": "second note" }),
         )
         .await;
@@ -443,7 +443,7 @@ async fn journal_append_missing_day_with_expected_sha_conflicts() {
     let server = spawn().await;
     let resp = server
         .call(
-            "journal.append",
+            "journal_append",
             json!({
                 "date": "2026-08-01",
                 "body": "should not be written",
@@ -466,7 +466,7 @@ async fn journal_append_dry_run_missing_day_no_side_effects() {
     let server = spawn().await;
     let resp = server
         .call(
-            "journal.append",
+            "journal_append",
             json!({ "date": "2026-09-01", "body": "preview only", "dry_run": true }),
         )
         .await;
@@ -489,7 +489,7 @@ async fn projects_create_then_update_status_then_done_archives() {
     let server = spawn().await;
     let created = server
         .call(
-            "projects.create",
+            "projects_create",
             json!({ "title": "New Initiative", "tags": ["q2"], "goal": "ship v1" }),
         )
         .await;
@@ -503,7 +503,7 @@ async fn projects_create_then_update_status_then_done_archives() {
     // status=done without confirm errors.
     let denied = server
         .call(
-            "projects.update_status",
+            "projects_update_status",
             json!({
                 "slug": "new-initiative",
                 "status": "done",
@@ -517,7 +517,7 @@ async fn projects_create_then_update_status_then_done_archives() {
     // confirm: archive move.
     let ok = server
         .call(
-            "projects.update_status",
+            "projects_update_status",
             json!({
                 "slug": "new-initiative",
                 "status": "done",
@@ -544,7 +544,7 @@ async fn projects_append_note_dry_run() {
     let server = spawn().await;
     let resp = server
         .call(
-            "projects.append_note",
+            "projects_append_note",
             json!({
                 "slug": "test-project",
                 "text": "a quick note",
@@ -565,7 +565,7 @@ async fn people_create_then_append_note() {
     let server = spawn().await;
     let created = server
         .call(
-            "people.create",
+            "people_create",
             json!({ "name": "Ada Lovelace", "tags": ["mentor"] }),
         )
         .await;
@@ -574,7 +574,7 @@ async fn people_create_then_append_note() {
 
     let appended = server
         .call(
-            "people.append_note",
+            "people_append_note",
             json!({ "slug": "ada-lovelace", "text": "Met for coffee" }),
         )
         .await;
@@ -589,10 +589,10 @@ async fn people_create_then_append_note() {
 #[tokio::test]
 async fn stub_tools_return_not_implemented() {
     let server = spawn().await;
-    let resp = server.call("kb.backlinks", json!({})).await;
+    let resp = server.call("kb_backlinks", json!({})).await;
     assert_eq!(resp["error"]["code"], -32000);
     assert_eq!(resp["error"]["data"]["reason"], "not_implemented");
-    assert_eq!(resp["error"]["data"]["tool"], "kb.backlinks");
+    assert_eq!(resp["error"]["data"]["tool"], "kb_backlinks");
     assert_eq!(resp["error"]["data"]["planned_phase"], "post-launch");
 }
 

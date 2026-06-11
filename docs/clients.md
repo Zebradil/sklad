@@ -9,7 +9,7 @@ claude mcp add --transport http kb-mcp \
 ```
 
 After registering, `claude mcp list` should show `kb-mcp ✓`. Tools appear as
-`kb.search`, `tasks.create`, etc. inside Claude Code.
+`kb_search`, `tasks_create`, etc. inside Claude Code.
 
 ## mcp-cli
 
@@ -18,7 +18,7 @@ mcp-cli call \
   --transport http \
   --url http://127.0.0.1:8080/mcp \
   --header "Authorization: Bearer kbsk_a1b2c3d4_…" \
-  --tool kb.search --params '{"query":"meeting notes","limit":10}'
+  --tool kb_search --params '{"query":"meeting notes","limit":10}'
 ```
 
 `mcp-cli list-tools` enumerates the full surface.
@@ -50,13 +50,13 @@ curl -sS -X POST "$BASE" \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
 
-# 3. Call kb.ping
+# 3. Call kb_ping
 curl -sS -X POST "$BASE" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Mcp-Session-Id: $SESSION" \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":3,"method":"tools/call",
-       "params":{"name":"kb.ping"}}'
+       "params":{"name":"kb_ping"}}'
 ```
 
 ## Claude.ai Custom Connector

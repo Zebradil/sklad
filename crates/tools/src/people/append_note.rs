@@ -43,7 +43,7 @@ pub async fn run(
         mutation,
         expected_sha: args.expected_sha.clone(),
         dry_run: args.dry_run,
-        tool_name: "people.append_note",
+        tool_name: "people_append_note",
         summary: format!("append note to {slug}"),
         identity,
     };

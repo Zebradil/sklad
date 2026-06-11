@@ -67,7 +67,7 @@ pub async fn run(
         mutation: Mutation::Create(body_text.clone()),
         expected_sha: None,
         dry_run: args.dry_run,
-        tool_name: "inbox.capture",
+        tool_name: "inbox_capture",
         summary: if title.is_empty() {
             "(no title)".into()
         } else {

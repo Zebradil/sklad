@@ -130,7 +130,7 @@ pub async fn run(
         mutation,
         expected_sha: None,
         dry_run: args.dry_run,
-        tool_name: "tasks.create",
+        tool_name: "tasks_create",
         summary: format!("create task: {}", args.text.trim()),
         identity,
     };

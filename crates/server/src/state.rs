@@ -2,7 +2,7 @@
 //! from this: it needs the KB git path to open the repo for the readiness
 //! check. Process-wide health (uptime, last write, watcher lag) lives in
 //! `kbmcp_tools::kb::health::HealthState`, which is the source of truth for
-//! the `kb.health` tool.
+//! the `kb_health` tool.
 
 use std::path::PathBuf;
 use std::sync::Arc;

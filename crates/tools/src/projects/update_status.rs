@@ -86,7 +86,7 @@ pub async fn run(
         mutation: update_mutation,
         expected_sha: Some(args.expected_sha.clone()),
         dry_run: args.dry_run,
-        tool_name: "projects.update_status",
+        tool_name: "projects_update_status",
         summary: format!("update status to {normalized} for {slug}"),
         identity: identity.clone(),
     };
@@ -117,7 +117,7 @@ pub async fn run(
         mutation: Mutation::Create(updated_content),
         expected_sha: None,
         dry_run: args.dry_run,
-        tool_name: "projects.update_status",
+        tool_name: "projects_update_status",
         summary: format!("archive project {slug}"),
         identity: identity.clone(),
     };
@@ -136,7 +136,7 @@ pub async fn run(
         mutation: Mutation::Delete,
         expected_sha: Some(outcome.new_blob_sha.clone()),
         dry_run: args.dry_run,
-        tool_name: "projects.update_status",
+        tool_name: "projects_update_status",
         summary: format!("remove archived project source {slug}"),
         identity,
     };

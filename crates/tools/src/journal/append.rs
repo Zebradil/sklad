@@ -44,7 +44,7 @@ pub async fn run(
     let path = journal_path_for(&date);
 
     // Auto-create today's entry if it doesn't exist yet, so callers never need
-    // a separate `journal.get_or_create_today` round-trip first.
+    // a separate `journal_get_or_create_today` round-trip first.
     let existed = get_or_create_today::journal_exists(ctx, &date).await?;
 
     // A fresh-day append with `expected_sha` is a contradiction: the caller
@@ -97,7 +97,7 @@ pub async fn run(
         mutation,
         expected_sha,
         dry_run: args.dry_run,
-        tool_name: "journal.append",
+        tool_name: "journal_append",
         summary,
         identity,
     };

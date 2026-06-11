@@ -88,7 +88,7 @@ pub async fn run(
         mutation,
         expected_sha: Some(args.expected_sha),
         dry_run: args.dry_run,
-        tool_name: "tasks.complete",
+        tool_name: "tasks_complete",
         summary: format!("complete task {}", args.id_marker),
         identity,
     };

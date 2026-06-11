@@ -12,7 +12,7 @@
 | `token_id`      | string  | 8-char id from the bearer token. `anonymous` if no token.             |
 | `token_name`    | string  | Human label from token creation.                                      |
 | `scopes_granted`| string  | Space-separated scopes (e.g. `"kb:read kb:write"`).                   |
-| `tool`          | string  | Full tool name, e.g. `tasks.create`.                                  |
+| `tool`          | string  | Full tool name, e.g. `tasks_create`.                                  |
 | `args_sha`      | string  | SHA-256 of canonical-JSON args (sorted keys). Empty if no args.       |
 | `duration_ms`   | u64     | Wall-clock from dispatch to result.                                   |
 | `outcome`       | string  | `success`, `tool_error`, `conflict`, `policy_violation`, `error`, `forbidden`, `unauthorized`. |
@@ -93,7 +93,7 @@ Two files matter:
 
 The KB itself (`/data/know`) is a git working tree. When `KBMCP_GIT__AUTO_PUSH=true`
 (sub-plan 09 default) every successful commit is pushed to the configured
-remote within ~1s; `kb.health.kb_repo_unpushed_commits` surfaces any
+remote within ~1s; `kb_health.kb_repo_unpushed_commits` surfaces any
 push failures (e.g. non-fast-forward when Obsidian Sync pushed in
 parallel).
 
@@ -296,8 +296,8 @@ curl -s https://kb.<domain>/healthz                         # → ok
 curl -s https://kb.<domain>/.well-known/oauth-protected-resource | jq .
 ```
 
-In a Claude.ai conversation, run `kb.ping`, `kb.search "test"`, and
-`inbox.capture` with a benign body. Verify the commit appeared on the git
+In a Claude.ai conversation, run `kb_ping`, `kb_search "test"`, and
+`inbox_capture` with a benign body. Verify the commit appeared on the git
 remote within a few seconds (`git log -1 origin/main` from the KB
 checkout).
 
@@ -319,7 +319,7 @@ Fix: run `kb-mcp init` against the KB path
 
 ### "stale index"
 
-Symptom: `kb.search` doesn't find a file you just edited outside the
+Symptom: `kb_search` doesn't find a file you just edited outside the
 server. Cause: watcher debounce (250 ms) or watcher silent.
 
 Fix: bounce the server, or wait — the watcher reconciles within
@@ -328,14 +328,14 @@ died; restart the server.
 
 ### "git unpushed"
 
-Symptom: `kb.health` shows `kb_repo_dirty: true` /
+Symptom: `kb_health` shows `kb_repo_dirty: true` /
 `kb_repo_unpushed_commits > 0`.
 
 Fix: `cd /data/know && git push`. The server doesn't push automatically.
 
 ### "watcher silent"
 
-Symptom: file changes don't appear in `kb.search` even after several
+Symptom: file changes don't appear in `kb_search` even after several
 seconds. Causes: (1) the watcher thread crashed (rare; logs as
 `error="watcher channel closed"`) — fix by restarting; (2) the watcher is
 disabled (`KBMCP_WATCH=false`) and the change was made out-of-band — see
@@ -382,7 +382,7 @@ to the staging CA (commented in the Caddyfile) until DNS settles.
 
 ### "auto_push failed: non-fast-forward"
 
-Symptom: `kb.health.kb_repo_unpushed_commits` climbs; logs show
+Symptom: `kb_health.kb_repo_unpushed_commits` climbs; logs show
 `auto_push failed … rejected`. Cause: Obsidian Sync (or a manual
 edit) pushed to the same branch first.
 

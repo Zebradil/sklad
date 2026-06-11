@@ -165,23 +165,23 @@ async fn mcp_handshake_and_ping() {
     let tools = list_resp["result"]["tools"]
         .as_array()
         .expect("tools array");
-    // 33 tools registered: 9 read + 11 write + 12 stubs + 1 admin (kb.health).
+    // 33 tools registered: 9 read + 11 write + 12 stubs + 1 admin (kb_health).
     assert_eq!(tools.len(), 33);
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert!(names.contains(&"kb.ping"));
-    assert!(names.contains(&"kb.search"));
-    assert!(names.contains(&"kb.list"));
-    assert!(names.contains(&"kb.kinds"));
-    assert!(names.contains(&"kb.get"));
-    assert!(names.contains(&"tasks.list_due"));
-    assert!(names.contains(&"journal.get_today"));
-    assert!(names.contains(&"people.get"));
-    assert!(names.contains(&"inbox.list"));
+    assert!(names.contains(&"kb_ping"));
+    assert!(names.contains(&"kb_search"));
+    assert!(names.contains(&"kb_list"));
+    assert!(names.contains(&"kb_kinds"));
+    assert!(names.contains(&"kb_get"));
+    assert!(names.contains(&"tasks_list_due"));
+    assert!(names.contains(&"journal_get_today"));
+    assert!(names.contains(&"people_get"));
+    assert!(names.contains(&"inbox_list"));
 
-    // 4. tools/call — kb.ping
+    // 4. tools/call — kb_ping
     let call_req = jsonrpc(
         "tools/call",
-        Some(json!({ "name": "kb.ping" })),
+        Some(json!({ "name": "kb_ping" })),
         Some(json!(3)),
     );
     let (call_resp, _) = post_rpc(

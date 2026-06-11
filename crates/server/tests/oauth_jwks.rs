@@ -4,7 +4,7 @@
 //! A `wiremock` server stands in for the authorization server's JWKS
 //! endpoint; tokens are signed with the matching RSA private key via
 //! `jsonwebtoken`. Asserts (a) a valid token completes the MCP handshake and
-//! a `kb.ping` tool call, (b) the `WWW-Authenticate` header advertises the
+//! a `kb_ping` tool call, (b) the `WWW-Authenticate` header advertises the
 //! RFC 9728 resource-metadata URL on missing / expired / wrong-audience
 //! tokens, and (c) `/.well-known/oauth-protected-resource` serves the
 //! expected document.
@@ -286,10 +286,10 @@ async fn valid_jwt_completes_handshake_and_ping() {
         .await
         .unwrap();
 
-    // 3. kb.ping
+    // 3. kb_ping
     let call = jsonrpc(
         "tools/call",
-        Some(json!({ "name": "kb.ping" })),
+        Some(json!({ "name": "kb_ping" })),
         Some(json!(2)),
     );
     let (status, resp, _, _) =

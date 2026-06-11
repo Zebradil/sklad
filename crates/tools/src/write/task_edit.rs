@@ -3,7 +3,7 @@
 use kbmcp_domain::tasks::{Priority, TaskLine, parse_line};
 
 /// All optional emoji metadata the writer knows how to add. Mirrors the
-/// patch shape in `tasks.update`.
+/// patch shape in `tasks_update`.
 #[derive(Debug, Default, Clone)]
 pub struct TaskPatch {
     pub text: Option<String>,

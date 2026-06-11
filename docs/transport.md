@@ -37,7 +37,7 @@ pub struct SearchArgs {
     pub query: String,
 }
 
-#[rmcp::tool(name = "kb.search", description = "Search the knowledge base")]
+#[rmcp::tool(name = "kb_search", description = "Search the knowledge base")]
 async fn kb_search(
     &self,
     Parameters(args): Parameters<SearchArgs>,
@@ -60,14 +60,14 @@ All read tools require the `kb:read` scope. Write/admin tools land in sub-plan 0
 
 | Tool                | Args                                            | Returns                  | Notes                                                            |
 |---------------------|-------------------------------------------------|--------------------------|------------------------------------------------------------------|
-| `kb.ping`           | —                                               | `{ ok, server_version, server_time }` | Health check; bypasses no logic but still scope-gated. Result includes both `structuredContent` and a text-encoded JSON copy in `content[0]`. |
-| `kb.search`         | `{ query, kinds?, tags?, status?, limit?, cursor? }` | `Page<SearchHit>`   | FTS5 over entities + tasks. `cursor` is accepted but ignored (rankings shift between calls, so continuation tokens aren't meaningful); the response always omits `next_cursor`. |
-| `kb.list`           | `{ kind, status?, tags?, since?, limit?, cursor? }` | `Page<EntitySummary>` | `kind="project"` also matches `project_dir` (same for `area`).   |
-| `kb.get`            | `{ path }` OR `{ kind, slug }`                  | `EntityView \| null`     | Returns `blob_sha` for optimistic concurrency in write tools.    |
-| `tasks.list_due`    | `{ scope, limit?, include_done?, cursor? }`     | `Page<TaskView>`         | `scope` is an internally-tagged object keyed by `kind`: `{"kind":"today"}`, `{"kind":"overdue"}`, `{"kind":"upcoming","days":7}` (days optional, default 7, range 1–365), or `{"kind":"range","from":"YYYY-MM-DD","to":"YYYY-MM-DD"}`. "Today" is UTC. `cursor` is reserved/unsupported — passing one returns `-32602`. |
-| `journal.get_today` | `{ date? }`                                     | `EntityView \| null`     | Read-only; defaults to today in configured `journal_tz`. Creation lives in sub-plan 07. |
-| `people.get`        | `{ slug }` OR `{ name }` (exactly one)          | `EntityView \| null`     | Fuzzy name match via trigram-Dice (threshold 0.55); biases toward null over wrong match. |
-| `inbox.list`        | `{ limit?, since?, cursor? }`                   | `Page<EntitySummary>`    | Ordered by `captured` desc.                                      |
+| `kb_ping`           | —                                               | `{ ok, server_version, server_time }` | Health check; bypasses no logic but still scope-gated. Result includes both `structuredContent` and a text-encoded JSON copy in `content[0]`. |
+| `kb_search`         | `{ query, kinds?, tags?, status?, limit?, cursor? }` | `Page<SearchHit>`   | FTS5 over entities + tasks. `cursor` is accepted but ignored (rankings shift between calls, so continuation tokens aren't meaningful); the response always omits `next_cursor`. |
+| `kb_list`           | `{ kind, status?, tags?, since?, limit?, cursor? }` | `Page<EntitySummary>` | `kind="project"` also matches `project_dir` (same for `area`).   |
+| `kb_get`            | `{ path }` OR `{ kind, slug }`                  | `EntityView \| null`     | Returns `blob_sha` for optimistic concurrency in write tools.    |
+| `tasks_list_due`    | `{ scope, limit?, include_done?, cursor? }`     | `Page<TaskView>`         | `scope` is an internally-tagged object keyed by `kind`: `{"kind":"today"}`, `{"kind":"overdue"}`, `{"kind":"upcoming","days":7}` (days optional, default 7, range 1–365), or `{"kind":"range","from":"YYYY-MM-DD","to":"YYYY-MM-DD"}`. "Today" is UTC. `cursor` is reserved/unsupported — passing one returns `-32602`. |
+| `journal_get_today` | `{ date? }`                                     | `EntityView \| null`     | Read-only; defaults to today in configured `journal_tz`. Creation lives in sub-plan 07. |
+| `people_get`        | `{ slug }` OR `{ name }` (exactly one)          | `EntityView \| null`     | Fuzzy name match via trigram-Dice (threshold 0.55); biases toward null over wrong match. |
+| `inbox_list`        | `{ limit?, since?, cursor? }`                   | `Page<EntitySummary>`    | Ordered by `captured` desc.                                      |
 
 Cursors are opaque strings keyed to the kind + sort order. Reusing a cursor with a different filter set is undefined; clients should treat cursors as one-shot continuation tokens.
 

@@ -135,7 +135,7 @@ pub async fn run(
         mutation,
         expected_sha: Some(args.expected_sha),
         dry_run: args.dry_run,
-        tool_name: "tasks.update",
+        tool_name: "tasks_update",
         summary: format!("update task {}", args.id_marker),
         identity,
     };

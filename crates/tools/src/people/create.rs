@@ -69,7 +69,7 @@ pub async fn run(
         mutation: Mutation::Create(body),
         expected_sha: None,
         dry_run: args.dry_run,
-        tool_name: "people.create",
+        tool_name: "people_create",
         summary: format!("create person {slug}"),
         identity,
     };

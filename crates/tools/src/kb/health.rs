@@ -1,4 +1,4 @@
-//! `kb.health` — admin-scoped server status tool. Mirrors `/readyz` + extra
+//! `kb_health` — admin-scoped server status tool. Mirrors `/readyz` + extra
 //! introspection that an LLM can read (git head, unpushed commits, index
 //! counts, watcher lag, last write).
 

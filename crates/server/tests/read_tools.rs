@@ -229,12 +229,12 @@ fn snap(resp: &Value) -> Value {
     s
 }
 
-// --- kb.search ---
+// --- kb_search ---
 
 #[tokio::test]
 async fn kb_search_returns_hits() {
     let server = spawn_with_fixture().await;
-    let resp = server.call("kb.search", json!({"query": "rust"})).await;
+    let resp = server.call("kb_search", json!({"query": "rust"})).await;
     insta::assert_json_snapshot!("kb_search_rust", snap(&resp));
 }
 
@@ -242,7 +242,7 @@ async fn kb_search_returns_hits() {
 async fn kb_search_with_kinds_filter() {
     let server = spawn_with_fixture().await;
     let resp = server
-        .call("kb.search", json!({"query": "rust", "kinds": ["project"]}))
+        .call("kb_search", json!({"query": "rust", "kinds": ["project"]}))
         .await;
     insta::assert_json_snapshot!("kb_search_rust_projects", snap(&resp));
 }
@@ -250,25 +250,25 @@ async fn kb_search_with_kinds_filter() {
 #[tokio::test]
 async fn kb_search_empty_query_invalid_args() {
     let server = spawn_with_fixture().await;
-    let resp = server.call("kb.search", json!({"query": "   "})).await;
+    let resp = server.call("kb_search", json!({"query": "   "})).await;
     assert_eq!(resp["error"]["code"], -32602);
     let data = &resp["error"]["data"];
     assert_eq!(data["field"], "query");
 }
 
-// --- kb.list ---
+// --- kb_list ---
 
 #[tokio::test]
 async fn kb_list_projects_alias_expands() {
     let server = spawn_with_fixture().await;
-    let resp = server.call("kb.list", json!({"kind": "project"})).await;
+    let resp = server.call("kb_list", json!({"kind": "project"})).await;
     insta::assert_json_snapshot!("kb_list_projects", snap(&resp));
 }
 
 #[tokio::test]
 async fn kb_list_inbox_sorted_captured_desc() {
     let server = spawn_with_fixture().await;
-    let resp = server.call("kb.list", json!({"kind": "inbox"})).await;
+    let resp = server.call("kb_list", json!({"kind": "inbox"})).await;
     insta::assert_json_snapshot!("kb_list_inbox", snap(&resp));
 }
 
@@ -276,7 +276,7 @@ async fn kb_list_inbox_sorted_captured_desc() {
 async fn kb_list_with_status_filter() {
     let server = spawn_with_fixture().await;
     let resp = server
-        .call("kb.list", json!({"kind": "project", "status": "active"}))
+        .call("kb_list", json!({"kind": "project", "status": "active"}))
         .await;
     insta::assert_json_snapshot!("kb_list_projects_active", snap(&resp));
 }
@@ -284,7 +284,7 @@ async fn kb_list_with_status_filter() {
 #[tokio::test]
 async fn kb_kinds_lists_full_set() {
     let server = spawn_with_fixture().await;
-    let resp = server.call("kb.kinds", json!({})).await;
+    let resp = server.call("kb_kinds", json!({})).await;
     let kinds = &structured(&resp)["kinds"];
     let names: Vec<&str> = kinds
         .as_array()
@@ -320,7 +320,7 @@ async fn kb_kinds_lists_full_set() {
 #[tokio::test]
 async fn kb_list_rejects_unknown_kind() {
     let server = spawn_with_fixture().await;
-    let resp = server.call("kb.list", json!({"kind": "bogus"})).await;
+    let resp = server.call("kb_list", json!({"kind": "bogus"})).await;
     // Unknown kind is rejected by the input schema (enum), not reachable code.
     assert!(
         resp.get("error").is_some(),
@@ -332,7 +332,7 @@ async fn kb_list_rejects_unknown_kind() {
 async fn kb_list_invalid_since() {
     let server = spawn_with_fixture().await;
     let resp = server
-        .call("kb.list", json!({"kind": "project", "since": "notadate"}))
+        .call("kb_list", json!({"kind": "project", "since": "notadate"}))
         .await;
     assert_eq!(resp["error"]["code"], -32602);
     assert_eq!(resp["error"]["data"]["field"], "since");
@@ -348,7 +348,7 @@ async fn kb_list_pagination_no_duplicates() {
         if let Some(c) = &cursor {
             args["cursor"] = json!(c);
         }
-        let resp = server.call("kb.list", args).await;
+        let resp = server.call("kb_list", args).await;
         let s = structured(&resp);
         for item in s["items"].as_array().unwrap() {
             paths.push(item["path"].as_str().unwrap().to_owned());
@@ -365,13 +365,13 @@ async fn kb_list_pagination_no_duplicates() {
     assert!(!paths.is_empty(), "expected at least one project");
 }
 
-// --- kb.get ---
+// --- kb_get ---
 
 #[tokio::test]
 async fn kb_get_by_path() {
     let server = spawn_with_fixture().await;
     let resp = server
-        .call("kb.get", json!({"path": "projects/test-project.md"}))
+        .call("kb_get", json!({"path": "projects/test-project.md"}))
         .await;
     insta::assert_json_snapshot!("kb_get_test_project", snap(&resp));
 }
@@ -380,7 +380,7 @@ async fn kb_get_by_path() {
 async fn kb_get_by_kind_slug() {
     let server = spawn_with_fixture().await;
     let resp = server
-        .call("kb.get", json!({"kind": "person", "slug": "jane-doe"}))
+        .call("kb_get", json!({"kind": "person", "slug": "jane-doe"}))
         .await;
     insta::assert_json_snapshot!("kb_get_jane_doe", snap(&resp));
 }
@@ -389,12 +389,12 @@ async fn kb_get_by_kind_slug() {
 async fn kb_get_missing_returns_null() {
     let server = spawn_with_fixture().await;
     let resp = server
-        .call("kb.get", json!({"path": "does/not/exist.md"}))
+        .call("kb_get", json!({"path": "does/not/exist.md"}))
         .await;
     assert_eq!(structured(&resp), Value::Null);
 }
 
-// --- tasks.list_due ---
+// --- tasks_list_due ---
 
 #[tokio::test]
 async fn tasks_list_due_today_range() {
@@ -403,7 +403,7 @@ async fn tasks_list_due_today_range() {
     // to make the snapshot independent of the wall clock.
     let resp = server
         .call(
-            "tasks.list_due",
+            "tasks_list_due",
             json!({
                 "scope": { "kind": "range", "from": "2026-05-14", "to": "2026-05-14" }
             }),
@@ -417,7 +417,7 @@ async fn tasks_list_due_range_full_year() {
     let server = spawn_with_fixture().await;
     let resp = server
         .call(
-            "tasks.list_due",
+            "tasks_list_due",
             json!({
                 "scope": { "kind": "range", "from": "2026-01-01", "to": "2026-12-31" }
             }),
@@ -431,7 +431,7 @@ async fn tasks_list_due_invalid_range() {
     let server = spawn_with_fixture().await;
     let resp = server
         .call(
-            "tasks.list_due",
+            "tasks_list_due",
             json!({
                 "scope": { "kind": "range", "from": "2026-06-01", "to": "2026-05-01" }
             }),
@@ -440,13 +440,13 @@ async fn tasks_list_due_invalid_range() {
     assert_eq!(resp["error"]["code"], -32602);
 }
 
-// --- journal.get_today ---
+// --- journal_get_today ---
 
 #[tokio::test]
 async fn journal_get_today_explicit_date() {
     let server = spawn_with_fixture().await;
     let resp = server
-        .call("journal.get_today", json!({"date": "2026-05-14"}))
+        .call("journal_get_today", json!({"date": "2026-05-14"}))
         .await;
     insta::assert_json_snapshot!("journal_get_today_explicit", snap(&resp));
 }
@@ -455,24 +455,24 @@ async fn journal_get_today_explicit_date() {
 async fn journal_get_today_missing_returns_null() {
     let server = spawn_with_fixture().await;
     let resp = server
-        .call("journal.get_today", json!({"date": "1999-01-01"}))
+        .call("journal_get_today", json!({"date": "1999-01-01"}))
         .await;
     assert_eq!(structured(&resp), Value::Null);
 }
 
-// --- people.get ---
+// --- people_get ---
 
 #[tokio::test]
 async fn people_get_by_slug() {
     let server = spawn_with_fixture().await;
-    let resp = server.call("people.get", json!({"slug": "jane-doe"})).await;
+    let resp = server.call("people_get", json!({"slug": "jane-doe"})).await;
     insta::assert_json_snapshot!("people_get_jane_slug", snap(&resp));
 }
 
 #[tokio::test]
 async fn people_get_by_name_fuzzy() {
     let server = spawn_with_fixture().await;
-    let resp = server.call("people.get", json!({"name": "Jane Doe"})).await;
+    let resp = server.call("people_get", json!({"name": "Jane Doe"})).await;
     insta::assert_json_snapshot!("people_get_jane_fuzzy", snap(&resp));
 }
 
@@ -480,7 +480,7 @@ async fn people_get_by_name_fuzzy() {
 async fn people_get_no_match_returns_null() {
     let server = spawn_with_fixture().await;
     let resp = server
-        .call("people.get", json!({"name": "Totally Unrelated Stranger"}))
+        .call("people_get", json!({"name": "Totally Unrelated Stranger"}))
         .await;
     assert_eq!(structured(&resp), Value::Null);
 }
@@ -490,18 +490,18 @@ async fn people_get_both_args_invalid() {
     let server = spawn_with_fixture().await;
     let resp = server
         .call(
-            "people.get",
+            "people_get",
             json!({"slug": "jane-doe", "name": "Jane Doe"}),
         )
         .await;
     assert_eq!(resp["error"]["code"], -32602);
 }
 
-// --- inbox.list ---
+// --- inbox_list ---
 
 #[tokio::test]
 async fn inbox_list_default() {
     let server = spawn_with_fixture().await;
-    let resp = server.call("inbox.list", json!({})).await;
+    let resp = server.call("inbox_list", json!({})).await;
     insta::assert_json_snapshot!("inbox_list_default", snap(&resp));
 }

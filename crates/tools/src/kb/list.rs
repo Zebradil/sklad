@@ -19,7 +19,7 @@ pub struct Args {
     /// Entity kind to list. The aliases `project` and `area` expand to also
     /// include their directory-form (`project_dir`, `area_dir`). Use the
     /// explicit `project_dir`/`area_dir` values to opt out of expansion. Call
-    /// `kb.kinds` to enumerate every kind with its description.
+    /// `kb_kinds` to enumerate every kind with its description.
     pub kind: Kind,
     #[serde(default)]
     pub status: Option<String>,

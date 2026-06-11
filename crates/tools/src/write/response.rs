@@ -19,11 +19,11 @@ pub struct WriteResult {
     pub entity: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<serde_json::Value>,
-    /// Set by `tasks.update` and `tasks.create` so callers see the marker
+    /// Set by `tasks_update` and `tasks_create` so callers see the marker
     /// without parsing the diff.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id_marker: Option<String>,
-    /// `tasks.complete` populates this with the recurrence continuation.
+    /// `tasks_complete` populates this with the recurrence continuation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_task: Option<serde_json::Value>,
 }

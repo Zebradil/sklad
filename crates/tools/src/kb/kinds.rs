@@ -1,6 +1,6 @@
-//! `kb.kinds` — enumerate the entity kinds a client may pass to `kb.list`
-//! (and filter on in `kb.search`). The kind set is otherwise only visible in
-//! the `kb.list` input schema; this tool returns it with human descriptions
+//! `kb_kinds` — enumerate the entity kinds a client may pass to `kb_list`
+//! (and filter on in `kb_search`). The kind set is otherwise only visible in
+//! the `kb_list` input schema; this tool returns it with human descriptions
 //! and the alias-expansion each kind triggers.
 
 use kbmcp_domain::entity::Kind;
@@ -13,11 +13,11 @@ use crate::kb::list::expand_kind_alias;
 
 #[derive(Serialize)]
 struct KindInfo {
-    /// Canonical value to pass as `kb.list`'s `kind` argument.
+    /// Canonical value to pass as `kb_list`'s `kind` argument.
     name: &'static str,
     /// One-line human description of what lives under this kind.
     description: &'static str,
-    /// Underlying kinds matched when `name` is passed to `kb.list`. Differs
+    /// Underlying kinds matched when `name` is passed to `kb_list`. Differs
     /// from `[name]` only for the `project`/`area` aliases.
     expands_to: Vec<String>,
 }
