@@ -37,6 +37,12 @@ impl Kind {
         Kind::Template,
     ];
 
+    /// Parse a canonical snake_case wire string into a `Kind`. Returns `None`
+    /// for unrecognized values.
+    pub fn from_wire(s: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.as_str() == s)
+    }
+
     /// Canonical snake_case wire string for this kind.
     pub const fn as_str(self) -> &'static str {
         match self {

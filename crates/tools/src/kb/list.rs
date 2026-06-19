@@ -20,7 +20,15 @@ pub struct Args {
     /// include their directory-form (`project_dir`, `area_dir`). Use the
     /// explicit `project_dir`/`area_dir` values to opt out of expansion. Call
     /// `kb_kinds` to enumerate every kind with its description.
-    pub kind: Kind,
+    ///
+    /// Typed as a string (not a `$ref` enum) so MCP clients that don't resolve
+    /// JSON-Schema `$defs` still send a valid value; the allowed values are
+    /// pinned inline via `enum` (kept in sync with `Kind::ALL` by a test).
+    #[schemars(extend("enum" = [
+        "project", "project_dir", "task", "person", "area",
+        "area_dir", "reference", "journal", "inbox", "template"
+    ]))]
+    pub kind: String,
     #[serde(default)]
     pub status: Option<String>,
     #[serde(default)]
@@ -46,7 +54,12 @@ pub fn expand_kind_alias(kind: Kind) -> Vec<String> {
 }
 
 pub async fn run(index: &Arc<Index>, args: Args) -> Result<CallToolResult, ErrorData> {
-    let kind = args.kind;
+    let kind = Kind::from_wire(args.kind.trim()).ok_or_else(|| {
+        error::invalid_args(
+            "kind",
+            "unknown kind; call kb_kinds to enumerate valid values",
+        )
+    })?;
     let kinds = expand_kind_alias(kind);
 
     let limit = args.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as i64;
