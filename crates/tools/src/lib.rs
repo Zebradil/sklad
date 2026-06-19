@@ -1,6 +1,7 @@
 mod date;
 mod error;
 mod ping;
+mod schema;
 mod structured;
 mod views;
 
@@ -619,6 +620,36 @@ impl ServerHandler for KbMcpHandler {
                  people.{create,append_note}. Stubs return not_implemented."
                     .to_owned(),
             )
+    }
+
+    /// Advertise tools with fully self-contained input/output schemas: every
+    /// `$ref`/`$defs` is inlined. Claude.ai's connector does not resolve
+    /// `$defs`, so a referenced enum/struct param (e.g. `kind`, `priority`,
+    /// `parent`, `scope`, `patch`) would otherwise be shipped with a missing
+    /// type and rejected (`-32602 invalid type: boolean true`). Overriding
+    /// `list_tools` suppresses the `#[tool_handler]`-generated default.
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        let tools = self
+            .tool_router
+            .list_all()
+            .into_iter()
+            .map(|mut tool| {
+                tool.input_schema = Arc::new(schema::inline_defs(&tool.input_schema));
+                if let Some(out) = tool.output_schema.as_ref() {
+                    tool.output_schema = Some(Arc::new(schema::inline_defs(out)));
+                }
+                tool
+            })
+            .collect();
+        Ok(ListToolsResult {
+            tools,
+            next_cursor: None,
+            meta: None,
+        })
     }
 
     async fn call_tool(

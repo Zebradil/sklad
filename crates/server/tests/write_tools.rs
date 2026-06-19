@@ -230,6 +230,19 @@ impl TestServer {
     fn read_kb_file(&self, rel: &str) -> Option<String> {
         std::fs::read_to_string(self.kb_dir.join(rel)).ok()
     }
+
+    async fn list_tools(&self) -> Value {
+        let req = jsonrpc("tools/list", Some(json!({})), Some(json!(98)));
+        let (resp, _) = post_rpc(
+            &self.client,
+            &self.url,
+            &req,
+            Some(&self.session_id),
+            &self.token,
+        )
+        .await;
+        resp
+    }
 }
 
 fn structured(resp: &Value) -> Value {
@@ -582,6 +595,49 @@ async fn people_create_then_append_note() {
     assert!(s["commit_sha"].as_str().unwrap().len() >= 40);
     let content = server.read_kb_file("people/ada-lovelace.md").unwrap();
     assert!(content.contains("Met for coffee"));
+}
+
+// --- tools/list schema hygiene ---
+
+#[tokio::test]
+async fn advertised_tool_schemas_have_no_ref_or_defs() {
+    // Claude.ai's connector does not resolve JSON-Schema `$defs`/`$ref`; the
+    // server inlines them in `list_tools`. Guard that every advertised tool
+    // ships a fully self-contained inputSchema.
+    let server = spawn().await;
+    let resp = server.list_tools().await;
+    let tools = resp["result"]["tools"]
+        .as_array()
+        .expect("tools/list must return a tools array");
+    assert!(!tools.is_empty(), "expected a non-empty tool list");
+
+    // Structural check: a `$ref`/`$defs` *key* anywhere (not a mention in some
+    // description string) is the failure.
+    fn find_ref_key(v: &Value) -> bool {
+        match v {
+            Value::Object(map) => {
+                if map.contains_key("$ref") || map.contains_key("$defs") {
+                    return true;
+                }
+                map.values().any(find_ref_key)
+            }
+            Value::Array(arr) => arr.iter().any(find_ref_key),
+            _ => false,
+        }
+    }
+
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap_or("<unknown>");
+        for field in ["inputSchema", "outputSchema"] {
+            if let Some(schema) = tool.get(field) {
+                assert!(
+                    !find_ref_key(schema),
+                    "tool `{name}` {field} still contains a $ref/$defs key:\n{}",
+                    serde_json::to_string_pretty(schema).unwrap()
+                );
+            }
+        }
+    }
 }
 
 // --- areas ---
