@@ -229,8 +229,8 @@ impl Repo {
                 author: author.name().unwrap_or("").to_owned(),
                 email: author.email().unwrap_or("").to_owned(),
                 time_iso: commit_time_to_iso(when),
-                summary: commit.summary().unwrap_or("").to_owned(),
-                message: commit.message().unwrap_or("").to_owned(),
+                summary: commit.summary().ok().flatten().unwrap_or("").to_owned(),
+                message: commit.message().ok().unwrap_or("").to_owned(),
             });
         }
         Ok(out)
