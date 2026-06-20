@@ -646,7 +646,10 @@ async fn advertised_tool_schemas_have_no_ref_or_defs() {
 async fn areas_create_append_note_then_archive() {
     let server = spawn().await;
     let created = server
-        .call("areas_create", json!({ "title": "Health", "tags": ["life"] }))
+        .call(
+            "areas_create",
+            json!({ "title": "Health", "tags": ["life"] }),
+        )
         .await;
     let s = structured(&created);
     assert_eq!(s["path"].as_str().unwrap(), "areas/health.md");
@@ -727,7 +730,10 @@ async fn tasks_move_between_projects() {
             }),
         )
         .await;
-    let id_marker = structured(&create)["id_marker"].as_str().unwrap().to_owned();
+    let id_marker = structured(&create)["id_marker"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let source = server.read_kb_file("projects/test-project.md").unwrap();
     let sha = git_blob_sha(&source);
 
@@ -744,8 +750,18 @@ async fn tasks_move_between_projects() {
     let s = structured(&moved);
     assert_eq!(s["task"]["file_path"], "projects/destination.md");
 
-    assert!(!server.read_kb_file("projects/test-project.md").unwrap().contains(&id_marker));
-    assert!(server.read_kb_file("projects/destination.md").unwrap().contains(&id_marker));
+    assert!(
+        !server
+            .read_kb_file("projects/test-project.md")
+            .unwrap()
+            .contains(&id_marker)
+    );
+    assert!(
+        server
+            .read_kb_file("projects/destination.md")
+            .unwrap()
+            .contains(&id_marker)
+    );
 }
 
 // --- kb_backlinks / kb_related ---
@@ -760,7 +776,9 @@ async fn kb_backlinks_finds_wikilink_references() {
         )
         .await;
 
-    let resp = server.call("kb_backlinks", json!({ "target": "test-project" })).await;
+    let resp = server
+        .call("kb_backlinks", json!({ "target": "test-project" }))
+        .await;
     let s = structured(&resp);
     let items = s["items"].as_array().unwrap();
     assert!(items.iter().any(|i| i["path"] == "projects/beta.md"));
@@ -771,16 +789,28 @@ async fn kb_related_ranks_by_shared_tags() {
     let server = spawn().await;
     // test-project is seeded with tags: [demo].
     server
-        .call("projects_create", json!({ "title": "Sibling", "tags": ["demo"] }))
+        .call(
+            "projects_create",
+            json!({ "title": "Sibling", "tags": ["demo"] }),
+        )
         .await;
 
     let resp = server
-        .call("kb_related", json!({ "kind": "project", "slug": "test-project" }))
+        .call(
+            "kb_related",
+            json!({ "kind": "project", "slug": "test-project" }),
+        )
         .await;
     let s = structured(&resp);
     let items = s["items"].as_array().unwrap();
-    assert!(items.iter().any(|i| i["path"] == "projects/sibling.md"
-        && i["shared_tags"].as_array().unwrap().iter().any(|t| t == "demo")));
+    assert!(items.iter().any(|i| {
+        i["path"] == "projects/sibling.md"
+            && i["shared_tags"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t == "demo")
+    }));
 }
 
 // --- kb_git_log ---
@@ -815,9 +845,17 @@ async fn kb_diff_preview_shows_diff_without_committing() {
     let s = structured(&resp);
     assert!(s["dry_run"].as_bool().unwrap());
     assert!(s["commit_sha"].is_null());
-    assert!(s["diff"].as_str().unwrap().contains("Added a preview line."));
+    assert!(
+        s["diff"]
+            .as_str()
+            .unwrap()
+            .contains("Added a preview line.")
+    );
     // Unchanged on disk.
-    assert_eq!(server.read_kb_file("projects/test-project.md").unwrap(), original);
+    assert_eq!(
+        server.read_kb_file("projects/test-project.md").unwrap(),
+        original
+    );
 }
 
 // --- archive_move / archive_restore (admin) ---
@@ -843,17 +881,31 @@ async fn archive_move_then_restore_roundtrip() {
         )
         .await;
     let s = structured(&moved);
-    assert_eq!(s["entity"]["archived_path"], "archive/projects/throwaway.md");
+    assert_eq!(
+        s["entity"]["archived_path"],
+        "archive/projects/throwaway.md"
+    );
     assert!(server.read_kb_file("projects/throwaway.md").is_none());
-    assert!(server.read_kb_file("archive/projects/throwaway.md").is_some());
+    assert!(
+        server
+            .read_kb_file("archive/projects/throwaway.md")
+            .is_some()
+    );
 
     let restored = server
-        .call("archive_restore", json!({ "path": "projects/throwaway.md" }))
+        .call(
+            "archive_restore",
+            json!({ "path": "projects/throwaway.md" }),
+        )
         .await;
     let s = structured(&restored);
     assert_eq!(s["entity"]["restored_path"], "projects/throwaway.md");
     assert!(server.read_kb_file("projects/throwaway.md").is_some());
-    assert!(server.read_kb_file("archive/projects/throwaway.md").is_none());
+    assert!(
+        server
+            .read_kb_file("archive/projects/throwaway.md")
+            .is_none()
+    );
 }
 
 fn git_blob_sha(content: &str) -> String {

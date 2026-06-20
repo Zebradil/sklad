@@ -302,9 +302,11 @@ mod tests {
         let sig = Signature::now("kb-mcp", "noreply@example.com").unwrap();
 
         std::fs::write(dir.path().join("a.md"), "a1\n").unwrap();
-        repo.commit_change(Path::new("a.md"), "add a", &sig).unwrap();
+        repo.commit_change(Path::new("a.md"), "add a", &sig)
+            .unwrap();
         std::fs::write(dir.path().join("b.md"), "b1\n").unwrap();
-        repo.commit_change(Path::new("b.md"), "add b", &sig).unwrap();
+        repo.commit_change(Path::new("b.md"), "add b", &sig)
+            .unwrap();
 
         // Unfiltered: newest first.
         let all = repo.log(10, None).unwrap();

@@ -67,7 +67,11 @@ pub async fn run(
         summary: format!("restore {path} from archive"),
         identity: identity.clone(),
     };
-    let create_outcome = ctx.pipeline.execute(create_req).await.map_err(map_write_error)?;
+    let create_outcome = ctx
+        .pipeline
+        .execute(create_req)
+        .await
+        .map_err(map_write_error)?;
 
     // Step 2: delete the archived copy.
     let delete_req = WriteRequest {

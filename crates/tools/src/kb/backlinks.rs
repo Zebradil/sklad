@@ -112,11 +112,7 @@ fn find_references(
         let rest = &body[start + 2..];
         let Some(end) = rest.find("]]") else { continue };
         let inner = &rest[..end];
-        let link_target = inner
-            .split(['|', '#'])
-            .next()
-            .unwrap_or(inner)
-            .trim();
+        let link_target = inner.split(['|', '#']).next().unwrap_or(inner).trim();
         let lc = link_target.to_ascii_lowercase();
         let lc_base = lc.rsplit('/').next().unwrap_or(&lc);
         if candidates.iter().any(|c| c == &lc || c == lc_base) {

@@ -13,7 +13,9 @@ use serde::Deserialize;
 
 use crate::error;
 use crate::tasks::create::{ParentRef, resolve_parent, task_view_json};
-use crate::write::task_edit::{TaskPatch, find_line_by_marker, insert_under_tasks_heading, remove_line, rewrite_line};
+use crate::write::task_edit::{
+    TaskPatch, find_line_by_marker, insert_under_tasks_heading, remove_line, rewrite_line,
+};
 use crate::write::{WriteCtx, WriteResult, map_write_error};
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

@@ -5,8 +5,8 @@ mod schema;
 mod structured;
 mod views;
 
-pub mod areas;
 pub mod archive;
+pub mod areas;
 pub mod inbox;
 pub mod journal;
 pub mod kb;

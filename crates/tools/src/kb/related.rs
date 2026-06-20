@@ -49,9 +49,18 @@ pub struct RelatedResult {
 }
 
 pub async fn run(index: &Arc<Index>, args: Args) -> Result<CallToolResult, ErrorData> {
-    let path = args.path.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-    let kind = args.kind.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-    let slug = args.slug.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+    let path = args
+        .path
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    let kind = args
+        .kind
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    let slug = args
+        .slug
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
     let limit = args.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
 
     let source = match (path.as_deref(), kind.as_deref(), slug.as_deref()) {
@@ -67,7 +76,8 @@ pub async fn run(index: &Arc<Index>, args: Args) -> Result<CallToolResult, Error
             ));
         }
     };
-    let source = source.ok_or_else(|| error::invalid_args("path|kind+slug", "source entity not found"))?;
+    let source =
+        source.ok_or_else(|| error::invalid_args("path|kind+slug", "source entity not found"))?;
 
     let source_tags: HashSet<String> = parse_tags(&source.tags_json)
         .into_iter()

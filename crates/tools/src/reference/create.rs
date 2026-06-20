@@ -43,7 +43,10 @@ pub async fn run(
             // Slug becomes part of the path; reject traversal. The write
             // pipeline also guards this, but a clear arg error is friendlier.
             if s.split('/').any(|seg| seg == ".." || seg == ".") {
-                return Err(error::invalid_args("slug", "must not contain `.` or `..` segments"));
+                return Err(error::invalid_args(
+                    "slug",
+                    "must not contain `.` or `..` segments",
+                ));
             }
             s
         }

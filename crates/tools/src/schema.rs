@@ -155,6 +155,9 @@ mod tests {
     fn no_defs_is_passthrough() {
         let schema = obj(json!({ "type": "object", "properties": { "q": { "type": "string" } } }));
         let out = inline_defs(&schema);
-        assert_eq!(Value::Object(out), json!({ "type": "object", "properties": { "q": { "type": "string" } } }));
+        assert_eq!(
+            Value::Object(out),
+            json!({ "type": "object", "properties": { "q": { "type": "string" } } })
+        );
     }
 }
