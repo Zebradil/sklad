@@ -292,7 +292,7 @@ mod tests {
         let oid = repo
             .commit_change(Path::new("hello.md"), "init", &sig)
             .unwrap();
-        assert_ne!(oid, Oid::zero());
+        assert_ne!(oid, Oid::ZERO_SHA1);
     }
 
     #[test]
@@ -347,7 +347,7 @@ mod tests {
         // Delete the file from disk, then commit the deletion.
         std::fs::remove_file(&file_abs).unwrap();
         let del_oid = repo.commit_change(file_rel, "delete", &sig).unwrap();
-        assert_ne!(del_oid, Oid::zero());
+        assert_ne!(del_oid, Oid::ZERO_SHA1);
 
         // The HEAD tree must no longer contain the path.
         let repo_inner = git2::Repository::open(dir.path()).unwrap();
