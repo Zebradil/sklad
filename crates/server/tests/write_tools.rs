@@ -150,6 +150,13 @@ fn seed_kb(kb_dir: &std::path::Path) {
         "---\ntags: [journal]\n---\n\n# {{today}}\n\n## Tasks\n\n## Notes\n",
     )
     .unwrap();
+    // Shaped like a real Obsidian template: `tags` hardcoded to an empty list,
+    // a Templater date token, and no `{{tags}}` placeholder at all.
+    std::fs::write(
+        kb_dir.join("templates/reference.md"),
+        "---\ntags: []\nsource:\ncreated: {{date:YYYY-MM-DD}}\n---\n\n# {{title}}\n",
+    )
+    .unwrap();
     std::fs::write(
         kb_dir.join("projects/test-project.md"),
         "---\nstatus: active\ntags: [demo]\nstarted: 2026-05-14\n---\n\n# Test Project\n\n## Goal\n\nA fixture.\n\n## Tasks\n\n## Notes\n",
@@ -710,6 +717,59 @@ async fn reference_create_nested_then_append_note() {
     assert!(structured(&appended)["commit_sha"].as_str().unwrap().len() >= 40);
     let content = server.read_kb_file("reference/books/rust-book.md").unwrap();
     assert!(content.contains("Chapter 4 on ownership"));
+}
+
+/// A whole note in one call: the body lands verbatim under the title, and the
+/// caller's tags survive a template that hardcodes `tags: []`.
+#[tokio::test]
+async fn reference_create_writes_body_and_tags_in_one_commit() {
+    let server = spawn().await;
+    server
+        .call(
+            "reference_create",
+            json!({
+                "title": "Build from a drv path",
+                "slug": "nix/build-from-drv-path",
+                "tags": ["nix", "cli"],
+                "body": "## Why it does nothing\n\nA `.drv` is itself a store path.\n",
+            }),
+        )
+        .await;
+
+    let content = server
+        .read_kb_file("reference/nix/build-from-drv-path.md")
+        .unwrap();
+    assert!(content.contains("tags: [\"nix\", \"cli\"]"), "{content}");
+    assert!(content.contains("\n## Why it does nothing\n"), "{content}");
+    assert!(
+        !content.contains("## Notes") && !content.contains("###"),
+        "a create body is not a dated note entry: {content}"
+    );
+    // `created: {{date:YYYY-MM-DD}}` in the template must have resolved.
+    assert!(!content.contains("{{"), "{content}");
+}
+
+/// An appended note's own headings are pushed below the `### <date>` entry, so
+/// they cannot become the section boundary the next append inserts against.
+#[tokio::test]
+async fn reference_append_note_demotes_its_headings() {
+    let server = spawn().await;
+    server
+        .call(
+            "reference_create",
+            json!({ "title": "Drv notes", "slug": "nix/drv-notes" }),
+        )
+        .await;
+    server
+        .call(
+            "reference_append_note",
+            json!({ "slug": "nix/drv-notes", "text": "## Forcing a build\n\n```bash\n# not a heading\nnix build\n```\n" }),
+        )
+        .await;
+
+    let content = server.read_kb_file("reference/nix/drv-notes.md").unwrap();
+    assert!(content.contains("#### Forcing a build"), "{content}");
+    assert!(content.contains("\n# not a heading\n"), "{content}");
 }
 
 // --- tasks_move ---

@@ -59,6 +59,7 @@ pub async fn run(
         .templates
         .render("area", &vars)
         .unwrap_or_else(|_| default_area_body(&args, &slug, &today));
+    let body = crate::write::ensure_tags(&body, &args.tags);
 
     if !args.dry_run {
         let parent = ctx.root.path().join("areas");

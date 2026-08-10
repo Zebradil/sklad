@@ -116,6 +116,51 @@ fn metric_tool_label(tool_name: &str) -> &'static str {
     }
 }
 
+/// Server instructions, assembled from the tool-name constants so a tool added
+/// to one of them can never go unadvertised.
+fn instructions() -> String {
+    let stubs = match stubs::STUB_TOOLS {
+        [] => String::new(),
+        tools => format!(
+            "Registered but not implemented yet, these return not_implemented: {}.\n",
+            tools
+                .iter()
+                .map(|(name, _)| *name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    };
+    format!(
+        "Knowledge-base MCP server over a git-backed Markdown KB, organised PARA-style: \
+         projects, areas, reference, people, journal, inbox, and tasks embedded in those files.\n\
+         \n\
+         Read (scope kb:read): {read}.\n\
+         Write (scope kb:write): {write}.\n\
+         Admin (scope kb:admin): {admin}.\n\
+         {stubs}\
+         \n\
+         Writing notes: `reference_create` takes an optional `body` that lands verbatim \
+         under the title, so a whole note is one call and one commit — prefer it over \
+         create-then-append. The `*_append_note` tools are for adding to an existing \
+         entity over time: each call files its text under a dated `### ` entry in that \
+         entity's `## Notes` section and demotes the text's own headings to fit beneath it. \
+         `tags` passed to any `*_create` tool always reach the frontmatter, whatever the \
+         KB's template does.\n\
+         \n\
+         Searching: `kb_search` requires every term to match; when that finds nothing it \
+         retries once matching any term by prefix. Terms are stemmed. Use `kb_list` to \
+         enumerate a kind, `kb_related` for shared-tag neighbours, `kb_backlinks` for \
+         inbound links.\n\
+         \n\
+         Every write commits to git. Pass `dry_run: true` to any write tool to get the \
+         diff back without committing, and `expected_sha` to make an edit fail on a \
+         concurrent change rather than clobber it.",
+        read = READ_TOOLS.join(", "),
+        write = WRITE_TOOLS.join(", "),
+        admin = ADMIN_TOOLS.join(", "),
+    )
+}
+
 fn extract_identity(context: &RequestContext<RoleServer>) -> Option<TokenIdentity> {
     let parts = context.extensions.get::<http::request::Parts>()?;
     parts.extensions.get::<TokenIdentity>().cloned()
@@ -487,7 +532,7 @@ impl KbMcpHandler {
 
     #[rmcp::tool(
         name = "reference_create",
-        description = "Create reference/<slug>.md (nested slug allowed) from templates/reference.md."
+        description = "Create reference/<slug>.md (nested slug allowed) from templates/reference.md. Pass `body` to write the note's content in the same commit."
     )]
     async fn reference_create(
         &self,
@@ -611,15 +656,7 @@ impl ServerHandler for KbMcpHandler {
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("kb-mcp", &self.server_version))
             .with_protocol_version(ProtocolVersion::V_2025_03_26)
-            .with_instructions(
-                "Knowledge-base MCP server. Read: kb_search, kb_list, kb_kinds, \
-                 kb_get, tasks_list_due, journal_get_today, people_get, inbox_list. \
-                 Write: inbox_capture, tasks.{create,update,complete}, \
-                 journal.{get_or_create_today,append}, \
-                 projects.{create,update_status,append_note}, \
-                 people.{create,append_note}. Stubs return not_implemented."
-                    .to_owned(),
-            )
+            .with_instructions(instructions())
     }
 
     /// Advertise tools with fully self-contained input/output schemas: every
@@ -992,5 +1029,20 @@ mod tests {
         let handler = test_handler().await;
         let info = handler.get_info();
         assert_eq!(info.server_info.name, "kb-mcp");
+    }
+
+    /// The instructions are a client's map of the surface; a tool missing from
+    /// them is a tool the model will not reach for.
+    #[test]
+    fn instructions_name_every_tool() {
+        let text = instructions();
+        for tool in READ_TOOLS
+            .iter()
+            .chain(WRITE_TOOLS)
+            .chain(ADMIN_TOOLS)
+            .chain(stubs::STUB_TOOLS.iter().map(|(name, _)| name))
+        {
+            assert!(text.contains(tool), "instructions omit {tool}");
+        }
     }
 }

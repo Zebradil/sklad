@@ -22,6 +22,12 @@ pub struct Args {
     pub slug: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Optional Markdown body, appended verbatim below the rendered template.
+    /// Headings keep their level, so a `## Section` nests under the note's
+    /// `# Title` — unlike `reference_append_note`, which files text under a
+    /// dated `### ` entry and demotes its headings to fit.
+    #[serde(default)]
+    pub body: Option<String>,
     #[serde(default)]
     pub dry_run: bool,
 }
@@ -69,6 +75,16 @@ pub async fn run(
         .templates
         .render("reference", &vars)
         .unwrap_or_else(|_| default_reference_body(&args, &today));
+    let body = crate::write::ensure_tags(&body, &args.tags);
+    let body = match args
+        .body
+        .as_deref()
+        .map(str::trim)
+        .filter(|b| !b.is_empty())
+    {
+        Some(extra) => format!("{}\n\n{extra}\n", body.trim_end()),
+        None => body,
+    };
 
     if !args.dry_run {
         if let Some(parent) = ctx.root.path().join(&path).parent() {

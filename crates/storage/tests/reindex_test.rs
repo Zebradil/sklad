@@ -141,6 +141,82 @@ async fn search_fts() {
     assert!(!hits.is_empty(), "should find results for 'storage'");
 }
 
+/// `full_reindex` is fatal at startup, so one file whose frontmatter YAML has
+/// no JSON equivalent must not take the server down with it.
+#[tokio::test]
+async fn reindex_survives_frontmatter_json_cannot_represent() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("reference")).unwrap();
+    std::fs::write(
+        dir.path().join("reference/odd.md"),
+        "---\ncreated: {{date:YYYY-MM-DD}}\n---\n\n# Odd\n",
+    )
+    .unwrap();
+
+    let root = Root::new(dir.path().to_path_buf()).unwrap();
+    let index = Index::open_in_memory().await.unwrap();
+    full_reindex(&root, &index).await.unwrap();
+
+    assert_eq!(index.entity_count().await.unwrap(), 1);
+}
+
+async fn search_slugs(query: &str) -> Vec<String> {
+    let root = Root::new(fixture_path()).unwrap();
+    let index = Index::open_in_memory().await.unwrap();
+    full_reindex(&root, &index).await.unwrap();
+    index
+        .search(query, &kbmcp_storage::index::SearchFilters::default(), 10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|h| h.slug)
+        .collect()
+}
+
+/// The porter tokenizer stems both sides: the fixture says "automated tests",
+/// a caller asking about "automate testing" should still land on it.
+#[tokio::test]
+async fn search_matches_stemmed_words() {
+    let hits = search_slugs("automate").await;
+    assert!(hits.contains(&"test-project".to_owned()), "{hits:?}");
+}
+
+/// All terms are required first; only when that finds nothing does the widened
+/// prefix-OR retry run. Without it a single bad guess returns an empty page.
+#[tokio::test]
+async fn search_falls_back_when_one_term_is_absent() {
+    assert!(
+        search_slugs("ownership lifetimes")
+            .await
+            .contains(&"books/rust-book".to_owned()),
+        "both-terms-present query should match on its own"
+    );
+
+    let hits = search_slugs("ownership lifetimes nonexistentword").await;
+    assert!(
+        hits.contains(&"books/rust-book".to_owned()),
+        "the absent term should not sink the query: {hits:?}"
+    );
+}
+
+/// The fallback matches prefixes, so a half-typed term still resolves.
+#[tokio::test]
+async fn search_falls_back_to_prefix_match() {
+    let hits = search_slugs("ownersh").await;
+    assert!(hits.contains(&"books/rust-book".to_owned()), "{hits:?}");
+}
+
+/// A precise query must not be diluted by the fallback's looser matches.
+#[tokio::test]
+async fn search_prefers_the_all_terms_result() {
+    let hits = search_slugs("rust ownership").await;
+    assert_eq!(
+        hits,
+        vec!["books/rust-book".to_owned()],
+        "the AND match alone should be returned"
+    );
+}
+
 #[tokio::test]
 async fn upsert_entity() {
     let root = Root::new(fixture_path()).unwrap();

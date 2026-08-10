@@ -13,8 +13,9 @@ is missing an entry below.
 - **Errors**: none.
 
 ### `kb_search`
-- **Description**: Full-text search over entities and tasks (FTS5).
+- **Description**: Full-text search over entities and tasks (FTS5, `porter unicode61` tokenizer — terms are stemmed).
 - **Args**: `{ query: string, kinds?: string[], status?: string, tags?: string[], limit?: number, cursor?: string }` (cursor is reserved; not yet honored)
+- **Matching**: every term is required first (FTS5 implicit AND). If that returns nothing, one widened retry runs matching *any* term as a prefix (`"nix"* OR "drv"*`), so a single bad or half-typed term doesn't empty the page. Filters apply to both passes.
 - **Returns**: `Vec<SearchHit>` with `{path, kind, slug, snippet, rank, blob_sha}`.
 - **Errors**: `-32602` invalid args; `-32603` internal.
 
@@ -85,6 +86,26 @@ with `{path, blob_sha, commit_sha?, diff, dry_run, entity?, task?, id_marker?, n
 Common errors: `-32001` path_denied/not_found, `-32002` conflict (stale
 `expected_sha`), `-32003` policy_violation, `-32004` mutation, `-32603` internal.
 
+Two behaviors shared across these tools:
+
+- **`tags` always reach the frontmatter.** Entity bodies come from
+  `templates/*.md`, so a template that hardcodes `tags: []` or omits the key
+  would otherwise swallow the argument. After rendering, an empty or missing
+  `tags:` is filled in from the `tags` argument; a `tags:` the template already
+  populated (via `{{tags}}`) wins.
+- **`*_append_note` demotes the note's own headings.** Each call files its text
+  under a dated `### <date>` entry in the entity's `## Notes` section, so the
+  text's shallowest heading is shifted to `####` and the rest keep their
+  relative depth. Headings inside fenced code blocks are left alone. Without
+  this a `## Section` in the text would become the section boundary the *next*
+  append inserts against, reparenting the earlier entry's body.
+
+Templates are rendered with `{{var}}` substitution. Alongside the per-tool
+variables, `{{date:FORMAT}}` is supported with Moment.js tokens (`YYYY`, `YY`,
+`MMMM`, `MMM`, `MM`, `dddd`, `ddd`, `DD`, `HH`, `mm`, `ss`) so the same file
+works as an Obsidian Templater template. Any other unknown placeholder is left
+verbatim so the authoring mistake is visible.
+
 ### `inbox_capture`
 - **Args**: `{ title?: string, body: string, tags?: string[], dry_run?: bool }`
 - **Returns**: `WriteResult` with `entity` populated.
@@ -149,9 +170,10 @@ Common errors: `-32001` path_denied/not_found, `-32002` conflict (stale
 - **Returns**: `WriteResult`. Appends a dated note under `## Notes`.
 
 ### `reference_create`
-- **Description**: Create `reference/<slug>.md` (nested slug like `books/rust-book` allowed) from `templates/reference.md` (falls back to a built-in body).
-- **Args**: `{ title: string, slug?: string, tags?: string[], dry_run?: bool }`
+- **Description**: Create `reference/<slug>.md` (nested slug like `books/rust-book` allowed) from `templates/reference.md` (falls back to a built-in body). Pass `body` to write a whole note in one call and one commit — prefer it over create-then-append.
+- **Args**: `{ title: string, slug?: string, tags?: string[], body?: string, dry_run?: bool }`
 - **Returns**: `WriteResult` with `entity`.
+- **Notes**: `body` is appended verbatim below the rendered template, so its headings keep their level and nest under the note's `# Title`.
 - **Errors**: `-32001` path_denied if the file already exists; `-32602` invalid slug.
 
 ### `reference_append_note`

@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::error;
-use crate::write::{WriteCtx, WriteResult, map_write_error};
+use crate::write::{WriteCtx, WriteResult, ensure_tags, format_tags, map_write_error};
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +56,7 @@ pub async fn run(
         .templates
         .render("person", &vars)
         .unwrap_or_else(|_| default_person_body(&args, &slug));
+    let body = ensure_tags(&body, &args.tags);
 
     if !args.dry_run {
         let parent = ctx.root.path().join("people");
@@ -77,18 +78,6 @@ pub async fn run(
     let result = WriteResult::from_outcome(&outcome, args.dry_run);
     let value = serde_json::to_value(&result).map_err(error::internal)?;
     Ok(CallToolResult::structured(value))
-}
-
-fn format_tags(tags: &[String]) -> String {
-    if tags.is_empty() {
-        "[]".to_owned()
-    } else {
-        let quoted: Vec<String> = tags
-            .iter()
-            .map(|t| serde_json::to_string(t).unwrap_or_else(|_| format!("{t:?}")))
-            .collect();
-        format!("[{}]", quoted.join(", "))
-    }
 }
 
 fn default_person_body(args: &Args, slug: &str) -> String {

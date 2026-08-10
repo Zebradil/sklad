@@ -87,7 +87,9 @@ fn scan(root: &Path) -> HashMap<String, String> {
 }
 
 /// Replace `{{name}}` occurrences with the corresponding value from `vars`.
-/// Unknown placeholders are left in place verbatim so an authoring mistake is
+/// `{{date:FORMAT}}` is resolved through [`format_date`] instead, so the same
+/// templates work under Obsidian's Templater and under this server. Any other
+/// unknown placeholder is left in place verbatim so an authoring mistake is
 /// visible rather than silently substituted with an empty string.
 pub fn render(input: &str, vars: &HashMap<&str, String>) -> String {
     let mut out = String::with_capacity(input.len());
@@ -97,9 +99,10 @@ pub fn render(input: &str, vars: &HashMap<&str, String>) -> String {
         if i + 1 < bytes.len() && bytes[i] == b'{' && bytes[i + 1] == b'{' {
             if let Some(end_rel) = input[i + 2..].find("}}") {
                 let name = input[i + 2..i + 2 + end_rel].trim();
-                match vars.get(name) {
-                    Some(v) => out.push_str(v),
-                    None => out.push_str(&input[i..i + 2 + end_rel + 2]),
+                match (vars.get(name), name.strip_prefix("date:")) {
+                    (Some(v), _) => out.push_str(v),
+                    (None, Some(fmt)) => out.push_str(&format_date(fmt, vars)),
+                    (None, None) => out.push_str(&input[i..i + 2 + end_rel + 2]),
                 }
                 i += 2 + end_rel + 2;
                 continue;
@@ -110,6 +113,63 @@ pub fn render(input: &str, vars: &HashMap<&str, String>) -> String {
         i += ch.len_utf8();
     }
     out
+}
+
+/// Moment.js tokens (the dialect Obsidian's Templater speaks) and their
+/// `strftime` equivalents. Order matters: longer tokens must be tried first so
+/// `MMMM` is not read as `MM` + `MM`.
+const DATE_TOKENS: &[(&str, &str)] = &[
+    ("YYYY", "%Y"),
+    ("YY", "%y"),
+    ("MMMM", "%B"),
+    ("MMM", "%b"),
+    ("MM", "%m"),
+    ("dddd", "%A"),
+    ("ddd", "%a"),
+    ("DD", "%d"),
+    ("HH", "%H"),
+    ("mm", "%M"),
+    ("ss", "%S"),
+];
+
+/// Render a Templater-style `{{date:FORMAT}}` placeholder.
+///
+/// The instant is the caller's `today`/`date` variable when it parses as a
+/// date, so a tool that already resolved "today" in a specific timezone (the
+/// journal) stays consistent with itself; otherwise it is now, in UTC. A
+/// date-only variable has no time of day, so `HH:mm` renders as midnight.
+fn format_date(fmt: &str, vars: &HashMap<&str, String>) -> String {
+    let datetime = vars
+        .get("today")
+        .or_else(|| vars.get("date"))
+        .and_then(|s| s.parse::<jiff::civil::Date>().ok())
+        .map(|d| d.to_datetime(jiff::civil::Time::midnight()))
+        .unwrap_or_else(|| {
+            jiff::Timestamp::now()
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .datetime()
+        });
+
+    let mut spec = String::with_capacity(fmt.len() + 4);
+    let mut i = 0;
+    'chars: while i < fmt.len() {
+        for (token, directive) in DATE_TOKENS {
+            if fmt[i..].starts_with(token) {
+                spec.push_str(directive);
+                i += token.len();
+                continue 'chars;
+            }
+        }
+        let ch = fmt[i..].chars().next().unwrap();
+        // Literal `%` would otherwise be read as a strftime directive.
+        if ch == '%' {
+            spec.push_str("%%");
+        } else {
+            spec.push(ch);
+        }
+        i += ch.len_utf8();
+    }
+    datetime.strftime(&spec).to_string()
 }
 
 #[cfg(test)]
@@ -127,6 +187,45 @@ mod tests {
     fn render_leaves_unknown_verbatim() {
         let vars = HashMap::new();
         assert_eq!(render("# {{title}}", &vars), "# {{title}}");
+    }
+
+    fn dated_vars(date: &str) -> HashMap<&'static str, String> {
+        let mut vars = HashMap::new();
+        vars.insert("today", date.to_owned());
+        vars
+    }
+
+    #[test]
+    fn render_resolves_templater_date_tokens() {
+        let vars = dated_vars("2026-08-08");
+        assert_eq!(render("{{date:YYYY-MM-DD}}", &vars), "2026-08-08");
+        assert_eq!(render("{{date:dddd}}", &vars), "Saturday");
+        assert_eq!(render("{{date:DD MMM YY}}", &vars), "08 Aug 26");
+        assert_eq!(
+            render("{{date:YYYY-MM-DDTHH:mm}}", &vars),
+            "2026-08-08T00:00"
+        );
+    }
+
+    #[test]
+    fn render_keeps_literals_around_date_tokens() {
+        let vars = dated_vars("2026-08-08");
+        assert_eq!(render("day {{date:DD}} 100%", &vars), "day 08 100%");
+    }
+
+    #[test]
+    fn render_falls_back_to_now_without_a_date_var() {
+        let vars = HashMap::new();
+        let out = render("{{date:YYYY}}", &vars);
+        assert_eq!(out.len(), 4, "expected a 4-digit year, got {out:?}");
+        assert!(out.chars().all(|c| c.is_ascii_digit()), "{out}");
+    }
+
+    #[test]
+    fn render_prefers_an_explicit_var_over_date_parsing() {
+        let mut vars = HashMap::new();
+        vars.insert("date:YYYY", "override".to_owned());
+        assert_eq!(render("{{date:YYYY}}", &vars), "override");
     }
 
     #[test]

@@ -212,24 +212,33 @@ impl Index {
         .execute(&self.pool)
         .await?;
 
-        // FTS5 — check if it already exists
-        let fts_exists: bool = sqlx::query_scalar(
-            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='fts'",
-        )
-        .fetch_one(&self.pool)
-        .await?;
+        // FTS5. An index built before the tokenizer was pinned is dropped
+        // rather than migrated: `full_reindex` runs at every startup and
+        // upserts every file unconditionally, so it refills on boot.
+        let existing_fts: Option<String> =
+            sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type='table' AND name='fts'")
+                .fetch_optional(&self.pool)
+                .await?;
 
-        if !fts_exists {
-            sqlx::query(
+        let stale = existing_fts
+            .as_deref()
+            .is_some_and(|sql| !sql.contains(FTS_TOKENIZE));
+        if stale {
+            sqlx::query("DROP TABLE fts").execute(&self.pool).await?;
+        }
+
+        if existing_fts.is_none() || stale {
+            sqlx::query(&format!(
                 "CREATE VIRTUAL TABLE fts USING fts5(
                     path UNINDEXED,
                     kind UNINDEXED,
                     slug,
                     body_text,
                     task_text,
-                    tags
-                )",
-            )
+                    tags,
+                    tokenize = '{FTS_TOKENIZE}'
+                )"
+            ))
             .execute(&self.pool)
             .await?;
         }
@@ -250,7 +259,19 @@ impl Index {
         let mut seen = std::collections::HashSet::new();
         all_tags.retain(|t| seen.insert(t.clone()));
         let tags_json = serde_json::to_string(&all_tags)?;
-        let fm_json = serde_json::to_string(&entity.frontmatter)?;
+        // YAML allows mapping keys JSON has no room for — `foo: {{bar}}` is a
+        // flow mapping keyed by another mapping, and Templater placeholders in
+        // frontmatter produce exactly that. Index the file with its extra
+        // frontmatter dropped rather than failing the whole reindex, which is
+        // fatal at startup.
+        let fm_json = serde_json::to_string(&entity.frontmatter).unwrap_or_else(|e| {
+            tracing::warn!(
+                path = %path_str,
+                error = %e,
+                "frontmatter is not representable as JSON; indexing without it"
+            );
+            "{}".to_owned()
+        });
         let mtime = entity
             .mtime
             .duration_since(UNIX_EPOCH)
@@ -380,16 +401,36 @@ impl Index {
         Ok(result.rows_affected())
     }
 
+    /// Full-text search, most precise match first: every term must be present.
+    /// When that finds nothing, retry once with a prefix-OR query, so a caller
+    /// who guessed one term wrong (or typed half a word) still gets the hits
+    /// its other terms earned instead of an empty page.
     pub async fn search(
         &self,
         query: &str,
         filters: &SearchFilters,
         limit: i64,
     ) -> anyhow::Result<Vec<SearchHit>> {
-        let Some(safe_query) = sanitize_fts_query(query) else {
+        let Some(all_terms) = sanitize_fts_query(query) else {
             return Ok(vec![]);
         };
 
+        let hits = self.search_fts(&all_terms, filters, limit).await?;
+        if !hits.is_empty() {
+            return Ok(hits);
+        }
+        match fuzzy_fts_query(query).filter(|q| *q != all_terms) {
+            Some(fuzzy) => self.search_fts(&fuzzy, filters, limit).await,
+            None => Ok(hits),
+        }
+    }
+
+    async fn search_fts(
+        &self,
+        fts_query: &str,
+        filters: &SearchFilters,
+        limit: i64,
+    ) -> anyhow::Result<Vec<SearchHit>> {
         let limit = limit.max(1);
 
         let mut sql = String::from(
@@ -398,7 +439,7 @@ impl Index {
              JOIN entities ON entities.path = fts.path
              WHERE fts MATCH ?",
         );
-        let mut binds: Vec<String> = vec![safe_query];
+        let mut binds: Vec<String> = vec![fts_query.to_owned()];
 
         if !filters.kinds.is_empty() {
             let placeholders = filters
@@ -720,18 +761,47 @@ impl Index {
 
 /// Wrap each whitespace-separated token in double quotes so user input cannot
 /// inject FTS5 operators (unmatched quotes, `-`, `NOT`, `AND`, `OR`, etc.).
-fn sanitize_fts_query(query: &str) -> Option<String> {
-    let terms: Vec<String> = query
+/// Tokenizer for the `fts` table. `porter` stems, so a search for `debugging`
+/// still finds a note that says `debug`. Changing this string rebuilds the
+/// index on next startup — see `migrate`.
+const FTS_TOKENIZE: &str = "porter unicode61";
+
+fn fts_terms(query: &str) -> Vec<String> {
+    query
         .split_whitespace()
         .map(|w| w.replace('"', ""))
         .filter(|w| !w.is_empty())
-        .map(|w| format!("\"{}\"", w))
-        .collect();
+        .collect()
+}
+
+/// All terms required (FTS5 space-separation is an implicit AND).
+fn sanitize_fts_query(query: &str) -> Option<String> {
+    let terms = fts_terms(query);
     if terms.is_empty() {
-        None
-    } else {
-        Some(terms.join(" "))
+        return None;
     }
+    Some(
+        terms
+            .iter()
+            .map(|t| format!("\"{t}\""))
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+/// Any term, matched as a prefix. The widened retry behind [`Index::search`].
+fn fuzzy_fts_query(query: &str) -> Option<String> {
+    let terms = fts_terms(query);
+    if terms.is_empty() {
+        return None;
+    }
+    Some(
+        terms
+            .iter()
+            .map(|t| format!("\"{t}\"*"))
+            .collect::<Vec<_>>()
+            .join(" OR "),
+    )
 }
 
 fn escape_like(s: &str) -> String {
