@@ -246,9 +246,7 @@ impl Config {
                 cfg.oauth.resource_url = cfg.oauth.audience.clone();
             }
             if cfg.oauth.resource_metadata_url.is_empty() && !cfg.oauth.resource_url.is_empty() {
-                // The resource is typically `https://kb.<domain>/mcp`; the
-                // metadata document lives at the host root by RFC 9728.
-                let Some(origin) = origin_of(&cfg.oauth.resource_url) else {
+                let Some(url) = resource_metadata_url_of(&cfg.oauth.resource_url) else {
                     return Err(Box::new(figment::Error::from(format!(
                         "cannot derive oauth.resource_metadata_url: \
                          oauth.resource_url={:?} is not a valid scheme://host URL. \
@@ -256,8 +254,7 @@ impl Config {
                         cfg.oauth.resource_url
                     ))));
                 };
-                cfg.oauth.resource_metadata_url =
-                    format!("{origin}/.well-known/oauth-protected-resource");
+                cfg.oauth.resource_metadata_url = url;
             }
             if cfg.oauth.documentation_url.is_empty() {
                 cfg.oauth.documentation_url = cfg.oauth.default_documentation_url();
@@ -365,6 +362,33 @@ fn origin_of(url: &str) -> Option<String> {
     Some(format!("{scheme}://{host}"))
 }
 
+/// RFC 9728 §3.1 metadata URL for a protected resource: the resource's path is
+/// inserted *after* the well-known segment, so `https://kb.example.com/mcp`
+/// publishes at `https://kb.example.com/.well-known/oauth-protected-resource/mcp`.
+/// Only a host-root resource uses the bare well-known path. Returns `None` for
+/// anything [`origin_of`] rejects, or a path carrying bytes that must never be
+/// reflected into a WWW-Authenticate header.
+fn resource_metadata_url_of(url: &str) -> Option<String> {
+    const WELL_KNOWN: &str = "/.well-known/oauth-protected-resource";
+    let origin = origin_of(url)?;
+    let rest = url.trim().split_once("://")?.1;
+    // A query or fragment is not part of the resource identifier's path.
+    let path = rest
+        .split_once('/')
+        .map_or("", |(_host, path)| path)
+        .split(['?', '#'])
+        .next()?
+        .trim_end_matches('/');
+    if path.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    Some(if path.is_empty() {
+        format!("{origin}{WELL_KNOWN}")
+    } else {
+        format!("{origin}{WELL_KNOWN}/{path}")
+    })
+}
+
 /// Bare host (no scheme, no path, no port) of a `http(s)://host[:port]/…` URL,
 /// reusing [`origin_of`]'s validation. Used to derive the rmcp Host allowlist
 /// entry from the OAuth audience. The port is intentionally dropped: rmcp
@@ -454,6 +478,32 @@ mod tests {
         assert_eq!(
             cfg.resolved_allowed_hosts(),
             vec!["localhost", "127.0.0.1", "::1"]
+        );
+    }
+
+    #[test]
+    fn resource_metadata_url_inserts_resource_path() {
+        // RFC 9728 §3.1: the path goes after the well-known segment, not before.
+        assert_eq!(
+            resource_metadata_url_of("https://kb.example.com/mcp").as_deref(),
+            Some("https://kb.example.com/.well-known/oauth-protected-resource/mcp")
+        );
+        // Host-root resource keeps the bare well-known path.
+        assert_eq!(
+            resource_metadata_url_of("https://kb.example.com").as_deref(),
+            Some("https://kb.example.com/.well-known/oauth-protected-resource")
+        );
+        assert_eq!(
+            resource_metadata_url_of("https://kb.example.com/mcp/").as_deref(),
+            Some("https://kb.example.com/.well-known/oauth-protected-resource/mcp")
+        );
+        assert_eq!(
+            resource_metadata_url_of("https://user@evil.example.com/mcp"),
+            None
+        );
+        assert_eq!(
+            resource_metadata_url_of("https://kb.example.com/mcp\r\nX-Evil: 1"),
+            None
         );
     }
 

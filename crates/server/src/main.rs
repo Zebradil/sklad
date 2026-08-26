@@ -266,8 +266,8 @@ async fn main() -> anyhow::Result<()> {
     // OAuth Resource-Server wiring. When enabled the AuthLayer dispatches
     // JWTs to the JWKS cache; bearer kbsk_… tokens keep flowing through the
     // existing store. The protected-resource metadata document is served at
-    // /.well-known/oauth-protected-resource and advertised in the
-    // WWW-Authenticate header on 401s from the OAuth path.
+    // the RFC 9728 well-known path and advertised in the WWW-Authenticate
+    // header on 401s from the OAuth path.
     let mut auth = kbmcp_server::auth_layer::AuthLayer::new(token_store);
     let oauth_metadata_doc = if config.oauth.enabled {
         // Fail closed: an enabled-but-empty OAuth section would silently
@@ -328,10 +328,23 @@ async fn main() -> anyhow::Result<()> {
         .nest_service("/mcp", auth.layer(mcp_service));
 
     if let Some(body) = oauth_metadata_doc {
-        router = router.route(
-            "/.well-known/oauth-protected-resource",
-            get(oauth_metadata).with_state(body),
-        );
+        const WELL_KNOWN_ROOT: &str = "/.well-known/oauth-protected-resource";
+        // RFC 9728 §3.1 puts the resource's path after the well-known segment
+        // (`…/oauth-protected-resource/mcp`), which is where MCP clients look
+        // first. Serve the host-root form as well: it is what the deployed
+        // edge routes and what already-configured clients cached.
+        let meta_path = config
+            .oauth
+            .resource_metadata_url
+            .rsplit_once(WELL_KNOWN_ROOT)
+            .map_or_else(
+                || WELL_KNOWN_ROOT.to_owned(),
+                |(_origin, suffix)| format!("{WELL_KNOWN_ROOT}{suffix}"),
+            );
+        if meta_path != WELL_KNOWN_ROOT {
+            router = router.route(&meta_path, get(oauth_metadata).with_state(body.clone()));
+        }
+        router = router.route(WELL_KNOWN_ROOT, get(oauth_metadata).with_state(body));
     }
 
     let listener = tokio::net::TcpListener::bind(config.listen).await?;

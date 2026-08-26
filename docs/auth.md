@@ -79,8 +79,12 @@ too heavy.
 ### Discovery
 
 ```
-GET https://kb.<domain>/.well-known/oauth-protected-resource
+GET https://kb.<domain>/.well-known/oauth-protected-resource/mcp
 ```
+
+RFC 9728 §3.1 inserts the resource's path after the well-known
+segment. The host-root URL (no `/mcp` suffix) is served too, for clients
+that cached it before the path-inserted form existed.
 
 Returns RFC 9728 metadata:
 
@@ -134,7 +138,7 @@ enabled = true
 issuer  = "https://auth.example.com/oidc"
 audience = "https://kb.example.com/mcp"
 # Defaults: jwks_uri = "<issuer>/.well-known/jwks.json"
-#           resource_metadata_url = "https://kb.example.com/.well-known/oauth-protected-resource"
+#           resource_metadata_url = "https://kb.example.com/.well-known/oauth-protected-resource/mcp"
 ```
 
 Or:
@@ -151,7 +155,7 @@ When the JWT path rejects a request, kb-mcp emits:
 
 ```
 WWW-Authenticate: Bearer realm="kb-mcp",
-  resource_metadata="https://kb.<domain>/.well-known/oauth-protected-resource"
+  resource_metadata="https://kb.<domain>/.well-known/oauth-protected-resource/mcp"
 ```
 
 This lets a fresh MCP client discover the AS on a cold start. Bearer-only

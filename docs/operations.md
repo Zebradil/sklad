@@ -293,7 +293,7 @@ tools within a few seconds.
 
 ```sh
 curl -s https://kb.<domain>/healthz                         # → ok
-curl -s https://kb.<domain>/.well-known/oauth-protected-resource | jq .
+curl -s https://kb.<domain>/.well-known/oauth-protected-resource/mcp | jq .
 ```
 
 In a Claude.ai conversation, run `kb_ping`, `kb_search "test"`, and
