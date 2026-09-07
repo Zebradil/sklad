@@ -99,11 +99,24 @@ pub async fn run(
     vars.insert("goal", args.goal.clone().unwrap_or_default());
     vars.insert("initial_tasks", tasks_section.clone());
 
+    let raw_template = ctx.templates.get("project").unwrap_or_default();
     let body = ctx
         .templates
         .render("project", &vars)
         .unwrap_or_else(|_| default_project_body(&args, &slug, &today, &tasks_section));
     let body = crate::write::ensure_tags(&body, &args.tags);
+    // A template with the placeholder already routes the argument in; forcing
+    // the section on top of it would write the value twice.
+    let goal = match crate::write::has_placeholder(&raw_template, "goal") {
+        true => "",
+        false => vars["goal"].as_str(),
+    };
+    let tasks = match crate::write::has_placeholder(&raw_template, "initial_tasks") {
+        true => "",
+        false => tasks_section.as_str(),
+    };
+    let body = crate::write::ensure_section(&body, &["Goal", "Goals"], goal);
+    let body = crate::write::ensure_section(&body, &["Tasks"], tasks);
 
     if !args.dry_run {
         let parent = ctx.root.path().join("projects");

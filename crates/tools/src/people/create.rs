@@ -8,8 +8,12 @@ use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::date::validate_iso_date;
 use crate::error;
-use crate::write::{WriteCtx, WriteResult, ensure_tags, format_tags, map_write_error};
+use crate::write::{
+    WriteCtx, WriteResult, ensure_frontmatter_field, ensure_tags, format_tags, has_placeholder,
+    map_write_error,
+};
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -33,6 +37,9 @@ pub async fn run(
     if args.name.trim().is_empty() {
         return Err(error::invalid_args("name", "must not be empty"));
     }
+    if let Some(bd) = &args.birthday {
+        validate_iso_date(bd).map_err(|m| error::invalid_args("birthday", m))?;
+    }
     let slug = match args.slug.clone() {
         Some(s) => {
             let s = s.trim().to_owned();
@@ -52,11 +59,18 @@ pub async fn run(
     vars.insert("tags", format_tags(&args.tags));
     vars.insert("birthday", args.birthday.clone().unwrap_or_default());
 
+    let raw_template = ctx.templates.get("person").unwrap_or_default();
     let body = ctx
         .templates
         .render("person", &vars)
         .unwrap_or_else(|_| default_person_body(&args, &slug));
     let body = ensure_tags(&body, &args.tags);
+    // A template with `{{birthday}}` already routes the argument in.
+    let birthday = match has_placeholder(&raw_template, "birthday") {
+        true => String::new(),
+        false => quoted_birthday(&args.birthday),
+    };
+    let body = ensure_frontmatter_field(&body, "birthday", &birthday);
 
     if !args.dry_run {
         let parent = ctx.root.path().join("people");
@@ -80,14 +94,22 @@ pub async fn run(
     Ok(CallToolResult::structured(value))
 }
 
+/// YAML-safe rendering of the optional `birthday`, empty when unset.
+fn quoted_birthday(birthday: &Option<String>) -> String {
+    birthday
+        .as_deref()
+        .map(|bd| serde_json::to_string(bd).unwrap_or_else(|_| format!("{bd:?}")))
+        .unwrap_or_default()
+}
+
 fn default_person_body(args: &Args, slug: &str) -> String {
     let tags = format_tags(&args.tags);
     let mut body = String::new();
     body.push_str("---\n");
     body.push_str(&format!("tags: {tags}\n"));
-    if let Some(bd) = &args.birthday {
-        let quoted = serde_json::to_string(bd).unwrap_or_else(|_| format!("{bd:?}"));
-        body.push_str(&format!("birthday: {quoted}\n"));
+    let birthday = quoted_birthday(&args.birthday);
+    if !birthday.is_empty() {
+        body.push_str(&format!("birthday: {birthday}\n"));
     }
     body.push_str("---\n\n");
     body.push_str(&format!("# {}\n\n", args.name));

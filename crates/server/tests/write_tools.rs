@@ -25,10 +25,17 @@ struct TestServer {
 }
 
 async fn spawn() -> TestServer {
+    spawn_with(|_| {}).await
+}
+
+/// `extra` runs after the default seeding and before the server boots, so a
+/// test can swap a template (`Templates` is cached at boot).
+async fn spawn_with(extra: impl FnOnce(&std::path::Path)) -> TestServer {
     let dir = tempfile::tempdir().unwrap();
     let auth_db = dir.path().join("auth.sqlite");
     let kb_dir = dir.path().join("know");
     seed_kb(&kb_dir);
+    extra(&kb_dir);
 
     let store = TokenStore::open(&auth_db).await.unwrap();
     store.migrate().await.unwrap();
@@ -251,6 +258,18 @@ fn seed_kb(kb_dir: &std::path::Path) {
     std::fs::write(
         kb_dir.join("templates/reference.md"),
         "---\ntags: []\nsource:\ncreated: {{date:YYYY-MM-DD}}\n---\n\n# {{title}}\n",
+    )
+    .unwrap();
+    // The shape from issue #15: `## Goal` and `## Tasks` headings, but no
+    // `{{goal}}` / `{{initial_tasks}}` placeholder to carry the arguments in.
+    std::fs::write(
+        kb_dir.join("templates/project.md"),
+        "---\nstatus: active\ntags: []\nstarted: {{date:YYYY-MM-DD}}\n---\n\n# {{title}}\n\n## Goal\n\n## Tasks\n\n- [ ]\n\n## Notes\n",
+    )
+    .unwrap();
+    std::fs::write(
+        kb_dir.join("templates/person.md"),
+        "---\ntags: []\n---\n\n# {{name}}\n\n## Notes\n",
     )
     .unwrap();
     std::fs::write(
@@ -653,6 +672,109 @@ async fn projects_create_then_update_status_then_done_archives() {
             .is_some()
     );
     assert!(server.read_kb_file("projects/new-initiative.md").is_none());
+}
+
+/// Regression for issue #15: a template without `{{goal}}` /
+/// `{{initial_tasks}}` used to swallow both arguments silently.
+#[tokio::test]
+async fn projects_create_keeps_goal_and_tasks_a_template_ignores() {
+    let server = spawn().await;
+    server
+        .call(
+            "projects_create",
+            json!({
+                "title": "Templated",
+                "goal": "ship v1",
+                "initial_tasks": [{ "text": "first step" }],
+            }),
+        )
+        .await;
+
+    let body = server.read_kb_file("projects/templated.md").unwrap();
+    assert!(body.contains("## Goal\n\nship v1\n"), "{body}");
+    assert!(body.contains("- [ ] first step"), "{body}");
+    // The template's empty checkbox placeholder is gone, not left above the
+    // real task.
+    assert!(!body.contains("\n- [ ]\n"), "{body}");
+}
+
+/// The mirror of the regression above: a template that *does* carry the
+/// placeholders must not have the same values forced in a second time.
+#[tokio::test]
+async fn projects_create_does_not_duplicate_what_a_template_places() {
+    let server = spawn_with(|kb| {
+        std::fs::write(
+            kb.join("templates/project.md"),
+            "---\nstatus: active\ntags: []\n---\n\n# {{title}}\n\n## Goal\n\n{{ goal }}\n\n## Tasks\n\n{{initial_tasks}}\n## Notes\n",
+        )
+        .unwrap();
+    })
+    .await;
+    server
+        .call(
+            "projects_create",
+            json!({
+                "title": "Placeheld",
+                "goal": "ship v1",
+                "initial_tasks": [{ "text": "first step" }],
+            }),
+        )
+        .await;
+
+    let body = server.read_kb_file("projects/placeheld.md").unwrap();
+    assert_eq!(body.matches("## Goal").count(), 1, "{body}");
+    assert_eq!(body.matches("ship v1").count(), 1, "{body}");
+    assert_eq!(body.matches("first step").count(), 1, "{body}");
+}
+
+/// A heading spelled the way the readers in `structured.rs` accept it is
+/// filled in place rather than shadowed by an appended duplicate.
+#[tokio::test]
+async fn projects_create_fills_an_alias_goal_heading() {
+    let server = spawn_with(|kb| {
+        std::fs::write(
+            kb.join("templates/project.md"),
+            "---\nstatus: active\ntags: []\n---\n\n# {{title}}\n\n## Goals\n\n## Notes\n",
+        )
+        .unwrap();
+    })
+    .await;
+    server
+        .call(
+            "projects_create",
+            json!({ "title": "Aliased", "goal": "ship v1" }),
+        )
+        .await;
+
+    let body = server.read_kb_file("projects/aliased.md").unwrap();
+    assert_eq!(body.matches("## Goal").count(), 1, "{body}");
+    assert!(body.contains("## Goals\n\nship v1\n"), "{body}");
+}
+
+#[tokio::test]
+async fn people_create_rejects_a_birthday_that_is_not_a_date() {
+    let server = spawn().await;
+    let resp = server
+        .call(
+            "people_create",
+            json!({ "name": "Ada Lovelace", "birthday": "December 10" }),
+        )
+        .await;
+    assert_eq!(resp["error"]["code"], -32602, "{resp}");
+    assert!(server.read_kb_file("people/ada-lovelace.md").is_none());
+}
+
+#[tokio::test]
+async fn people_create_keeps_a_birthday_the_template_ignores() {
+    let server = spawn().await;
+    server
+        .call(
+            "people_create",
+            json!({ "name": "Ada Lovelace", "birthday": "1815-12-10" }),
+        )
+        .await;
+    let body = server.read_kb_file("people/ada-lovelace.md").unwrap();
+    assert!(body.contains("birthday: \"1815-12-10\""), "{body}");
 }
 
 #[tokio::test]

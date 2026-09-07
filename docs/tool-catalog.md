@@ -146,7 +146,7 @@ verbatim so the authoring mistake is visible.
 - **Returns**: `WriteResult`.
 
 ### `people_create`
-- **Args**: `{ name: string, slug?: string, tags?: string[], birthday?: string, dry_run?: bool }`
+- **Args**: `{ name: string, slug?: string, tags?: string[], birthday?: string (ISO `YYYY-MM-DD`), dry_run?: bool }`
 - **Returns**: `WriteResult` with `entity`.
 
 ### `people_append_note`
