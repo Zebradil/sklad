@@ -10,7 +10,7 @@ publish.workspace = true
 description = "MCP tool surface (kb_search, kb_get, kb.write, …) for kb-mcp."
 
 [dependencies]
-http = "1"
+http = "=1.5.0"
 kbmcp-auth = { workspace = true }
 kbmcp-domain = { workspace = true }
 kbmcp-storage = { workspace = true }
@@ -20,7 +20,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 jiff = { workspace = true }
 tracing = { workspace = true }
-getrandom = "0.2"
+getrandom = "=0.2.17"
 tokio = { workspace = true, features = ["fs"] }
 metrics = { workspace = true }
 sha2 = { workspace = true }
@@ -28,5 +28,5 @@ hex = { workspace = true }
 git2 = { workspace = true }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = "=3.27.0"
 tokio = { workspace = true, features = ["macros", "rt"] }

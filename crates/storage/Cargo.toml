@@ -31,8 +31,8 @@ kbmcp-auth = { workspace = true }
 metrics = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = "=0.2.189"
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = "=3.27.0"
 tokio = { workspace = true, features = ["test-util", "macros", "rt-multi-thread"] }
