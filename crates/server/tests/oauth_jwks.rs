@@ -12,9 +12,7 @@
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use kbmcp_auth::{JwksCache, OauthConfig, TokenStore};
 use kbmcp_server::auth_layer::AuthLayer;
-use kbmcp_server::well_known::{
-    MetadataBody, ProtectedResourceMetadata, metadata as oauth_metadata,
-};
+use kbmcp_server::well_known::{MetadataBody, ProtectedResourceMetadata};
 use reqwest::Client;
 use serde_json::{Value, json};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -167,12 +165,16 @@ async fn spawn_oauth_server() -> OauthTestServer {
     };
     let body = MetadataBody::new(&doc);
 
-    let router = axum::Router::new()
-        .route(
-            "/.well-known/oauth-protected-resource",
-            axum::routing::get(oauth_metadata).with_state(body),
-        )
-        .nest_service("/mcp", auth.layer(mcp_service));
+    let router = kbmcp_server::router::build(
+        auth.layer(mcp_service),
+        kbmcp_server::router::RouterParts {
+            oauth_metadata: Some(kbmcp_server::router::OauthMetadataRoutes {
+                paths: vec!["/.well-known/oauth-protected-resource".to_owned()],
+                body,
+            }),
+            ..Default::default()
+        },
+    );
 
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();

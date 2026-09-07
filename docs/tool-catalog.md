@@ -192,6 +192,25 @@ verbatim so the authoring mistake is visible.
 - **Returns**: `WriteResult` with `dry_run: true` and `diff` populated; `commit_sha` is null.
 - **Errors**: `-32003` policy_violation; `-32603` internal.
 
+### `share_create`
+- **Description**: Mint a share link for one KB page. Returns the URL to send. Writes a registry row only — no commit, no key rotation, no change to the working tree.
+- **Args**: `{ path: string, label?: string }` — `path` is a vault path with or without `.md`; a directory-form entity resolves to its `index.md`. `label` is free text recorded with the link (who it went to and why).
+- **Returns**: `ShareView` — `{ id, path, url, label, created_at, last_used_at, revoked_at }`.
+- **Errors**: `-32602` invalid_args when the path names no Markdown page inside the KB; `-32603` internal (also when the HTML surface is disabled, so no link could be served).
+- **Note**: Minting the same page twice creates two independent links, so two recipients can be tracked and revoked separately.
+
+### `share_list`
+- **Description**: List share links with their page, label, URL, creation and last-used time.
+- **Args**: `{ include_revoked?: boolean }` — revoked links are hidden by default.
+- **Returns**: `{ links: ShareView[] }`, newest first.
+- **Errors**: `-32603` internal.
+
+### `share_revoke`
+- **Description**: Revoke a share link by id. Takes effect immediately; no commit, no key rotation, and no other link is disturbed.
+- **Args**: `{ id: string }`
+- **Returns**: `{ id, revoked }` — `revoked` is `false` when the id was unknown or already revoked; revoking twice is not an error.
+- **Errors**: `-32602` invalid_args on an empty id; `-32603` internal.
+
 ## Admin tools (scope: `kb:admin`)
 
 ### `kb_health`
@@ -214,4 +233,4 @@ verbatim so the authoring mistake is visible.
 
 ## Total surface
 
-12 read + 18 write + 3 admin = **33 tools**.
+12 read + 21 write + 3 admin = **36 tools**.

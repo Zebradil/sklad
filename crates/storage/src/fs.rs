@@ -84,6 +84,31 @@ impl Root {
         Ok(parent_canon.join(file_name))
     }
 
+    /// Resolve an extension-less vault path (`reference/nix/build-from-drv`)
+    /// to the vault-relative Markdown file it names, or `None` when nothing
+    /// inside the root matches. A directory-form entity resolves to its
+    /// `index.md`. An explicit `.md` suffix is accepted and normalized away
+    /// first, so `foo` and `foo.md` name the same page.
+    ///
+    /// Only `.md` targets can ever be produced, and every candidate goes
+    /// through [`Self::resolve`], so traversal and symlink escape are
+    /// rejected by the validation that already lives there.
+    pub fn resolve_markdown(&self, rel: &str) -> Option<String> {
+        let rel = rel.trim_matches('/');
+        if rel.is_empty() {
+            return None;
+        }
+        let base = rel.strip_suffix(".md").unwrap_or(rel);
+        for candidate in [format!("{base}.md"), format!("{base}/index.md")] {
+            if let Ok(abs) = self.resolve(&candidate) {
+                if abs.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
+    }
+
     pub fn relative(&self, abs_path: &Path) -> Option<PathBuf> {
         abs_path.strip_prefix(&self.path).ok().map(PathBuf::from)
     }
@@ -163,6 +188,32 @@ mod tests {
         let (_dir, root) = setup();
         let result = root.resolve("/etc/passwd");
         assert!(matches!(result, Err(PathError::AbsolutePath)));
+    }
+
+    #[test]
+    fn resolve_markdown_forms() {
+        let (dir, root) = setup();
+        fs::create_dir_all(dir.path().join("projects/big")).unwrap();
+        fs::write(dir.path().join("projects/big/index.md"), "# Big").unwrap();
+        fs::write(dir.path().join("projects/notes.txt"), "plain").unwrap();
+
+        assert_eq!(
+            root.resolve_markdown("projects/test").as_deref(),
+            Some("projects/test.md")
+        );
+        assert_eq!(
+            root.resolve_markdown("projects/test.md").as_deref(),
+            Some("projects/test.md")
+        );
+        assert_eq!(
+            root.resolve_markdown("projects/big").as_deref(),
+            Some("projects/big/index.md")
+        );
+        // Non-Markdown and traversal targets never resolve.
+        assert_eq!(root.resolve_markdown("projects/notes.txt"), None);
+        assert_eq!(root.resolve_markdown("../etc/passwd"), None);
+        assert_eq!(root.resolve_markdown(""), None);
+        assert_eq!(root.resolve_markdown("projects/missing"), None);
     }
 
     #[test]

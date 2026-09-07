@@ -52,12 +52,10 @@ async fn spawn_server_with_scopes(scopes: Vec<Scope>) -> TestServer {
 
     let auth = AuthLayer::new(store.clone());
 
-    let router = axum::Router::new()
-        .route(
-            "/healthz",
-            axum::routing::get(|| async { axum::http::StatusCode::OK }),
-        )
-        .nest_service("/mcp", auth.layer(mcp_service));
+    let router = kbmcp_server::router::build(
+        auth.layer(mcp_service),
+        kbmcp_server::router::RouterParts::default(),
+    );
 
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();
@@ -316,12 +314,10 @@ async fn healthz_does_not_require_auth() {
     );
 
     let auth = AuthLayer::new(store);
-    let router = axum::Router::new()
-        .route(
-            "/healthz",
-            axum::routing::get(|| async { axum::http::StatusCode::OK }),
-        )
-        .nest_service("/mcp", auth.layer(mcp_service));
+    let router = kbmcp_server::router::build(
+        auth.layer(mcp_service),
+        kbmcp_server::router::RouterParts::default(),
+    );
 
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();

@@ -548,7 +548,7 @@ impl WritePipeline {
         if !matches!(&req.mutation, Mutation::Create(_)) {
             return Err(WriteError::PathDenied(format!(
                 "execute_archive_create only permits Create mutations, got: {:?}",
-                &req.mutation
+                req.mutation
             )));
         }
         let res = self.execute_inner_with(req, &["archive"]).await;
@@ -623,7 +623,7 @@ impl WritePipeline {
         if !matches!(&req.mutation, Mutation::Delete) {
             return Err(WriteError::PathDenied(format!(
                 "execute_archive_delete only permits Delete mutations, got: {:?}",
-                &req.mutation
+                req.mutation
             )));
         }
         let res = self.execute_inner_with(req, &["archive"]).await;

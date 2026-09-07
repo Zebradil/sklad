@@ -72,18 +72,31 @@ Available metrics (label sets in parentheses):
   A high ratio of skipped-to-events means the volume is emitting spurious
   notifications — see the `KBMCP_WATCH` section under Common failures.
 - `kbmcp_git_repo_size_bytes` — gauge, sampled hourly.
+- `kbmcp_share_views_total{tier,path}` — counter, successful web page views
+  (`tier` is `owner` or `share`). See the cardinality note below.
+- `kbmcp_share_lookup_failures_total{reason}` — counter, failed `/s/<id>`
+  lookups (reasons: `unknown`, `revoked`, `malformed`, `missing_file`,
+  `internal`). Externally all five are the same 404; this is the only place
+  they are distinguishable, so it is how you tell a revoked link from a probe.
 
 User-supplied values (paths, slugs) are **never** label values — only
-bounded enums (`tool`, `outcome`, `kind`, `category`).
+bounded enums (`tool`, `outcome`, `kind`, `category`) — with one deliberate
+exception: `kbmcp_share_views_total` carries the vault `path`. It is
+incremented only after the path resolved to a real Markdown file inside the
+KB, so a client cannot invent label values. The series count is not the live
+KB size but every distinct path ever *viewed* since the process started,
+including notes since renamed or deleted — bounded by the KB, but only reset
+by a restart.
 
 ## Backups
 
 Two files matter:
 
-- `state/auth.sqlite` — token DB. Small, copy nightly.
-  **Losing it effectively revokes every bearer token** — Claude Code and
-  scripts will start getting 401s and need to re-pair via `kb-mcp token
-  create`. Include this file in the off-site rsync (it's already an
+- `state/auth.sqlite` — token DB, and the share-link registry
+  (see [web.md](./web.md)). Small, copy nightly.
+  **Losing it effectively revokes every bearer token and every share link** —
+  Claude Code and scripts will start getting 401s and need to re-pair via
+  `kb-mcp token create`, and every link handed out stops resolving. Include this file in the off-site rsync (it's already an
   SQLite file safe to copy while idle; for hot copies, snap via `sqlite3
   .backup` to avoid torn writes).
 - `state/index.sqlite` — search index. **Disposable.** On loss, delete it

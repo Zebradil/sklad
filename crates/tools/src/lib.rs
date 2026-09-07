@@ -13,6 +13,7 @@ pub mod kb;
 pub mod people;
 pub mod projects;
 pub mod reference;
+pub mod share;
 pub mod stubs;
 pub mod tasks;
 pub mod write;
@@ -33,6 +34,7 @@ use rmcp::model::*;
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler, tool_handler, tool_router};
 
+use crate::share::ShareCtx;
 use crate::write::WriteCtx;
 use crate::write::context::identity_or_anonymous;
 
@@ -80,6 +82,9 @@ pub const WRITE_TOOLS: &[&str] = &[
     "reference_append_note",
     "tasks_move",
     "kb_diff_preview",
+    "share_create",
+    "share_list",
+    "share_revoke",
 ];
 
 /// Tool name → required scope. Read tools require `kb:read`; write tools
@@ -174,6 +179,7 @@ pub struct KbMcpHandler {
     root: Arc<Root>,
     journal_tz: String,
     write_ctx: Option<WriteCtx>,
+    share_ctx: Option<ShareCtx>,
     health: Option<Arc<HealthState>>,
     #[allow(dead_code)]
     tool_router: ToolRouter<Self>,
@@ -194,6 +200,7 @@ impl KbMcpHandler {
             root,
             journal_tz,
             write_ctx: None,
+            share_ctx: None,
             health: None,
             tool_router: Self::tool_router(),
         }
@@ -215,9 +222,22 @@ impl KbMcpHandler {
             root,
             journal_tz,
             write_ctx: Some(write_ctx),
+            share_ctx: None,
             health,
             tool_router: Self::tool_router(),
         }
+    }
+
+    /// Enable the `share_*` tools. Left off when the HTML surface is
+    /// disabled: a link nothing can serve is worse than no link.
+    #[must_use]
+    pub fn with_shares(mut self, share_ctx: ShareCtx) -> Self {
+        self.share_ctx = Some(share_ctx);
+        self
+    }
+
+    fn share_ctx(&self) -> Result<&ShareCtx, ErrorData> {
+        self.share_ctx.as_ref().ok_or_else(share::not_configured)
     }
 
     fn write_ctx(&self) -> Result<&WriteCtx, ErrorData> {
@@ -607,6 +627,41 @@ impl KbMcpHandler {
     }
 
     // --- kb_diff_preview (write) ------------------------------------------
+
+    // --- share tools ------------------------------------------------------
+
+    #[rmcp::tool(
+        name = "share_create",
+        description = "Mint a share link for one KB page. Returns the URL to send. Writes a registry row only — no commit."
+    )]
+    async fn share_create(
+        &self,
+        Parameters(args): Parameters<share::create::Args>,
+    ) -> Result<CallToolResult, ErrorData> {
+        share::create::run(self.share_ctx()?, &self.root, args).await
+    }
+
+    #[rmcp::tool(
+        name = "share_list",
+        description = "List share links with their page, label, URL, creation and last-used time."
+    )]
+    async fn share_list(
+        &self,
+        Parameters(args): Parameters<share::list::Args>,
+    ) -> Result<CallToolResult, ErrorData> {
+        share::list::run(self.share_ctx()?, args).await
+    }
+
+    #[rmcp::tool(
+        name = "share_revoke",
+        description = "Revoke a share link by id. Takes effect immediately; no commit, no key rotation."
+    )]
+    async fn share_revoke(
+        &self,
+        Parameters(args): Parameters<share::revoke::Args>,
+    ) -> Result<CallToolResult, ErrorData> {
+        share::revoke::run(self.share_ctx()?, args).await
+    }
 
     #[rmcp::tool(
         name = "kb_diff_preview",

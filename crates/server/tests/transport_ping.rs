@@ -46,7 +46,10 @@ async fn spawn_server() -> TestServer {
 
     let auth = AuthLayer::new(store);
 
-    let router = axum::Router::new().nest_service("/mcp", auth.layer(mcp_service));
+    let router = kbmcp_server::router::build(
+        auth.layer(mcp_service),
+        kbmcp_server::router::RouterParts::default(),
+    );
 
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();
@@ -165,8 +168,12 @@ async fn mcp_handshake_and_ping() {
     let tools = list_resp["result"]["tools"]
         .as_array()
         .expect("tools array");
-    // 33 tools registered: 9 read + 11 write + 12 stubs + 1 admin (kb_health).
-    assert_eq!(tools.len(), 33);
+    // Derived from the registry so adding a tool cannot leave this stale.
+    let registered = kbmcp_tools::READ_TOOLS.len()
+        + kbmcp_tools::WRITE_TOOLS.len()
+        + kbmcp_tools::ADMIN_TOOLS.len()
+        + kbmcp_tools::stubs::STUB_TOOLS.len();
+    assert_eq!(tools.len(), registered);
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"kb_ping"));
     assert!(names.contains(&"kb_search"));
@@ -266,12 +273,10 @@ async fn healthz_returns_200() {
     );
 
     let auth = AuthLayer::new(store);
-    let router = axum::Router::new()
-        .route(
-            "/healthz",
-            axum::routing::get(|| async { axum::http::StatusCode::OK }),
-        )
-        .nest_service("/mcp", auth.layer(mcp_service));
+    let router = kbmcp_server::router::build(
+        auth.layer(mcp_service),
+        kbmcp_server::router::RouterParts::default(),
+    );
 
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();

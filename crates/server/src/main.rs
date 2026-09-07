@@ -1,16 +1,14 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::Router;
-use axum::routing::get;
-use kbmcp_auth::{JwksCache, OauthConfig, Scope, TokenStore};
+use kbmcp_auth::{JwksCache, OauthConfig, Scope, ShareStore, TokenStore};
 use kbmcp_domain::policy::PolicyConfig;
 use kbmcp_domain::templates::Templates;
 use kbmcp_server::config::{Config, LogFormat};
-use kbmcp_server::health::{ReadyState, healthz, readyz};
-use kbmcp_server::well_known::{
-    MetadataBody, ProtectedResourceMetadata, metadata as oauth_metadata,
-};
+use kbmcp_server::health::ReadyState;
+use kbmcp_server::router::{OauthMetadataRoutes, RouterParts};
+use kbmcp_server::web::WebState;
+use kbmcp_server::well_known::{MetadataBody, ProtectedResourceMetadata};
 use kbmcp_storage::fs::Root;
 use kbmcp_storage::git::Repo;
 use kbmcp_storage::index::Index;
@@ -55,6 +53,10 @@ async fn main() -> anyhow::Result<()> {
         .await
         .map_err(anyhow::Error::from)?;
     token_store.migrate().await.map_err(anyhow::Error::from)?;
+    let share_store = ShareStore::open(&config.auth_db_path)
+        .await
+        .map_err(anyhow::Error::from)?;
+    share_store.migrate().await.map_err(anyhow::Error::from)?;
     tracing::info!("auth database initialized");
 
     let root = Arc::new(Root::new(config.kb_path.clone())?);
@@ -243,15 +245,27 @@ async fn main() -> anyhow::Result<()> {
     let handler_health = Arc::clone(&health_state);
     let handler_version = server_version.clone();
     let handler_ctx = write_ctx;
+    // The share tools are always advertised (the tool router is static), but
+    // only wired to a registry when the HTML surface is on — off, they answer
+    // "not configured", the same way the write tools do without a write
+    // context. A link nothing can serve is worse than no link.
+    let handler_shares = config.web.enabled.then(|| kbmcp_tools::share::ShareCtx {
+        store: share_store.clone(),
+        public_base_url: config.web.public_base_url.clone(),
+    });
     let mcp_service = StreamableHttpService::new(
         move || {
-            Ok(KbMcpHandler::new_with_write(
+            let handler = KbMcpHandler::new_with_write(
                 handler_version.clone(),
                 Arc::clone(&handler_root),
                 Arc::clone(&handler_index),
                 handler_ctx.clone(),
                 Some(Arc::clone(&handler_health)),
-            ))
+            );
+            Ok(match &handler_shares {
+                Some(shares) => handler.with_shares(shares.clone()),
+                None => handler,
+            })
         },
         LocalSessionManager::default().into(),
         // rmcp's default Host allowlist is loopback-only; behind a reverse
@@ -322,12 +336,7 @@ async fn main() -> anyhow::Result<()> {
         status: Arc::clone(&server_status),
     };
 
-    let mut router = Router::new()
-        .route("/healthz", get(healthz))
-        .route("/readyz", get(readyz).with_state(ready_state))
-        .nest_service("/mcp", auth.layer(mcp_service));
-
-    if let Some(body) = oauth_metadata_doc {
+    let oauth_metadata = oauth_metadata_doc.map(|body| {
         const WELL_KNOWN_ROOT: &str = "/.well-known/oauth-protected-resource";
         // RFC 9728 §3.1 puts the resource's path after the well-known segment
         // (`…/oauth-protected-resource/mcp`), which is where MCP clients look
@@ -341,11 +350,36 @@ async fn main() -> anyhow::Result<()> {
                 || WELL_KNOWN_ROOT.to_owned(),
                 |(_origin, suffix)| format!("{WELL_KNOWN_ROOT}{suffix}"),
             );
+        let mut paths = vec![WELL_KNOWN_ROOT.to_owned()];
         if meta_path != WELL_KNOWN_ROOT {
-            router = router.route(&meta_path, get(oauth_metadata).with_state(body.clone()));
+            paths.push(meta_path);
         }
-        router = router.route(WELL_KNOWN_ROOT, get(oauth_metadata).with_state(body));
-    }
+        OauthMetadataRoutes { paths, body }
+    });
+
+    let web = config.web.enabled.then(|| {
+        tracing::warn!(
+            public_base_url = %config.web.public_base_url,
+            "read-only HTML surface enabled: the owner tier has NO in-process \
+             authentication — every page is served to whoever reaches this \
+             listener. Ensure edge authentication (forwardAuth) or a trusted \
+             network fronts it.",
+        );
+        WebState {
+            index: Arc::clone(&index),
+            root: Arc::clone(&root),
+            shares: share_store.clone(),
+        }
+    });
+
+    let router = kbmcp_server::router::build(
+        auth.layer(mcp_service),
+        RouterParts {
+            ready: Some(ready_state),
+            oauth_metadata,
+            web,
+        },
+    );
 
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     tracing::info!(addr = %listener.local_addr()?, "listening");

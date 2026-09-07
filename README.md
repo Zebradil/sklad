@@ -40,4 +40,6 @@ KBMCP_OAUTH__ENABLED=false \
 ```
 
 `kb-mcp init` is idempotent; re-run it any time to repair a KB's structure. See
-[`docs/operations.md`](./docs/operations.md) for the deploy runbook.
+[`docs/operations.md`](./docs/operations.md) for the deploy runbook, and
+[`docs/web.md`](./docs/web.md) for the optional read-only browser view and
+single-page share links (off by default).

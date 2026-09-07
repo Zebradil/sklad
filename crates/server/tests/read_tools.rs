@@ -74,7 +74,10 @@ async fn spawn_with_fixture() -> TestServer {
     );
 
     let auth = AuthLayer::new(store);
-    let router = axum::Router::new().nest_service("/mcp", auth.layer(mcp_service));
+    let router = kbmcp_server::router::build(
+        auth.layer(mcp_service),
+        kbmcp_server::router::RouterParts::default(),
+    );
 
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();

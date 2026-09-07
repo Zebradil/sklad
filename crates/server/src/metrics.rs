@@ -2,8 +2,11 @@
 //! localhost-only listener (choice B from sub-plan 08).
 //!
 //! Metric naming follows the `kbmcp_*` prefix. Labels are bounded — only
-//! `tool`, `outcome`, `category`, `kind` are used. User-supplied values
-//! (paths, slugs) are NEVER label values.
+//! `tool`, `outcome`, `category`, `kind`, `tier`, `reason` are used. User-
+//! supplied values (paths, slugs) are NEVER label values, with one deliberate
+//! exception: `kbmcp_share_views_total` carries the vault `path`, and is only
+//! incremented once that path has resolved to a real Markdown file inside the
+//! KB — so its cardinality is bounded by KB size, not by client input.
 
 use std::net::SocketAddr;
 
@@ -68,5 +71,13 @@ fn describe() {
     describe_gauge!(
         "kbmcp_git_repo_size_bytes",
         "Size of the KB .git directory in bytes (sampled hourly)."
+    );
+    describe_counter!(
+        "kbmcp_share_views_total",
+        "Successful web page views, labelled by tier (owner/share) and vault path."
+    );
+    describe_counter!(
+        "kbmcp_share_lookup_failures_total",
+        "Failed /s/<id> lookups by internal reason; externally all are the same 404."
     );
 }

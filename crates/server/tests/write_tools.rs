@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use kbmcp_auth::{Scope, Scopes, TokenStore};
+use kbmcp_auth::{Scope, Scopes, ShareStore, TokenStore};
 use kbmcp_domain::policy::PolicyConfig;
 use kbmcp_domain::templates::Templates;
 use kbmcp_server::auth_layer::AuthLayer;
@@ -32,6 +32,8 @@ async fn spawn() -> TestServer {
 
     let store = TokenStore::open(&auth_db).await.unwrap();
     store.migrate().await.unwrap();
+    let shares = ShareStore::open(&auth_db).await.unwrap();
+    shares.migrate().await.unwrap();
     let issued = store
         .issue(
             "write-tools-test",
@@ -78,6 +80,10 @@ async fn spawn() -> TestServer {
     let r2 = Arc::clone(&root);
     let i2 = Arc::clone(&index);
     let wc = write_ctx.clone();
+    let share_ctx = kbmcp_tools::share::ShareCtx {
+        store: shares.clone(),
+        public_base_url: "https://kb.example.test".to_owned(),
+    };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
             Ok(kbmcp_tools::KbMcpHandler::new_with_write(
@@ -86,7 +92,8 @@ async fn spawn() -> TestServer {
                 Arc::clone(&i2),
                 wc.clone(),
                 None,
-            ))
+            )
+            .with_shares(share_ctx.clone()))
         },
         rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default()
             .into(),
@@ -95,7 +102,10 @@ async fn spawn() -> TestServer {
     );
 
     let auth = AuthLayer::new(store);
-    let router = axum::Router::new().nest_service("/mcp", auth.layer(mcp_service));
+    let router = kbmcp_server::router::build(
+        auth.layer(mcp_service),
+        kbmcp_server::router::RouterParts::default(),
+    );
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();
     });
@@ -132,6 +142,92 @@ async fn spawn() -> TestServer {
         client,
         _dir: dir,
         kb_dir,
+    }
+}
+
+/// `share_create` → `share_list` → `share_revoke` over the MCP transport.
+/// The registry writes must leave the working tree and git history untouched.
+#[tokio::test]
+async fn share_tools_mint_list_and_revoke() {
+    let server = spawn().await;
+
+    let created = server
+        .call(
+            "share_create",
+            json!({ "path": "projects/test-project", "label": "sent to Jane" }),
+        )
+        .await;
+    let created = &created["result"]["structuredContent"];
+    let id = created["id"].as_str().expect("minted id");
+    assert_eq!(created["path"], "projects/test-project.md");
+    assert_eq!(
+        created["url"],
+        format!("https://kb.example.test/s/{id}"),
+        "url is built from the configured public base"
+    );
+    assert_eq!(created["label"], "sent to Jane");
+    assert!(created["last_used_at"].is_null());
+
+    // A second mint of the same page is an independent link.
+    let second = server
+        .call("share_create", json!({ "path": "projects/test-project" }))
+        .await;
+    let second_id = second["result"]["structuredContent"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(second_id, id);
+
+    let listed = server.call("share_list", json!({})).await;
+    let links = listed["result"]["structuredContent"]["links"]
+        .as_array()
+        .expect("links array");
+    assert_eq!(links.len(), 2);
+
+    let revoked = server.call("share_revoke", json!({ "id": id })).await;
+    assert_eq!(revoked["result"]["structuredContent"]["revoked"], true);
+    // Revoking twice is not an error.
+    let again = server.call("share_revoke", json!({ "id": id })).await;
+    assert_eq!(again["result"]["structuredContent"]["revoked"], false);
+
+    let live = server.call("share_list", json!({})).await;
+    let live = live["result"]["structuredContent"]["links"]
+        .as_array()
+        .unwrap();
+    assert_eq!(live.len(), 1, "revoked links are hidden by default");
+    assert_eq!(live[0]["id"], second_id.as_str());
+
+    let all = server
+        .call("share_list", json!({ "include_revoked": true }))
+        .await;
+    assert_eq!(
+        all["result"]["structuredContent"]["links"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2,
+        "the revoked row survives as the record of what was shared"
+    );
+
+    // Minting touched neither the working tree nor git history.
+    assert!(
+        !server.kb_dir.join("projects/test-project.md").exists()
+            || server
+                .read_kb_file("projects/test-project.md")
+                .is_some_and(|c| !c.contains("share")),
+        "sharing must not edit the page"
+    );
+}
+
+#[tokio::test]
+async fn share_create_rejects_a_path_outside_the_kb() {
+    let server = spawn().await;
+    for path in ["../../etc/passwd", "projects/does-not-exist", ""] {
+        let resp = server.call("share_create", json!({ "path": path })).await;
+        assert!(
+            resp["error"]["code"] == -32602,
+            "{path} should be rejected as invalid args: {resp}"
+        );
     }
 }
 

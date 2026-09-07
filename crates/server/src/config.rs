@@ -52,6 +52,34 @@ pub struct Config {
     /// See `Config::resolved_allowed_hosts`.
     #[serde(default)]
     pub allowed_hosts: Vec<String>,
+
+    /// Read-only HTML surface (owner browse + share links). Off by default.
+    #[serde(default)]
+    pub web: WebSettings,
+}
+
+/// Settings for the read-only HTML surface.
+///
+/// **Deployment contract.** The owner tier (`GET /` and `GET /<vault path>`)
+/// performs **no in-process authentication**: whoever reaches the listener
+/// reads every page in the knowledge base. Enabling `web.enabled` is only
+/// safe when access control happens at the edge — in the reference deployment
+/// the Traefik `chain-authelia-auth` forwardAuth middleware on the WAN
+/// entrypoint, with LAN and VPN entrypoints trusted by network position.
+/// The server deliberately does not inspect `Remote-User` or any other
+/// forwarded identity header, because requiring one would break the LAN and
+/// VPN paths that never traverse Authelia.
+///
+/// The share tier (`GET /s/<id>`) is unauthenticated by design; its
+/// authorization is the existence of a non-revoked registry row.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WebSettings {
+    /// Serve the HTML surface. Off by default so upgrading an existing
+    /// deployment never starts serving the vault unexpectedly.
+    pub enabled: bool,
+    /// Public origin used to build share URLs (`<base>/s/<id>`). The server
+    /// cannot infer its external hostname, so minting requires this to be set.
+    pub public_base_url: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -219,6 +247,7 @@ impl Default for Config {
             git: GitConfig::default(),
             oauth: OauthSettings::default(),
             allowed_hosts: Vec::new(),
+            web: WebSettings::default(),
         }
     }
 }
@@ -284,6 +313,16 @@ impl Config {
                      [{AUTO_PULL_INTERVAL_MIN}, {AUTO_PULL_INTERVAL_MAX}]"
                 ))));
             }
+        }
+        // A mint with no configured origin would hand the owner a URL like
+        // `/s/<id>` with no host — useless, and only discovered when they try
+        // to send it. Fail at boot instead.
+        if cfg.web.enabled && cfg.web.public_base_url.trim().is_empty() {
+            return Err(Box::new(figment::Error::from(
+                "web.enabled=true requires web.public_base_url (the public origin \
+                 share links are built from, e.g. https://kb.example.com)"
+                    .to_owned(),
+            )));
         }
         Ok(cfg)
     }

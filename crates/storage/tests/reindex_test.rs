@@ -19,12 +19,12 @@ async fn full_reindex_counts() {
     let stats = full_reindex(&root, &index).await.unwrap();
 
     assert_eq!(
-        stats.entities, 7,
-        "expected 7 entities (project, person, area, reference, journal, inbox, template)"
+        stats.entities, 8,
+        "expected 8 entities (project, person, area, 2 reference, journal, inbox, template)"
     );
     assert_eq!(
-        stats.tasks, 8,
-        "expected exactly 8 tasks across all fixture files, got {}",
+        stats.tasks, 10,
+        "expected exactly 10 tasks across all fixture files, got {}",
         stats.tasks
     );
 }
@@ -283,10 +283,10 @@ async fn delete_entities_under_removes_subtree() {
     );
 
     // Tasks associated with the journal entry must be gone (CASCADE).
-    // The journal fixture has 2 task lines; total goes from 8 to 6.
+    // The journal fixture has 2 task lines; total goes from 10 to 8.
     let task_count_after = index.task_count().await.unwrap();
     assert_eq!(
-        task_count_after, 6,
+        task_count_after, 8,
         "journal's 2 tasks should be cascade-deleted"
     );
 

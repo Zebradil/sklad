@@ -24,29 +24,37 @@ pub struct TokenRecord {
     pub revoked_at: Option<i64>,
 }
 
+/// Open (creating if needed) the SQLite pool backing the auth database.
+/// Shared by [`TokenStore`] and [`crate::share::ShareStore`] — both live in
+/// the same file, so backup and "lose it and access ends" semantics cover
+/// tokens and share links alike.
+pub(crate) async fn open_pool(path: &Path) -> Result<SqlitePool, AuthError> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| AuthError::Internal(format!("creating auth db directory: {e}")))?;
+    }
+
+    let options = if path == Path::new(":memory:") {
+        SqliteConnectOptions::from_str("sqlite::memory:?cache=shared")
+            .map_err(|e| AuthError::Internal(format!("parsing in-memory db options: {e}")))?
+    } else {
+        SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true)
+    };
+    SqlitePoolOptions::new()
+        .max_connections(5)
+        .connect_with(options)
+        .await
+        .map_err(|e| AuthError::Internal(format!("opening auth db: {e}")))
+}
+
 impl TokenStore {
     pub async fn open(path: &Path) -> Result<Self, AuthError> {
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(|e| AuthError::Internal(format!("creating auth db directory: {e}")))?;
-        }
-
-        let options = if path == Path::new(":memory:") {
-            SqliteConnectOptions::from_str("sqlite::memory:?cache=shared")
-                .map_err(|e| AuthError::Internal(format!("parsing in-memory db options: {e}")))?
-        } else {
-            SqliteConnectOptions::new()
-                .filename(path)
-                .create_if_missing(true)
-        };
-        let pool = SqlitePoolOptions::new()
-            .max_connections(5)
-            .connect_with(options)
-            .await
-            .map_err(|e| AuthError::Internal(format!("opening auth db: {e}")))?;
-
-        Ok(Self { pool })
+        Ok(Self {
+            pool: open_pool(path).await?,
+        })
     }
 
     pub async fn migrate(&self) -> Result<(), AuthError> {
@@ -172,7 +180,7 @@ impl TokenStore {
     }
 }
 
-fn unix_now() -> Result<i64, AuthError> {
+pub(crate) fn unix_now() -> Result<i64, AuthError> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)

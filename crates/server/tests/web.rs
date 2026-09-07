@@ -1,0 +1,400 @@
+//! HTTP-level tests for the read-only web surface.
+//!
+//! These boot a real server on an ephemeral port against the fixture KB using
+//! the same `router::build` the binary calls, then drive it with an HTTP
+//! client — so what is asserted is what a browser would actually receive.
+
+use std::sync::Arc;
+
+use kbmcp_auth::{ShareStore, TokenStore};
+use kbmcp_server::auth_layer::AuthLayer;
+use kbmcp_server::router::RouterParts;
+use kbmcp_server::web::WebState;
+use kbmcp_storage::fs::Root;
+use kbmcp_storage::index::Index;
+use reqwest::{Client, Response, StatusCode};
+use tower::Layer;
+
+struct TestServer {
+    base: String,
+    shares: ShareStore,
+    client: Client,
+    _dir: tempfile::TempDir,
+}
+
+fn fixture_path() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("storage")
+        .join("tests")
+        .join("fixtures")
+        .join("know-mini")
+}
+
+async fn spawn() -> TestServer {
+    let dir = tempfile::tempdir().unwrap();
+    let auth_db = dir.path().join("auth.sqlite");
+
+    let token_store = TokenStore::open(&auth_db).await.unwrap();
+    token_store.migrate().await.unwrap();
+    let shares = ShareStore::open(&auth_db).await.unwrap();
+    shares.migrate().await.unwrap();
+
+    let root = Arc::new(Root::new(fixture_path()).unwrap());
+    let index = Arc::new(Index::open_in_memory().await.unwrap());
+    kbmcp_storage::reindex::full_reindex(&root, &index)
+        .await
+        .unwrap();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let ct = tokio_util::sync::CancellationToken::new();
+    let server_version = kbmcp_tools::version().to_owned();
+    let r2 = Arc::clone(&root);
+    let i2 = Arc::clone(&index);
+    let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
+        move || {
+            Ok(kbmcp_tools::KbMcpHandler::new(
+                server_version.clone(),
+                Arc::clone(&r2),
+                Arc::clone(&i2),
+                "UTC".to_owned(),
+            ))
+        },
+        rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default()
+            .into(),
+        rmcp::transport::streamable_http_server::StreamableHttpServerConfig::default()
+            .with_cancellation_token(ct.child_token()),
+    );
+
+    let auth = AuthLayer::new(token_store);
+    let router = kbmcp_server::router::build(
+        auth.layer(mcp_service),
+        RouterParts {
+            web: Some(WebState {
+                index: Arc::clone(&index),
+                root: Arc::clone(&root),
+                shares: shares.clone(),
+            }),
+            ..Default::default()
+        },
+    );
+
+    tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+
+    TestServer {
+        base: format!("http://{addr}"),
+        shares,
+        client: Client::new(),
+        _dir: dir,
+    }
+}
+
+impl TestServer {
+    async fn get(&self, path: &str) -> Response {
+        self.client
+            .get(format!("{}{path}", self.base))
+            .send()
+            .await
+            .unwrap()
+    }
+}
+
+/// Strip the volatile parts of a rendered page so a snapshot asserts
+/// structure, not the ephemeral port the test happened to bind.
+fn mask(html: &str, base: &str) -> String {
+    html.replace(base, "http://[server]")
+}
+
+// --- owner tier -----------------------------------------------------------
+
+#[tokio::test]
+async fn index_lists_entities_grouped_by_kind() {
+    let server = spawn().await;
+    let resp = server.get("/").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["x-robots-tag"], "noindex, nofollow");
+
+    let body = resp.text().await.unwrap();
+    assert!(body.contains(r#"href="/projects/test-project""#), "{body}");
+    assert!(body.contains(r#"href="/people/jane-doe""#), "{body}");
+    assert!(
+        body.contains(r#"href="/reference/books/rust-book""#),
+        "{body}"
+    );
+    // Grouped by kind, and each kind heading is present.
+    assert!(body.contains("<h2>project</h2>"), "{body}");
+    assert!(body.contains("<h2>reference</h2>"), "{body}");
+}
+
+#[tokio::test]
+async fn extensionless_path_renders_the_note() {
+    let server = spawn().await;
+    let resp = server.get("/reference/books/rust-book").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let body = resp.text().await.unwrap();
+    assert!(body.contains("The Rust Programming Language"), "{body}");
+    // Frontmatter is summarized, never emitted raw.
+    assert!(!body.contains("tags: [rust"), "{body}");
+    assert!(body.contains("programming"), "raw tag values shown: {body}");
+}
+
+#[tokio::test]
+async fn owner_page_renders_wikilinks_tasks_tables_and_hides_dataview() {
+    let server = spawn().await;
+    let body = server
+        .get("/reference/rendering-showcase")
+        .await
+        .text()
+        .await
+        .unwrap();
+
+    assert!(
+        body.contains(r#"href="/people/jane-doe">jane-doe<"#),
+        "{body}"
+    );
+    assert!(
+        body.contains(r#"href="/people/jane-doe">Jane by full path<"#),
+        "{body}"
+    );
+    assert!(body.contains(r#"type="checkbox""#), "{body}");
+    assert!(body.contains("<table>"), "{body}");
+    assert!(!body.contains("LIST FROM"), "dataview leaked: {body}");
+    assert!(body.contains("fenced code survives"), "{body}");
+    // An `![[embed]]` is a link to its target, never an <img> pointing at a
+    // page, and a hand-written Markdown link is left alone.
+    assert!(!body.contains("<img"), "embed rendered as an image: {body}");
+    assert!(
+        body.contains(r#"href="/people/jane-doe">Jane, plain Markdown<"#),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn the_page_fallback_answers_only_get() {
+    let server = spawn().await;
+    let resp = server
+        .client
+        .post(format!("{}/reference/books/rust-book", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn directory_without_index_md_is_not_a_page() {
+    // The fixture has no directory-form entity, so this asserts the other half
+    // of the resolution rule: `<dir>` must not resolve when `<dir>/index.md`
+    // is absent.
+    let server = spawn().await;
+    assert_eq!(
+        server.get("/reference/books").await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn traversal_and_non_markdown_paths_are_rejected() {
+    let server = spawn().await;
+    for path in [
+        "/../../../../etc/passwd",
+        "/%2e%2e%2f%2e%2e%2fetc%2fpasswd",
+        "/does/not/exist",
+        // A directory with no `index.md` is not a page.
+        "/reference",
+    ] {
+        let resp = server.get(path).await;
+        assert_eq!(
+            resp.status(),
+            StatusCode::NOT_FOUND,
+            "{path} should not be served"
+        );
+    }
+}
+
+/// The `.md` suffix is accepted as well as stripped, so a path copied out of
+/// `kb_get` or a shell resolves to the same page as the extension-less form.
+#[tokio::test]
+async fn explicit_md_suffix_resolves_to_the_same_page() {
+    let server = spawn().await;
+    assert_eq!(
+        server.get("/reference/books/rust-book.md").await.status(),
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn reserved_prefixes_are_not_shadowed_by_the_web_fallback() {
+    let server = spawn().await;
+    assert_eq!(server.get("/healthz").await.status(), StatusCode::OK);
+    // `/mcp` is behind the auth layer; the point is that it is not a 404 from
+    // the web fallback.
+    assert_eq!(
+        server.get("/mcp").await.status(),
+        StatusCode::UNAUTHORIZED,
+        "the web fallback must not shadow /mcp"
+    );
+}
+
+// --- share tier -----------------------------------------------------------
+
+#[tokio::test]
+async fn shared_page_omits_metadata_and_flattens_wikilinks() {
+    let server = spawn().await;
+    let link = server
+        .shares
+        .issue("reference/rendering-showcase.md", Some("for jane"))
+        .await
+        .unwrap();
+
+    let resp = server.get(&format!("/s/{}", link.id)).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["x-robots-tag"], "noindex, nofollow");
+    assert_eq!(resp.headers()["cache-control"], "no-store");
+
+    let body = resp.text().await.unwrap();
+    assert!(body.contains("Rendering Showcase"), "{body}");
+    assert!(
+        body.contains(r#"<meta name="robots" content="noindex, nofollow">"#),
+        "{body}"
+    );
+    // No navigation out of the shared page, and no vault metadata. That covers
+    // wikilinks, embeds, and hand-written Markdown links into the KB alike.
+    assert!(!body.contains("/people/jane-doe"), "{body}");
+    assert!(!body.contains("<img"), "{body}");
+    assert!(
+        body.contains("jane-doe") && body.contains("Jane, plain Markdown"),
+        "link text should survive: {body}"
+    );
+    // Links to other sites are somebody else's page and stay clickable.
+    assert!(body.contains(r#"href="https://commonmark.org/""#), "{body}");
+    assert!(!body.contains("reference/rendering-showcase"), "{body}");
+    assert!(!body.contains("filing-system"), "tags leaked: {body}");
+    assert!(
+        body.contains("A shared page from someone's knowledge base."),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn every_share_failure_returns_a_byte_identical_404() {
+    let server = spawn().await;
+
+    let revoked = server.shares.issue("areas/health.md", None).await.unwrap();
+    server.shares.revoke(&revoked.id).await.unwrap();
+    let dangling = server
+        .shares
+        .issue("reference/deleted-since.md", None)
+        .await
+        .unwrap();
+
+    let cases = [
+        format!("/s/{}", revoked.id),           // revoked
+        "/s/aaaaaaaaaaaaaaaaaaaaaa".to_owned(), // unknown, well-formed
+        "/s/nope".to_owned(),                   // malformed
+        format!("/s/{}", dangling.id),          // page no longer on disk
+    ];
+
+    let mut seen: Vec<(StatusCode, String, String)> = Vec::new();
+    for case in &cases {
+        let resp = server.get(case).await;
+        let status = resp.status();
+        let content_type = resp
+            .headers()
+            .get("content-type")
+            .map(|v| v.to_str().unwrap().to_owned())
+            .unwrap_or_default();
+        seen.push((status, content_type, resp.text().await.unwrap()));
+    }
+
+    assert_eq!(seen[0].0, StatusCode::NOT_FOUND);
+    for other in &seen[1..] {
+        assert_eq!(
+            *other, seen[0],
+            "share failures must be indistinguishable from outside"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_successful_view_records_last_used() {
+    let server = spawn().await;
+    let link = server.shares.issue("areas/health.md", None).await.unwrap();
+    assert!(link.last_used_at.is_none());
+
+    assert_eq!(
+        server.get(&format!("/s/{}", link.id)).await.status(),
+        StatusCode::OK
+    );
+
+    let row = server
+        .shares
+        .list(true)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|r| r.id == link.id)
+        .unwrap();
+    assert!(row.last_used_at.is_some(), "view should stamp last_used_at");
+}
+
+#[tokio::test]
+async fn revoking_one_link_leaves_a_sibling_working() {
+    let server = spawn().await;
+    let a = server.shares.issue("areas/health.md", None).await.unwrap();
+    let b = server.shares.issue("areas/health.md", None).await.unwrap();
+
+    server.shares.revoke(&a.id).await.unwrap();
+
+    assert_eq!(
+        server.get(&format!("/s/{}", a.id)).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        server.get(&format!("/s/{}", b.id)).await.status(),
+        StatusCode::OK
+    );
+}
+
+// --- snapshots ------------------------------------------------------------
+
+#[tokio::test]
+async fn snapshot_owner_page() {
+    let server = spawn().await;
+    let body = server
+        .get("/reference/rendering-showcase")
+        .await
+        .text()
+        .await
+        .unwrap();
+    insta::assert_snapshot!("owner_page", mask(&body, &server.base));
+}
+
+#[tokio::test]
+async fn snapshot_shared_page() {
+    let server = spawn().await;
+    let link = server
+        .shares
+        .issue("reference/rendering-showcase.md", None)
+        .await
+        .unwrap();
+    let body = server
+        .get(&format!("/s/{}", link.id))
+        .await
+        .text()
+        .await
+        .unwrap();
+    insta::assert_snapshot!("shared_page", mask(&body, &server.base));
+}
+
+#[tokio::test]
+async fn snapshot_index_page() {
+    let server = spawn().await;
+    let body = server.get("/").await.text().await.unwrap();
+    insta::assert_snapshot!("index_page", mask(&body, &server.base));
+}

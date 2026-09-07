@@ -38,6 +38,10 @@ metrics = { workspace = true }
 metrics-exporter-prometheus = { workspace = true }
 git2 = { workspace = true }
 sha2 = { workspace = true }
+comrak = { version = "0.55", default-features = false }
+maud = "0.27"
+percent-encoding = "2"
+regex = { workspace = true }
 
 [dev-dependencies]
 reqwest = { version = "0.12", features = ["json"] }

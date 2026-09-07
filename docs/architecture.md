@@ -15,7 +15,9 @@ queries, and commits every mutation.
                               ▼
                 ┌────────────────────────────┐
                 │  axum router               │
-                │  /healthz  /readyz  /mcp   │
+                │  /healthz /readyz /mcp     │
+                │  (+ / /<path> /s/<id> when │
+                │   the web surface is on)   │
                 └─────────────┬──────────────┘
                               │
                 ┌─────────────▼──────────────┐
@@ -51,10 +53,10 @@ queries, and commits every mutation.
 ## Crate layout
 
 - `crates/domain` — pure types: `Entity`, `TaskLine`, `Frontmatter`, slug, policy regexes, templates.
-- `crates/auth` — token storage (sqlite), bearer parsing, scope model.
+- `crates/auth` — token storage (sqlite), bearer parsing, scope model, share-link registry.
 - `crates/storage` — filesystem adapter, sqlite index + FTS5, git wrapper, notify watcher, write pipeline.
 - `crates/tools` — MCP tool surface (read tools, write tools, stubs, `kb_health`).
-- `crates/server` — binary entrypoint, axum router, config, auth tower layer, Prometheus metrics, health endpoints.
+- `crates/server` — binary entrypoint, axum router builder, config, auth tower layer, Prometheus metrics, health endpoints, read-only HTML surface (`web`, see [web.md](./web.md)).
 
 ## Request lifecycle
 

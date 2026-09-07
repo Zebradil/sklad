@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use kbmcp_auth::{Scope, Scopes, TokenStore};
+use kbmcp_auth::{Scope, Scopes, ShareStore, TokenStore};
 use kbmcp_server::config::Config;
 use kbmcp_storage::bootstrap;
+use kbmcp_storage::fs::Root;
 
 #[derive(Parser)]
 #[command(name = "kb-mcp", about = "Knowledge-base MCP server CLI")]
@@ -25,6 +26,12 @@ enum Commands {
     Token {
         #[command(subcommand)]
         action: TokenAction,
+    },
+    /// Manage share links to single KB pages. Break-glass path for when the
+    /// MCP surface is unavailable; same registry, same semantics.
+    Share {
+        #[command(subcommand)]
+        action: ShareAction,
     },
 }
 
@@ -48,6 +55,29 @@ enum TokenAction {
     },
 }
 
+#[derive(Subcommand)]
+enum ShareAction {
+    /// Mint a share link for one page
+    Create {
+        /// Vault path of the page, with or without `.md`
+        path: String,
+        /// Free-text note recorded with the link (who it went to and why)
+        #[arg(long)]
+        label: Option<String>,
+    },
+    /// List share links
+    List {
+        /// Include revoked links
+        #[arg(long)]
+        include_revoked: bool,
+    },
+    /// Revoke a link by ID
+    Revoke {
+        /// Link ID
+        id: String,
+    },
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
@@ -65,6 +95,29 @@ async fn main() -> anyhow::Result<()> {
                 TokenAction::Create { name, scopes } => cmd_create(&store, &name, &scopes).await?,
                 TokenAction::List => cmd_list(&store).await?,
                 TokenAction::Revoke { id } => cmd_revoke(&store, &id).await?,
+            }
+        }
+        Commands::Share { action } => {
+            let store = ShareStore::open(&config.auth_db_path)
+                .await
+                .map_err(anyhow::Error::from)?;
+            store.migrate().await.map_err(anyhow::Error::from)?;
+            match action {
+                ShareAction::Create { path, label } => {
+                    let root = Root::new(config.kb_path.clone())?;
+                    cmd_share_create(
+                        &store,
+                        &root,
+                        &path,
+                        label.as_deref(),
+                        &config.web.public_base_url,
+                    )
+                    .await?;
+                }
+                ShareAction::List { include_revoked } => {
+                    cmd_share_list(&store, include_revoked, &config.web.public_base_url).await?;
+                }
+                ShareAction::Revoke { id } => cmd_share_revoke(&store, &id).await?,
             }
         }
     }
@@ -163,6 +216,108 @@ async fn cmd_revoke(store: &TokenStore, id: &str) -> anyhow::Result<()> {
         println!("Token {id} not found or already revoked.");
     }
     Ok(())
+}
+
+async fn cmd_share_create(
+    store: &ShareStore,
+    root: &Root,
+    path: &str,
+    label: Option<&str>,
+    base_url: &str,
+) -> anyhow::Result<()> {
+    let vault_path = root.resolve_markdown(path).ok_or_else(|| {
+        anyhow::anyhow!(
+            "no Markdown page at `{path}` inside {}",
+            root.path().display()
+        )
+    })?;
+
+    let record = store
+        .issue(&vault_path, label)
+        .await
+        .map_err(anyhow::Error::from)?;
+
+    println!("Share link created.\n");
+    println!("  ID:    {}", record.id);
+    println!("  Page:  {}", record.path);
+    if let Some(label) = &record.label {
+        println!("  Label: {label}");
+    }
+    println!();
+    println!("  URL:   {}", share_url(&record, base_url));
+    Ok(())
+}
+
+async fn cmd_share_list(
+    store: &ShareStore,
+    include_revoked: bool,
+    base_url: &str,
+) -> anyhow::Result<()> {
+    let links = store
+        .list(!include_revoked)
+        .await
+        .map_err(anyhow::Error::from)?;
+
+    if links.is_empty() {
+        println!("No share links found.");
+        return Ok(());
+    }
+
+    println!(
+        "{:<24} {:<34} {:<20} {:<20} {:<20} STATUS",
+        "ID", "PAGE", "LABEL", "CREATED", "LAST USED"
+    );
+
+    for link in &links {
+        let status = if link.revoked_at.is_some() {
+            "revoked"
+        } else {
+            "active"
+        };
+        let last_used = link
+            .last_used_at
+            .map(format_unix)
+            .unwrap_or_else(|| "never".into());
+        println!(
+            "{:<24} {:<34} {:<20} {:<20} {:<20} {}",
+            link.id,
+            truncate(&link.path, 32),
+            truncate(link.label.as_deref().unwrap_or("-"), 18),
+            format_unix(link.created_at),
+            last_used,
+            status,
+        );
+    }
+
+    println!();
+    for link in links.iter().filter(|l| l.revoked_at.is_none()) {
+        println!("{}", share_url(link, base_url));
+    }
+
+    Ok(())
+}
+
+async fn cmd_share_revoke(store: &ShareStore, id: &str) -> anyhow::Result<()> {
+    let revoked = store.revoke(id).await.map_err(anyhow::Error::from)?;
+    if revoked {
+        println!("Share link {id} revoked.");
+    } else {
+        println!("Share link {id} not found or already revoked.");
+    }
+    Ok(())
+}
+
+/// Full link URL, or a bare path plus a nudge when `web.public_base_url` is
+/// unset — the server cannot infer its own external hostname.
+fn share_url(record: &kbmcp_auth::ShareRecord, base_url: &str) -> String {
+    if base_url.trim().is_empty() {
+        format!(
+            "/s/{}   (set web.public_base_url to get a full URL)",
+            record.id
+        )
+    } else {
+        record.url(base_url)
+    }
 }
 
 fn format_unix(ts: i64) -> String {
