@@ -19,7 +19,7 @@
 
 services:
   logto:
-    image: svhd/logto:1.36.0
+    image: svhd/logto:1.36.0@sha256:18590199f5de410d499d3aeac903d2ea36a6af11e7d6618d82f93e073830ef20
     container_name: kb-logto-local
     restart: unless-stopped
     # The default image command (`npm run start`) does NOT initialize the
@@ -43,7 +43,7 @@ services:
         condition: service_healthy
 
   logto-db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
     container_name: kb-logto-db-local
     restart: unless-stopped
     healthcheck:

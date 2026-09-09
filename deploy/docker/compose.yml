@@ -85,7 +85,7 @@ services:
       - edge
 
   caddy:
-    image: caddy:2
+    image: caddy:2@sha256:df7f1c2fb114453b951de51a98efc010db1655a92c2e86be6706714e2417a78d
     restart: unless-stopped
     ports:
       - "80:80"
@@ -110,7 +110,7 @@ services:
     # `docker compose pull` during routine maintenance could land a Logto
     # major bump mid-redeploy and break OAuth flows with no rollback
     # handle. Bump deliberately + verify against the Logto release notes.
-    image: svhd/logto:1.36.0
+    image: svhd/logto:1.36.0@sha256:18590199f5de410d499d3aeac903d2ea36a6af11e7d6618d82f93e073830ef20
     restart: unless-stopped
     # The default image command (`npm run start`) does NOT initialize the
     # Postgres schema; a fresh DB crash-loops with `relation "systems" does
@@ -133,7 +133,7 @@ services:
       - edge
 
   logto-db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
     restart: unless-stopped
     # Postgres takes several seconds to accept connections on first boot;
     # without an explicit healthcheck `depends_on` only waits for the
