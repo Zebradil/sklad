@@ -3,7 +3,12 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: &docs
+      - 'docs/**'
+      - 'plans/**'
+      - '**.md'
   pull_request:
+    paths-ignore: *docs
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -11,10 +16,12 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # CI never needs debuginfo: faster linking of the integration-test binaries and a smaller cache.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  fmt:
-    name: rustfmt
+  check:
+    name: fmt, clippy, test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -24,28 +31,8 @@ jobs:
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: rustfmt
         run: cargo fmt --all -- --check
-
-  clippy:
-    name: clippy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Show Rust toolchain
-        run: rustup show
-      - name: Cache cargo registry/build
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-
-  test:
-    name: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Show Rust toolchain
-        run: rustup show
-      - name: Cache cargo registry/build
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: test
         run: cargo test --workspace --all-targets
 

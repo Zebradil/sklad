@@ -61,3 +61,10 @@ kbmcp-tools = { path = "crates/tools", version = "0.0.1" }
 codegen-units = 1
 lto = "thin"
 strip = "symbols"
+
+# Bearer auth verifies an argon2 hash on every request; unoptimized, that dominates the integration-test runtime.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
