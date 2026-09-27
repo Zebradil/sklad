@@ -1021,11 +1021,9 @@ impl WritePipeline {
                 .map(|c| if c.is_control() { ' ' } else { c })
                 .collect()
         };
-        let safe_summary = collapse(&req.summary);
         let message = format!(
-            "mcp: {tool} {summary}\n\n{path}\n\ntoken={tid}\n",
-            tool = req.tool_name,
-            summary = safe_summary.trim(),
+            "{subject}\n\n{path}\n\ntoken={tid}\n",
+            subject = commit_subject(req.tool_name, &collapse(&req.summary)),
             path = collapse(&rel_str),
             tid = collapse(&req.identity.token_id),
         );
@@ -1555,9 +1553,30 @@ fn category_name(c: Category) -> &'static str {
     c.as_str()
 }
 
+/// Longest commit subject we write, in chars. Summaries can carry a whole
+/// task body; the full text is already in the committed file.
+const MAX_SUBJECT_CHARS: usize = 100;
+
+fn commit_subject(tool: &str, summary: &str) -> String {
+    let subject = format!("mcp: {tool} {}", summary.trim());
+    if subject.chars().count() <= MAX_SUBJECT_CHARS {
+        return subject;
+    }
+    let cut: String = subject.chars().take(MAX_SUBJECT_CHARS - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commit_subject_is_capped() {
+        assert_eq!(commit_subject("t", " short "), "mcp: t short");
+        let long = commit_subject("tasks_create", &format!("create task: {}", "ж".repeat(300)));
+        assert_eq!(long.chars().count(), MAX_SUBJECT_CHARS);
+        assert!(long.ends_with('…'));
+    }
 
     #[test]
     fn deny_prefix_matches_subpath() {
