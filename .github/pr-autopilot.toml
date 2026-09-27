@@ -1,0 +1,33 @@
+enabled = true
+
+# Documentation only — the engine never reads this table (ADR 0012). It records what onboarding
+# concluded about the repository, and why the policy below looks the way it does.
+[risk]
+# release-plz: a release PR on main, merging it tags vX.Y.Z; same shape as release-please.
+release_mode      = "release-please"
+# oci.yml pushes `latest` on every main push, but the k3s cluster deploys release tags only.
+deploys_from_main = false
+# Integration tests boot the HTTP server against real SQLite and git repositories; they caught
+# the breaking 0.x "minor" bumps (axum, sqlx, rand) in Renovate PR #25.
+test_confidence   = "high"
+criticality       = "low"
+
+# The only thing the engine consults. Values are verdicts; an update class that is absent here
+# escalates. deploy/docker/compose*.yml is not used by any deployment, so its unchecked image
+# updates need no override; postgres and other majors escalate like everything else.
+[policy]
+patch    = "merge"
+minor    = "merge"
+major    = "escalate"
+digest   = "merge"
+pin      = "merge"
+lockfile = "merge"
+
+[limits]
+max_merges    = 10   # merges per sweep
+max_repairs   = 3    # agent dispatches per sweep
+attempt_cap   = 2    # repair attempts per pull request, then escalate for good
+lease_minutes = 30   # how long one sweep's claim on a pull request lasts; also the repair agent's time limit
+
+[repair]
+strategy = "bot-branch"   # bot-branch | side-pr

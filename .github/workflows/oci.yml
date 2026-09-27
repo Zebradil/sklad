@@ -2,7 +2,9 @@
 # (oci.zebradil.dev) for consumption by the myks-homelab k3s cluster.
 #
 # Triggers: every push to main (→ sha-<short> + latest) and semver tags
-# vX.Y.Z (→ the version tag). amd64 only — the k3s nodes are x86_64, and a
+# vX.Y.Z (→ the version tag). Pull requests that can change the image build
+# it without pushing: CI never builds the Dockerfile, so a base-image or
+# action bump would otherwise stay unchecked until after merge. amd64 only — the k3s nodes are x86_64, and a
 # foreign-arch Rust build under QEMU emulation is prohibitively slow.
 #
 # Requires repo secrets OCI_REGISTRY_USER / OCI_REGISTRY_PASSWORD (a Harbor
@@ -16,6 +18,15 @@ on:
       - main
     tags:
       - "v*"
+  pull_request:
+    paths:
+      - ".dockerignore"
+      - ".github/workflows/oci.yml"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "crates/**"
+      - "deploy/docker/Dockerfile"
+      - "rust-toolchain.toml"
   workflow_dispatch:
 
 env:
@@ -43,6 +54,7 @@ jobs:
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Log in to OCI registry
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.REGISTRY }}
@@ -105,7 +117,7 @@ jobs:
           context: .
           file: deploy/docker/Dockerfile
           platforms: linux/amd64
-          push: true
+          push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # No registry layer cache: oci.zebradil.dev is behind Cloudflare,
