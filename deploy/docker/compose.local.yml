@@ -19,7 +19,7 @@
 
 services:
   logto:
-    image: svhd/logto:1.36.0@sha256:18590199f5de410d499d3aeac903d2ea36a6af11e7d6618d82f93e073830ef20
+    image: svhd/logto:1.43.0@sha256:41196a1fadbff35eae337965321c57946936755066bd92625ccf8a5b65d4b1be
     container_name: kb-logto-local
     restart: unless-stopped
     # The default image command (`npm run start`) does NOT initialize the
