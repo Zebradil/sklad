@@ -85,10 +85,10 @@ pub(crate) fn append_under_notes(content: &str, text: &str) -> String {
             insert
         }
         None => {
-            if let Some(last) = lines.last() {
-                if !last.trim().is_empty() {
-                    lines.push(String::new());
-                }
+            if let Some(last) = lines.last()
+                && !last.trim().is_empty()
+            {
+                lines.push(String::new());
             }
             lines.push("## Notes".to_owned());
             lines.push(String::new());

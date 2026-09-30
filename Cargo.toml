@@ -10,7 +10,7 @@ members = [
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.94"
 version = "0.0.1"
 license = "MIT"
 authors = ["German Lashevich <german.lashevich@gmail.com>"]
@@ -22,36 +22,36 @@ publish = false
 [workspace.dependencies]
 tokio = { version = "=1.53.1", features = ["macros", "rt-multi-thread", "signal", "fs", "sync", "time"] }
 tokio-util = { version = "=0.7.19", features = ["rt"] }
-axum = "=0.7.9"
+axum = "=0.8.9"
 tower = "=0.5.3"
-tower-http = { version = "=0.6.11", features = ["trace", "timeout"] }
-rmcp = { version = "=1.8.0", features = ["server", "macros", "transport-streamable-http-server"] }
+tower-http = { version = "=0.7.1", features = ["trace", "timeout"] }
+rmcp = { version = "=3.5.0", features = ["server", "macros", "transport-streamable-http-server"] }
 schemars = "=1.2.2"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.151"
-clap = { version = "=4.6.6", features = ["derive"] }
+clap = { version = "=4.6.7", features = ["derive"] }
 serde_yaml = "=0.9.34+deprecated"
 anyhow = "=1.0.104"
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["env-filter", "fmt", "json"] }
 figment = { version = "=0.10.19", features = ["env", "toml", "yaml"] }
-jiff = { version = "=0.1.29", features = ["serde"] }
-sqlx = { version = "=0.8.6", features = ["runtime-tokio", "sqlite"] }
+jiff = { version = "=0.2.37", features = ["serde"] }
+sqlx = { version = "=0.9.0", features = ["runtime-tokio", "sqlite"] }
 notify = "=8.2.0"
-notify-debouncer-mini = "=0.6.0"
-sha1 = "=0.10.7"
+notify-debouncer-mini = "=0.7.0"
+sha1 = "=0.11.0"
 ignore = "=0.4.33"
-thiserror = "=2.0.20"
+thiserror = "=2.0.21"
 regex = "=1.13.1"
 git2 = { version = "=0.21.0", default-features = false, features = ["vendored-libgit2", "vendored-openssl"] }
 fs2 = "=0.4.3"
-similar = "=2.7.0"
+similar = "=3.2.0"
 metrics = "=0.24.6"
 metrics-exporter-prometheus = { version = "=0.18.3", default-features = false, features = ["http-listener"] }
-sha2 = "=0.10.9"
+sha2 = "=0.11.0"
 hex = "=0.4.3"
-jsonwebtoken = "=9.3.1"
-reqwest = { version = "=0.12.28", default-features = false, features = ["json", "rustls-tls", "stream"] }
+jsonwebtoken = { version = "=11.1.0", features = ["aws_lc_rs"] }
+reqwest = { version = "=0.13.5", default-features = false, features = ["json", "rustls", "stream"] }
 kbmcp-auth = { path = "crates/auth" }
 kbmcp-domain = { path = "crates/domain" }
 kbmcp-storage = { path = "crates/storage" }

@@ -20,7 +20,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 jiff = { workspace = true }
 tracing = { workspace = true }
-getrandom = "=0.2.17"
+getrandom = "=0.4.3"
 tokio = { workspace = true, features = ["fs"] }
 metrics = { workspace = true }
 sha2 = { workspace = true }

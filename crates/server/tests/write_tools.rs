@@ -321,10 +321,10 @@ fn parse_response(text: &str) -> Value {
     for line in text.lines() {
         if let Some(data) = line.strip_prefix("data:") {
             let d = data.trim();
-            if !d.is_empty() {
-                if let Ok(v) = serde_json::from_str::<Value>(d) {
-                    return v;
-                }
+            if !d.is_empty()
+                && let Ok(v) = serde_json::from_str::<Value>(d)
+            {
+                return v;
             }
         }
     }
@@ -1192,5 +1192,5 @@ fn git_blob_sha(content: &str) -> String {
     let mut hasher = Sha1::new();
     hasher.update(header.as_bytes());
     hasher.update(content.as_bytes());
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }

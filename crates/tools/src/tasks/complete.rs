@@ -54,11 +54,11 @@ pub async fn run(
     let mutation = Mutation::Apply(Box::new(move |content: &str| {
         let mut hit: Option<(usize, kbmcp_domain::tasks::TaskLine)> = None;
         for (i, line) in content.lines().enumerate() {
-            if let Some(parsed) = parse_line(line) {
-                if parsed.id_marker.as_deref() == Some(id_marker.as_str()) {
-                    hit = Some((i + 1, parsed));
-                    break;
-                }
+            if let Some(parsed) = parse_line(line)
+                && parsed.id_marker.as_deref() == Some(id_marker.as_str())
+            {
+                hit = Some((i + 1, parsed));
+                break;
             }
         }
         let (line_no, original) =

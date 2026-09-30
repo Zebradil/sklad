@@ -104,12 +104,12 @@ pub async fn run(
     let updated_content = updated_content_for_archive.unwrap();
 
     // Ensure archive parent dir exists (skip for dry_run to avoid filesystem side-effects).
-    if !args.dry_run {
-        if let Some(parent) = ctx.root.path().join(&archive_path).parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(error::internal)?;
-        }
+    if !args.dry_run
+        && let Some(parent) = ctx.root.path().join(&archive_path).parent()
+    {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(error::internal)?;
     }
 
     let create_req = WriteRequest {

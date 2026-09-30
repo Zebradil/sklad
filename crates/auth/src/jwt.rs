@@ -208,12 +208,12 @@ impl JwksCache {
             .and_then(|r| r.error_for_status())
             .map_err(|e| AuthError::Internal(format!("fetching JWKS: {e}")))?;
         // Pre-check Content-Length; reject before draining bytes.
-        if let Some(len) = resp.content_length() {
-            if len as usize > JWKS_MAX_BYTES {
-                return Err(AuthError::Internal(format!(
-                    "JWKS body too large: {len} > {JWKS_MAX_BYTES}"
-                )));
-            }
+        if let Some(len) = resp.content_length()
+            && len as usize > JWKS_MAX_BYTES
+        {
+            return Err(AuthError::Internal(format!(
+                "JWKS body too large: {len} > {JWKS_MAX_BYTES}"
+            )));
         }
         // Stream the body so a chunked-encoded response (no Content-Length)
         // cannot OOM the process by sending many GB before the post-fetch
@@ -469,29 +469,30 @@ impl JwksCache {
     /// `None` to signal "the caller must refresh".
     async fn lookup_or_cooldown(&self, kid: &str) -> Option<Result<CachedKey, AuthError>> {
         let state = self.state.read().await;
-        if let Some(k) = state.keys.get(kid) {
-            if let Some(at) = state.fetched_at {
-                if at.elapsed() < self.cfg.jwks_refresh {
-                    return Some(Ok(k.clone()));
-                }
-                // Stale-age cooldown: the cache window has elapsed, but if
-                // the most recent refresh attempt was a failure (i.e.
-                // `last_refresh_attempt > fetched_at`) and still within
-                // `UNKNOWN_KID_COOLDOWN`, serve the stale cached key
-                // instead of paying another 10s HTTP timeout per request
-                // while the AS is down. A successful refresh advances
-                // `fetched_at` in lockstep with `last_refresh_attempt`,
-                // so this branch only fires after at least one failure.
-                if let Some(attempt) = state.last_refresh_attempt {
-                    if attempt > at && attempt.elapsed() < UNKNOWN_KID_COOLDOWN {
-                        metrics::counter!(
-                            "kbmcp_jwks_stale_served_total",
-                            "reason" => "cooldown",
-                        )
-                        .increment(1);
-                        return Some(Ok(k.clone()));
-                    }
-                }
+        if let Some(k) = state.keys.get(kid)
+            && let Some(at) = state.fetched_at
+        {
+            if at.elapsed() < self.cfg.jwks_refresh {
+                return Some(Ok(k.clone()));
+            }
+            // Stale-age cooldown: the cache window has elapsed, but if
+            // the most recent refresh attempt was a failure (i.e.
+            // `last_refresh_attempt > fetched_at`) and still within
+            // `UNKNOWN_KID_COOLDOWN`, serve the stale cached key
+            // instead of paying another 10s HTTP timeout per request
+            // while the AS is down. A successful refresh advances
+            // `fetched_at` in lockstep with `last_refresh_attempt`,
+            // so this branch only fires after at least one failure.
+            if let Some(attempt) = state.last_refresh_attempt
+                && attempt > at
+                && attempt.elapsed() < UNKNOWN_KID_COOLDOWN
+            {
+                metrics::counter!(
+                    "kbmcp_jwks_stale_served_total",
+                    "reason" => "cooldown",
+                )
+                .increment(1);
+                return Some(Ok(k.clone()));
             }
         }
         // Negative cache: if we just attempted a refresh and the kid is

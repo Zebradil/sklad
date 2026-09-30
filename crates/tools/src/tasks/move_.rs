@@ -131,11 +131,11 @@ pub async fn run(
     if !args.dry_run {
         if let Ok(content) = tokio::fs::read_to_string(&dest_abs).await {
             for (i, line) in content.lines().enumerate() {
-                if let Some(pl) = parse_line(line) {
-                    if pl.id_marker.as_deref() == Some(marker.as_str()) {
-                        result.task = Some(task_view_json(&pl, &dest_path, (i + 1) as i64));
-                        break;
-                    }
+                if let Some(pl) = parse_line(line)
+                    && pl.id_marker.as_deref() == Some(marker.as_str())
+                {
+                    result.task = Some(task_view_json(&pl, &dest_path, (i + 1) as i64));
+                    break;
                 }
             }
         }

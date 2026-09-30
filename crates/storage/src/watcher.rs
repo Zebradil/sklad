@@ -157,12 +157,12 @@ pub fn start_watcher(
                         // leave mtime untouched, so this drops them for free
                         // instead of re-parsing and re-writing the index.
                         let path_key = rel_path.to_string_lossy().replace('\\', "/");
-                        if let Some(disk_mtime) = crate::fs_mtime_secs(&abs_path) {
-                            if matches!(index.entity_mtime(&path_key).await, Ok(Some(stored)) if stored == disk_mtime)
-                            {
-                                metrics::counter!("kbmcp_watcher_skipped_total", "kind" => "changed").increment(1);
-                                continue;
-                            }
+                        if let Some(disk_mtime) = crate::fs_mtime_secs(&abs_path)
+                            && matches!(index.entity_mtime(&path_key).await, Ok(Some(stored)) if stored == disk_mtime)
+                        {
+                            metrics::counter!("kbmcp_watcher_skipped_total", "kind" => "changed")
+                                .increment(1);
+                            continue;
                         }
                         match parse_file(&root, &abs_path, &rel_path) {
                             Ok((entity, tasks)) => {

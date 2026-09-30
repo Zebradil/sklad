@@ -101,12 +101,12 @@ pub async fn run(
     // content, then delete the original. Two pipeline calls = two commits.
     let updated_content = updated_content_for_archive.unwrap();
 
-    if !args.dry_run {
-        if let Some(parent) = ctx.root.path().join(&archive_path).parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(error::internal)?;
-        }
+    if !args.dry_run
+        && let Some(parent) = ctx.root.path().join(&archive_path).parent()
+    {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(error::internal)?;
     }
 
     let create_req = WriteRequest {

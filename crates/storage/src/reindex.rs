@@ -35,11 +35,10 @@ pub async fn full_reindex(root: &Root, index: &Index) -> anyhow::Result<Stats> {
                 match result {
                     Ok(entry) => {
                         let path = entry.path().to_path_buf();
-                        if path.is_file() && path.extension().is_some_and(|ext| ext == "md") {
-                            if let Ok(rel) = path.strip_prefix(&root_path) {
+                        if path.is_file() && path.extension().is_some_and(|ext| ext == "md")
+                            && let Ok(rel) = path.strip_prefix(&root_path) {
                                 paths.push((path.clone(), rel.to_path_buf()));
                             }
-                        }
                     }
                     Err(e) => {
                         had_error = true;
@@ -125,10 +124,11 @@ pub async fn reindex_subtree(
             match result {
                 Ok(entry) => {
                     let path = entry.path().to_path_buf();
-                    if path.is_file() && path.extension().is_some_and(|ext| ext == "md") {
-                        if let Ok(rel) = path.strip_prefix(&root_path) {
-                            paths.push((path.clone(), rel.to_path_buf()));
-                        }
+                    if path.is_file()
+                        && path.extension().is_some_and(|ext| ext == "md")
+                        && let Ok(rel) = path.strip_prefix(&root_path)
+                    {
+                        paths.push((path.clone(), rel.to_path_buf()));
                     }
                 }
                 Err(e) => {
@@ -147,11 +147,10 @@ pub async fn reindex_subtree(
         // only a stat + index lookup here instead of a full parse + upsert —
         // which keeps spurious directory notifications from re-indexing the KB.
         let path_key = rel_path.to_string_lossy().replace('\\', "/");
-        if let Some(disk_mtime) = crate::fs_mtime_secs(abs_path) {
-            if matches!(index.entity_mtime(&path_key).await, Ok(Some(stored)) if stored == disk_mtime)
-            {
-                continue;
-            }
+        if let Some(disk_mtime) = crate::fs_mtime_secs(abs_path)
+            && matches!(index.entity_mtime(&path_key).await, Ok(Some(stored)) if stored == disk_mtime)
+        {
+            continue;
         }
         match parse_file(root, abs_path, rel_path) {
             Ok((entity, tasks)) => {

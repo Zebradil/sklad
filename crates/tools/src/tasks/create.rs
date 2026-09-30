@@ -145,11 +145,11 @@ pub async fn run(
         let abs = ctx.root.path().join(&path);
         if let Ok(content) = tokio::fs::read_to_string(&abs).await {
             for (i, line) in content.lines().enumerate() {
-                if let Some(pl) = parse_line(line) {
-                    if pl.id_marker.as_deref() == Some(&id) {
-                        task_json = task_view_json(&pl, &path, (i + 1) as i64);
-                        break;
-                    }
+                if let Some(pl) = parse_line(line)
+                    && pl.id_marker.as_deref() == Some(&id)
+                {
+                    task_json = task_view_json(&pl, &path, (i + 1) as i64);
+                    break;
                 }
             }
         }

@@ -22,7 +22,7 @@ fn blob_sha(bytes: &[u8]) -> String {
     let mut hasher = Sha1::new();
     hasher.update(header.as_bytes());
     hasher.update(bytes);
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }
 
 impl Root {
@@ -100,10 +100,10 @@ impl Root {
         }
         let base = rel.strip_suffix(".md").unwrap_or(rel);
         for candidate in [format!("{base}.md"), format!("{base}/index.md")] {
-            if let Ok(abs) = self.resolve(&candidate) {
-                if abs.is_file() {
-                    return Some(candidate);
-                }
+            if let Ok(abs) = self.resolve(&candidate)
+                && abs.is_file()
+            {
+                return Some(candidate);
             }
         }
         None

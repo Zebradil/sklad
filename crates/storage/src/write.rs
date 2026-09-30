@@ -923,12 +923,11 @@ impl WritePipeline {
         // Step 4: optimistic-concurrency check.
         if let (Some(expected), Some(actual)) =
             (req.expected_sha.as_deref(), current_sha.as_deref())
+            && expected != actual
         {
-            if expected != actual {
-                return Err(WriteError::Conflict {
-                    current_sha: actual.to_owned(),
-                });
-            }
+            return Err(WriteError::Conflict {
+                current_sha: actual.to_owned(),
+            });
         }
 
         // Step 5: apply mutation.
@@ -1091,10 +1090,10 @@ impl WritePipeline {
                         }
                         _ => WriteError::Internal(e.to_string()),
                     })?;
-                    if let Some(parent) = abs_path.parent() {
-                        if let Ok(dir) = std::fs::File::open(parent) {
-                            let _ = dir.sync_all();
-                        }
+                    if let Some(parent) = abs_path.parent()
+                        && let Ok(dir) = std::fs::File::open(parent)
+                    {
+                        let _ = dir.sync_all();
                     }
                 } else {
                     // Use a collision-resistant suffix: monotonic process counter +
@@ -1131,19 +1130,17 @@ impl WritePipeline {
                     };
                     // Preserve mode bits from the pre-existing file on updates so that
                     // a rename onto a new inode doesn't silently reset custom permissions.
-                    if had_current {
-                        if let Ok(meta) = std::fs::metadata(&abs_path) {
-                            let _ = std::fs::set_permissions(&tmp_path, meta.permissions());
-                        }
+                    if had_current && let Ok(meta) = std::fs::metadata(&abs_path) {
+                        let _ = std::fs::set_permissions(&tmp_path, meta.permissions());
                     }
                     if let Err(e) = std::fs::rename(&tmp_path, &abs_path) {
                         let _ = std::fs::remove_file(&tmp_path);
                         return Err(WriteError::Internal(format!("atomic rename failed: {e}")));
                     }
-                    if let Some(parent) = abs_path.parent() {
-                        if let Ok(dir) = std::fs::File::open(parent) {
-                            let _ = dir.sync_all();
-                        }
+                    if let Some(parent) = abs_path.parent()
+                        && let Ok(dir) = std::fs::File::open(parent)
+                    {
+                        let _ = dir.sync_all();
                     }
                 }
 
@@ -1534,12 +1531,11 @@ fn write_no_follow(
                 let rename_result = std::fs::rename(&tmp_path, path).inspect_err(|_| {
                     let _ = std::fs::remove_file(&tmp_path);
                 });
-                if rename_result.is_ok() {
-                    if let Some(parent) = path.parent() {
-                        if let Ok(dir) = std::fs::File::open(parent) {
-                            let _ = dir.sync_all();
-                        }
-                    }
+                if rename_result.is_ok()
+                    && let Some(parent) = path.parent()
+                    && let Ok(dir) = std::fs::File::open(parent)
+                {
+                    let _ = dir.sync_all();
                 }
                 return rename_result;
             }

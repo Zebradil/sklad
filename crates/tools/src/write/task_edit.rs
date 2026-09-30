@@ -139,10 +139,10 @@ fn priority_emoji(p: Priority) -> &'static str {
 /// Find the 1-based line number of the task whose `🆔 <marker>` matches.
 pub fn find_line_by_marker(content: &str, marker: &str) -> Option<(usize, TaskLine)> {
     for (i, line) in content.lines().enumerate() {
-        if let Some(parsed) = parse_line(line) {
-            if parsed.id_marker.as_deref() == Some(marker) {
-                return Some((i + 1, parsed));
-            }
+        if let Some(parsed) = parse_line(line)
+            && parsed.id_marker.as_deref() == Some(marker)
+        {
+            return Some((i + 1, parsed));
         }
     }
     None

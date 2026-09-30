@@ -4,7 +4,7 @@ const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 
 pub fn nanoid12() -> Result<String, getrandom::Error> {
     let mut buf = [0u8; 12];
-    getrandom::getrandom(&mut buf)?;
+    getrandom::fill(&mut buf)?;
     let mut out = String::with_capacity(12);
     for &b in &buf {
         out.push(ALPHABET[(b as usize) & 0b1_1111] as char);

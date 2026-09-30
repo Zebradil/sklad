@@ -72,19 +72,19 @@ pub async fn metadata(State(body): State<MetadataBody>, headers: HeaderMap) -> R
     // compliant client that sends multiple ETags or our strong tag prefixed
     // with `W/`. Strong-compare each entry against the precomputed strong
     // tag — our document is immutable so we accept the weak form too.
-    if let Some(inm) = headers.get(header::IF_NONE_MATCH) {
-        if if_none_match_matches(inm, &body.etag) {
-            let mut resp = StatusCode::NOT_MODIFIED.into_response();
-            let h = resp.headers_mut();
-            h.insert(header::ETAG, body.etag.clone());
-            // Echo Cache-Control on 304 so intermediaries that gate
-            // freshness on its presence don't immediately re-validate.
-            h.insert(
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("public, max-age=3600"),
-            );
-            return resp;
-        }
+    if let Some(inm) = headers.get(header::IF_NONE_MATCH)
+        && if_none_match_matches(inm, &body.etag)
+    {
+        let mut resp = StatusCode::NOT_MODIFIED.into_response();
+        let h = resp.headers_mut();
+        h.insert(header::ETAG, body.etag.clone());
+        // Echo Cache-Control on 304 so intermediaries that gate
+        // freshness on its presence don't immediately re-validate.
+        h.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=3600"),
+        );
+        return resp;
     }
     // The document is immutable for the lifetime of this process. Allow
     // shared caches (Caddy, CDN, Claude.ai) to hold it for an hour so

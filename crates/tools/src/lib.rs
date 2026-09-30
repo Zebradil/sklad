@@ -707,8 +707,8 @@ impl KbMcpHandler {
 
 #[tool_handler]
 impl ServerHandler for KbMcpHandler {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("kb-mcp", &self.server_version))
             .with_protocol_version(ProtocolVersion::V_2025_03_26)
             .with_instructions(instructions())
@@ -737,18 +737,14 @@ impl ServerHandler for KbMcpHandler {
                 tool
             })
             .collect();
-        Ok(ListToolsResult {
-            tools,
-            next_cursor: None,
-            meta: None,
-        })
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
+    ) -> Result<CallToolResponse, ErrorData> {
         let tool_name = request.name.to_string();
         let metric_tool = metric_tool_label(&tool_name);
         let scope = required_scope(&tool_name);
@@ -862,7 +858,9 @@ impl ServerHandler for KbMcpHandler {
         let duration_ms = (duration_secs * 1000.0) as u64;
 
         let (outcome, error_code) = match &result {
-            Ok(r) if r.is_error.unwrap_or(false) => ("tool_error", None),
+            Ok(CallToolResponse::Complete(r)) if r.is_error.unwrap_or(false) => {
+                ("tool_error", None)
+            }
             Ok(_) => ("success", None),
             Err(e) => match e.code.0 {
                 -32002 => ("conflict", Some(e.code.0)),
@@ -927,17 +925,19 @@ impl ServerHandler for KbMcpHandler {
         // For successful writes, extract commit_sha + path from the structured
         // payload so the audit log has them on the same line.
         let (commit_sha, write_path) = match &result {
-            Ok(r) if !r.is_error.unwrap_or(false) => extract_write_fields(r),
+            Ok(CallToolResponse::Complete(r)) if !r.is_error.unwrap_or(false) => {
+                extract_write_fields(r)
+            }
             _ => (None, None),
         };
 
         // Update last-write tracking for kb_health. Limited to real mutating
         // tools — stubs return not_implemented without touching state, so
         // recording them would make `last_write_outcome` misleading.
-        if WRITE_TOOLS.contains(&tool_name.as_str()) {
-            if let Some(h) = &self.health {
-                h.record_write(&tool_name, outcome);
-            }
+        if WRITE_TOOLS.contains(&tool_name.as_str())
+            && let Some(h) = &self.health
+        {
+            h.record_write(&tool_name, outcome);
         }
 
         tracing::info!(
@@ -1034,7 +1034,7 @@ impl<'a> std::io::Write for HasherWrite<'a> {
 /// 8 hex chars of getrandom; collision risk is irrelevant at the call rate.
 fn generate_request_id() -> String {
     let mut bytes = [0u8; 4];
-    if getrandom::getrandom(&mut bytes).is_err() {
+    if getrandom::fill(&mut bytes).is_err() {
         // Fall back to a process-local counter — never panic in the audit path.
         use std::sync::atomic::{AtomicU64, Ordering};
         static COUNTER: AtomicU64 = AtomicU64::new(0);

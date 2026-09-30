@@ -59,13 +59,14 @@ pub fn parse(input: &str) -> Result<(Frontmatter, String), ParseError> {
 
     // Handle the empty-frontmatter case: "---\n---" where after stripping the
     // opening delimiter the closing "---" is immediately at position 0.
-    if let Some(after_close) = after_open.strip_prefix("---") {
-        if after_close.is_empty() || after_close.starts_with('\n') || after_close.starts_with('\r')
-        {
-            let body = after_close.strip_prefix('\r').unwrap_or(after_close);
-            let body = body.strip_prefix('\n').unwrap_or(body);
-            return Ok((Frontmatter::default(), body.to_owned()));
-        }
+    if let Some(after_close) = after_open.strip_prefix("---")
+        && (after_close.is_empty()
+            || after_close.starts_with('\n')
+            || after_close.starts_with('\r'))
+    {
+        let body = after_close.strip_prefix('\r').unwrap_or(after_close);
+        let body = body.strip_prefix('\n').unwrap_or(body);
+        return Ok((Frontmatter::default(), body.to_owned()));
     }
 
     // Scan for a closing delimiter line that is exactly "---" (no trailing content).

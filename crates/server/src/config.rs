@@ -352,10 +352,10 @@ impl Config {
                 self.oauth.resource_url.as_str(),
                 self.oauth.audience.as_str(),
             ] {
-                if let Some(host) = host_of(url) {
-                    if !hosts.contains(&host) {
-                        hosts.push(host);
-                    }
+                if let Some(host) = host_of(url)
+                    && !hosts.contains(&host)
+                {
+                    hosts.push(host);
                 }
             }
         }

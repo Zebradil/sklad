@@ -6,7 +6,7 @@
 # in the workflow). Runtime is debian-slim (not distroless) because the
 # auto_push pipeline shells out to `git push` over SSH and the healthcheck
 # shells out to `wget`; both need real binaries in the image.
-ARG RUST_VERSION=1.90
+ARG RUST_VERSION=1.98
 
 FROM rust:${RUST_VERSION}-slim-bookworm AS builder
 # git2 uses vendored-openssl, so OpenSSL is built from source: needs full

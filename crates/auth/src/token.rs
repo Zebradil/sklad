@@ -1,6 +1,5 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rand::Rng;
 
 use crate::scope::Scopes;
 
@@ -32,7 +31,7 @@ pub struct IssuedToken {
 
 pub fn generate_token(name: &str, scopes: Scopes) -> Result<IssuedToken, crate::AuthError> {
     let id = generate_id();
-    let secret_bytes: [u8; SECRET_BYTES] = rand::thread_rng().r#gen();
+    let secret_bytes: [u8; SECRET_BYTES] = rand::random();
     let secret = URL_SAFE_NO_PAD.encode(secret_bytes);
     let plaintext = format!("{TOKEN_PREFIX}{id}_{secret}");
     let hash = hash_secret(&secret)?;
@@ -71,8 +70,8 @@ pub fn parse_token(plaintext: &str) -> Option<(&str, &str)> {
 
 pub fn verify_hash(secret: &str, hash: &str) -> bool {
     use argon2::Argon2;
-    use argon2::password_hash::PasswordHash;
     use argon2::password_hash::PasswordVerifier;
+    use argon2::password_hash::phc::PasswordHash;
 
     let Ok(parsed) = PasswordHash::new(hash) else {
         return false;
@@ -85,21 +84,18 @@ pub fn verify_hash(secret: &str, hash: &str) -> bool {
 fn hash_secret(secret: &str) -> Result<String, crate::AuthError> {
     use argon2::Argon2;
     use argon2::password_hash::PasswordHasher;
-    use argon2::password_hash::SaltString;
-    use argon2::password_hash::rand_core::OsRng;
 
-    let salt = SaltString::generate(&mut OsRng);
     Argon2::default()
-        .hash_password(secret.as_bytes(), &salt)
+        .hash_password(secret.as_bytes())
         .map(|h| h.to_string())
         .map_err(|e| crate::AuthError::Internal(format!("hashing failed: {e}")))
 }
 
 fn generate_id() -> String {
-    use rand::Rng;
-    use rand::distributions::Alphanumeric;
+    use rand::RngExt;
+    use rand::distr::Alphanumeric;
 
-    rand::thread_rng()
+    rand::rng()
         .sample_iter(&Alphanumeric)
         .take(ID_LEN)
         .map(char::from)

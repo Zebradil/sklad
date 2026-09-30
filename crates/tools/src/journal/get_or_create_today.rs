@@ -77,12 +77,12 @@ pub async fn run(
     // Ensure parent directories exist on disk before the pipeline tries to
     // resolve the write path (the pipeline canonicalizes the parent, which
     // requires it to exist). Skip for dry-runs to avoid filesystem side-effects.
-    if !args.dry_run {
-        if let Some(parent) = abs.parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(error::internal)?;
-        }
+    if !args.dry_run
+        && let Some(parent) = abs.parent()
+    {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(error::internal)?;
     }
 
     let req = WriteRequest {
@@ -136,10 +136,10 @@ pub(crate) async fn journal_exists(ctx: &WriteCtx, date: &str) -> Result<bool, E
     let abs = ctx.root.path().join(&path);
     if abs.exists() {
         let rel = PathBuf::from(&path);
-        if let Ok((entity, tasks)) = kbmcp_storage::parse_file(&ctx.root, &abs, &rel) {
-            if let Err(e) = ctx.index.upsert_entity(&entity, &tasks).await {
-                tracing::warn!(error = %e, path = %path, "failed to index journal file");
-            }
+        if let Ok((entity, tasks)) = kbmcp_storage::parse_file(&ctx.root, &abs, &rel)
+            && let Err(e) = ctx.index.upsert_entity(&entity, &tasks).await
+        {
+            tracing::warn!(error = %e, path = %path, "failed to index journal file");
         }
         return Ok(true);
     }

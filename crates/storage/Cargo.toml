@@ -26,6 +26,7 @@ thiserror = { workspace = true }
 jiff = { workspace = true }
 git2 = { workspace = true }
 fs2 = { workspace = true }
+hex = { workspace = true }
 similar = { workspace = true }
 kbmcp-auth = { workspace = true }
 metrics = { workspace = true }

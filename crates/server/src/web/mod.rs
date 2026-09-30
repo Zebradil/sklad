@@ -56,7 +56,7 @@ pub struct WebState {
 pub fn routes(state: WebState) -> Router {
     Router::new()
         .route("/", get(index_page))
-        .route("/s/:id", get(shared_page))
+        .route("/s/{id}", get(shared_page))
         .fallback_service(get(page).with_state(state.clone()))
         .with_state(state)
 }

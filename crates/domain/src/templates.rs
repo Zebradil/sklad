@@ -96,17 +96,19 @@ pub fn render(input: &str, vars: &HashMap<&str, String>) -> String {
     let bytes = input.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if i + 1 < bytes.len() && bytes[i] == b'{' && bytes[i + 1] == b'{' {
-            if let Some(end_rel) = input[i + 2..].find("}}") {
-                let name = input[i + 2..i + 2 + end_rel].trim();
-                match (vars.get(name), name.strip_prefix("date:")) {
-                    (Some(v), _) => out.push_str(v),
-                    (None, Some(fmt)) => out.push_str(&format_date(fmt, vars)),
-                    (None, None) => out.push_str(&input[i..i + 2 + end_rel + 2]),
-                }
-                i += 2 + end_rel + 2;
-                continue;
+        if i + 1 < bytes.len()
+            && bytes[i] == b'{'
+            && bytes[i + 1] == b'{'
+            && let Some(end_rel) = input[i + 2..].find("}}")
+        {
+            let name = input[i + 2..i + 2 + end_rel].trim();
+            match (vars.get(name), name.strip_prefix("date:")) {
+                (Some(v), _) => out.push_str(v),
+                (None, Some(fmt)) => out.push_str(&format_date(fmt, vars)),
+                (None, None) => out.push_str(&input[i..i + 2 + end_rel + 2]),
             }
+            i += 2 + end_rel + 2;
+            continue;
         }
         let ch = input[i..].chars().next().unwrap();
         out.push(ch);

@@ -214,10 +214,10 @@ impl Repo {
             let oid = oid_res?;
             let commit = self.inner.find_commit(oid)?;
 
-            if let Some(path) = path_filter {
-                if !self.commit_touched_path(&commit, path)? {
-                    continue;
-                }
+            if let Some(path) = path_filter
+                && !self.commit_touched_path(&commit, path)?
+            {
+                continue;
             }
 
             let sha = oid.to_string();

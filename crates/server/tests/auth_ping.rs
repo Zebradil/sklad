@@ -118,10 +118,10 @@ fn parse_response(text: &str) -> Value {
     for line in text.lines() {
         if let Some(data) = line.strip_prefix("data:") {
             let data = data.trim();
-            if !data.is_empty() {
-                if let Ok(v) = serde_json::from_str::<Value>(data) {
-                    return v;
-                }
+            if !data.is_empty()
+                && let Ok(v) = serde_json::from_str::<Value>(data)
+            {
+                return v;
             }
         }
     }

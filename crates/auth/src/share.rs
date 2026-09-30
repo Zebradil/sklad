@@ -13,7 +13,6 @@ use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rand::Rng;
 use sqlx::SqlitePool;
 
 use crate::error::AuthError;
@@ -198,7 +197,7 @@ impl ShareStore {
 }
 
 fn generate_id() -> String {
-    let bytes: [u8; ID_BYTES] = rand::thread_rng().r#gen();
+    let bytes: [u8; ID_BYTES] = rand::random();
     URL_SAFE_NO_PAD.encode(bytes)
 }
 

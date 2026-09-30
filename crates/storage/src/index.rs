@@ -228,7 +228,7 @@ impl Index {
         }
 
         if existing_fts.is_none() || stale {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE VIRTUAL TABLE fts USING fts5(
                     path UNINDEXED,
                     kind UNINDEXED,
@@ -238,7 +238,7 @@ impl Index {
                     tags,
                     tokenize = '{FTS_TOKENIZE}'
                 )"
-            ))
+            )))
             .execute(&self.pool)
             .await?;
         }
@@ -465,7 +465,7 @@ impl Index {
         sql.push_str(" ORDER BY rank LIMIT ?");
         binds.push(limit.to_string());
 
-        let mut q = sqlx::query(&sql);
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
         for b in &binds {
             q = q.bind(b);
         }
@@ -563,7 +563,7 @@ impl Index {
         let fetch_limit = limit.saturating_add(1);
         binds.push(fetch_limit.to_string());
 
-        let mut q = sqlx::query(&sql);
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
         for b in &binds {
             q = q.bind(b);
         }
@@ -695,7 +695,7 @@ impl Index {
         };
         binds.push(limit.to_string());
 
-        let mut q = sqlx::query(&sql);
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
         for b in &binds {
             q = q.bind(b);
         }

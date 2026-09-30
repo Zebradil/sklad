@@ -10,10 +10,10 @@ publish.workspace = true
 description = "Bearer-token + OAuth 2.1 RS auth for kb-mcp."
 
 [dependencies]
-sqlx = { version = "=0.8.6", features = ["runtime-tokio", "sqlite"] }
-argon2 = "=0.5.3"
-rand = "=0.8.7"
-base64 = "=0.22.1"
+sqlx = { version = "=0.9.0", features = ["runtime-tokio", "sqlite"] }
+argon2 = "=0.6.0"
+rand = "=0.10.3"
+base64 = "=0.23.1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
@@ -21,7 +21,7 @@ tokio = { workspace = true }
 jsonwebtoken = { workspace = true }
 reqwest = { workspace = true }
 sha2 = { workspace = true }
-futures-util = "=0.3.33"
+futures-util = "=0.3.34"
 metrics = { workspace = true }
 
 [dev-dependencies]

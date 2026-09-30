@@ -9,10 +9,8 @@ ignore = []
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-skip = [
-    { crate = "windows-sys@0.59.0", reason = "transitive via jiff 0.1.x" },
-    { crate = "wit-bindgen@0.51.0", reason = "transitive via getrandom's wasip3" },
-]
+# Workspace crates are publish = false and reference each other by path.
+allow-wildcard-paths = true
 
 [licenses]
 version = 2

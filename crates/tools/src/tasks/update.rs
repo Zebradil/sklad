@@ -107,11 +107,11 @@ pub async fn run(
         // Find the line.
         let mut hit: Option<(usize, kbmcp_domain::tasks::TaskLine)> = None;
         for (i, line) in content.lines().enumerate() {
-            if let Some(parsed) = parse_line(line) {
-                if parsed.id_marker.as_deref() == Some(id_marker.as_str()) {
-                    hit = Some((i + 1, parsed));
-                    break;
-                }
+            if let Some(parsed) = parse_line(line)
+                && parsed.id_marker.as_deref() == Some(id_marker.as_str())
+            {
+                hit = Some((i + 1, parsed));
+                break;
             }
         }
         let (line_no, mut original) =
@@ -156,11 +156,11 @@ pub async fn run(
         let abs = ctx.root.path().join(&parent_path);
         if let Ok(content) = tokio::fs::read_to_string(&abs).await {
             for (i, line) in content.lines().enumerate() {
-                if let Some(parsed) = parse_line(line) {
-                    if parsed.id_marker.as_deref() == Some(effective_marker.as_str()) {
-                        result.task = Some(task_view_json(&parsed, &parent_path, (i + 1) as i64));
-                        break;
-                    }
+                if let Some(parsed) = parse_line(line)
+                    && parsed.id_marker.as_deref() == Some(effective_marker.as_str())
+                {
+                    result.task = Some(task_view_json(&parsed, &parent_path, (i + 1) as i64));
+                    break;
                 }
             }
         }
@@ -189,10 +189,10 @@ pub(crate) async fn find_task_parent_path(
             continue;
         };
         for line in content.lines() {
-            if let Some(parsed) = parse_line(line) {
-                if parsed.id_marker.as_deref() == Some(marker) {
-                    return Ok(p);
-                }
+            if let Some(parsed) = parse_line(line)
+                && parsed.id_marker.as_deref() == Some(marker)
+            {
+                return Ok(p);
             }
         }
     }
