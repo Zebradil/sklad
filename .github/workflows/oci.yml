@@ -66,12 +66,15 @@ jobs:
           set -euo pipefail
           docker run --rm --entrypoint git "$LOCAL_IMAGE" --version
           docker run --rm --entrypoint ssh "$LOCAL_IMAGE" -V
-          # The image has no shell, so init and the server run as separate
-          # containers sharing a dir, the way the k3s initContainer does.
+          # Init runs as a separate container sharing a dir with the server,
+          # through /bin/sh like the k3s initContainer's bootstrap script.
           # World-writable because the container runs as uid 65532.
           data="$RUNNER_TEMP/kb-smoke"
           mkdir -m 777 "$data"
-          docker run --rm -v "$data:/data" --entrypoint kb-mcp "$LOCAL_IMAGE" init --path /data/kb
+          docker run --rm -v "$data:/data" --entrypoint /bin/sh "$LOCAL_IMAGE" -c '
+            set -eu
+            mkdir -p /data/state && touch /data/state/key && chmod 600 /data/state/key
+            kb-mcp init --path /data/kb'
           docker run -d --name kb-mcp -v "$data:/data" \
             -e KBMCP_LISTEN=0.0.0.0:8080 \
             -e KBMCP_KB_PATH=/data/kb \

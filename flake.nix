@@ -76,6 +76,10 @@
               pkgs.openssh
               # Healthchecks run `wget --spider` against /healthz.
               pkgs.wget
+              # The k3s initContainer runs a `/bin/sh -c` bootstrap script
+              # (cp, chmod, touch, git clone, kb-mcp init).
+              pkgs.bash
+              pkgs.coreutils
               (pkgs.dockerTools.fakeNss.override {
                 extraPasswdLines = [ "nonroot:x:65532:65532:nonroot:/home/nonroot:/bin/false" ];
                 extraGroupLines = [ "nonroot:x:65532:" ];

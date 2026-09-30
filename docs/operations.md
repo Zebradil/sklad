@@ -251,7 +251,7 @@ $EDITOR .env
 > to have no effect.
 
 > **Runtime image (`packages.x86_64-linux.image` in `flake.nix`) carries
-> `git`, `openssh`, `wget`, `cacert` from nixpkgs.** Security fixes for them
+> `git`, `openssh`, `wget`, `cacert`, `bash`, `coreutils` from nixpkgs.** Security fixes for them
 > arrive through `flake.lock` updates; rebuild + redeploy after each one — the
 > `oci.yml` workflow handles the rebuild (push to `main` and on `vX.Y.Z`
 > tags), but stale running containers do not auto-update. Plan a redeploy
