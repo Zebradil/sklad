@@ -52,10 +52,10 @@ sha2 = "=0.10.9"
 hex = "=0.4.3"
 jsonwebtoken = "=9.3.1"
 reqwest = { version = "=0.12.28", default-features = false, features = ["json", "rustls-tls", "stream"] }
-kbmcp-auth = { path = "crates/auth", version = "0.0.1" }
-kbmcp-domain = { path = "crates/domain", version = "0.0.1" }
-kbmcp-storage = { path = "crates/storage", version = "0.0.1" }
-kbmcp-tools = { path = "crates/tools", version = "0.0.1" }
+kbmcp-auth = { path = "crates/auth" }
+kbmcp-domain = { path = "crates/domain" }
+kbmcp-storage = { path = "crates/storage" }
+kbmcp-tools = { path = "crates/tools" }
 
 [profile.release]
 codegen-units = 1

@@ -3,7 +3,7 @@ enabled = true
 # Documentation only — the engine never reads this table (ADR 0012). It records what onboarding
 # concluded about the repository, and why the policy below looks the way it does.
 [risk]
-# release-plz: a release PR on main, merging it tags vX.Y.Z; same shape as release-please.
+# release-please.yml: Conventional Commits drive the release PR, merging it tags vX.Y.Z.
 release_mode      = "release-please"
 # oci.yml pushes `latest` on every main push, but the k3s cluster deploys release tags only.
 deploys_from_main = false
