@@ -18,10 +18,8 @@
 
 services:
   kb-mcp:
-    build:
-      context: ../..
-      dockerfile: deploy/docker/Dockerfile
-    image: kb-mcp:dev
+    # Built from flake.nix, not by compose: `nix build .#image && ./result | docker load`.
+    image: know-mcp:nix
     container_name: kb-mcp
     restart: unless-stopped
     # Allow in-flight `git push` (bounded by GIT_CMD_TIMEOUT=30s in
@@ -76,7 +74,7 @@ services:
     healthcheck:
       # `/healthz` is the real liveness signal added in sub-plan 08 —
       # checks that the HTTP listener is serving, not just that the binary
-      # exists. Requires `wget` in the runtime image (see Dockerfile).
+      # exists. Requires `wget` in the runtime image (see flake.nix).
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 3s

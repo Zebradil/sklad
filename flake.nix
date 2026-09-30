@@ -5,12 +5,15 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    crane.url = "github:ipetkov/crane";
   };
 
   outputs =
     {
+      self,
       nixpkgs,
       rust-overlay,
+      crane,
       ...
     }:
     let
@@ -31,6 +34,87 @@
         );
     in
     {
+      packages = forAllSystems (
+        { pkgs }:
+        let
+          craneLib = (crane.mkLib pkgs).overrideToolchain (
+            p: p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml
+          );
+          commonArgs = {
+            src = craneLib.cleanCargoSource ./.;
+            strictDeps = true;
+            pname = "kbmcp-server";
+            cargoExtraArgs = "-p kbmcp-server";
+            # git2's vendored OpenSSL is built from source by a perl script.
+            nativeBuildInputs = [ pkgs.perl ];
+            # `ci.yml` runs the test suite; the image build doesn't repeat it.
+            doCheck = false;
+          };
+          kbmcp-server = craneLib.buildPackage (
+            commonArgs
+            // {
+              # Dependencies build in their own derivation, so a source-only
+              # change reuses them from the store instead of recompiling.
+              cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+            }
+          );
+        in
+        {
+          inherit kbmcp-server;
+          default = kbmcp-server;
+        }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          image = pkgs.dockerTools.streamLayeredImage {
+            name = "know-mcp";
+            tag = "nix";
+            contents = [
+              kbmcp-server
+              pkgs.cacert
+              # auto_push shells out to `git push` over SSH (the ssh binary
+              # comes from GIT_SSH_COMMAND, so git itself needs no withSsh).
+              pkgs.gitMinimal
+              pkgs.openssh
+              # Healthchecks run `wget --spider` against /healthz.
+              pkgs.wget
+              (pkgs.dockerTools.fakeNss.override {
+                extraPasswdLines = [ "nonroot:x:65532:65532:nonroot:/home/nonroot:/bin/false" ];
+                extraGroupLines = [ "nonroot:x:65532:" ];
+              })
+              # The KB lives on a mounted volume whose dir is typically
+              # root-owned, while the process runs as nonroot. git and libgit2
+              # refuse such "dubious ownership" repos; allowlist all paths.
+              (pkgs.writeTextDir "etc/gitconfig" ''
+                [safe]
+                	directory = *
+              '')
+            ];
+            # /usr/local/bin keeps the paths of the Debian-based image, which
+            # deploy manifests may call by absolute path. HOME must be writable
+            # so git/ssh don't fall back to `/` on a read-only root.
+            fakeRootCommands = ''
+              mkdir -p usr/local/bin home/nonroot tmp
+              ln -s ${kbmcp-server}/bin/kbmcp-server ${kbmcp-server}/bin/kb-mcp usr/local/bin/
+              chown 65532:65532 home/nonroot
+              chmod 1777 tmp
+            '';
+            config = {
+              Entrypoint = [ "/usr/local/bin/kbmcp-server" ];
+              User = "65532:65532";
+              Env = [
+                "PATH=/usr/local/bin:/bin"
+                "HOME=/home/nonroot"
+                "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+              ];
+              ExposedPorts."8080/tcp" = { };
+              Labels = {
+                "org.opencontainers.image.source" = "https://github.com/zebradil/know-mcp";
+                "org.opencontainers.image.revision" = self.rev or "dirty";
+              };
+            };
+          };
+        }
+      );
+
       devShells = forAllSystems (
         { pkgs }:
         {

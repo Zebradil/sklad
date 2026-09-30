@@ -1,11 +1,14 @@
 # Build + publish the production image to the self-hosted Harbor OCI registry
 # (oci.zebradil.dev) for consumption by the myks-homelab k3s cluster.
 #
+# The image is `packages.x86_64-linux.image` from flake.nix: a
+# dockerTools.streamLayeredImage, one layer per store path, so the
+# multi-hundred-MB builder toolchain never reaches the registry (Cloudflare in
+# front of it rejects uploads over 100 MB).
+#
 # Triggers: every push to main (→ sha-<short> + latest) and semver tags
 # vX.Y.Z (→ the version tag). Pull requests that can change the image build
-# it without pushing: CI never builds the Dockerfile, so a base-image or
-# action bump would otherwise stay unchecked until after merge. amd64 only — the k3s nodes are x86_64, and a
-# foreign-arch Rust build under QEMU emulation is prohibitively slow.
+# and smoke-test it without pushing. amd64 only — the k3s nodes are x86_64.
 #
 # Requires repo secrets OCI_REGISTRY_USER / OCI_REGISTRY_PASSWORD (a Harbor
 # robot account with push rights to the `zebradil` project).
@@ -20,21 +23,20 @@ on:
       - "v*"
   pull_request:
     paths:
-      - ".dockerignore"
       - ".github/workflows/oci.yml"
       - "Cargo.lock"
       - "Cargo.toml"
       - "crates/**"
-      - "deploy/docker/Dockerfile"
+      - "flake.lock"
+      - "flake.nix"
       - "rust-toolchain.toml"
   workflow_dispatch:
 
 env:
   REGISTRY: oci.zebradil.dev
-  # Lowercased literal: OCI repo names must be lowercase. metadata-action
-  # lowercases image tags on its own, but the raw cache-to registry ref does
-  # not — `${{ github.repository }}` is `Zebradil/know-mcp` (uppercase Z).
   IMAGE_NAME: zebradil/know-mcp
+  # Name the flake gives the image on `docker load`.
+  LOCAL_IMAGE: know-mcp:nix
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -50,18 +52,41 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Install Nix
+        uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
 
-      - name: Log in to OCI registry
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ secrets.OCI_REGISTRY_USER }}
-          password: ${{ secrets.OCI_REGISTRY_PASSWORD }}
+      - name: Build image
+        run: nix build -L .#packages.x86_64-linux.image
 
-      - name: Extract metadata (tags, labels) for Docker
+      - name: Load image
+        run: ./result | docker load
+
+      - name: Smoke image
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint git "$LOCAL_IMAGE" --version
+          docker run --rm --entrypoint ssh "$LOCAL_IMAGE" -V
+          # The image has no shell, so init and the server run as separate
+          # containers sharing a dir, the way the k3s initContainer does.
+          # World-writable because the container runs as uid 65532.
+          data="$RUNNER_TEMP/kb-smoke"
+          mkdir -m 777 "$data"
+          docker run --rm -v "$data:/data" --entrypoint kb-mcp "$LOCAL_IMAGE" init --path /data/kb
+          docker run -d --name kb-mcp -v "$data:/data" \
+            -e KBMCP_LISTEN=0.0.0.0:8080 \
+            -e KBMCP_KB_PATH=/data/kb \
+            -e KBMCP_AUTH_DB_PATH=/data/auth.sqlite \
+            -e KBMCP_INDEX_DB_PATH=/data/index.sqlite \
+            "$LOCAL_IMAGE"
+          for _ in $(seq 20); do
+            docker exec kb-mcp wget --quiet --tries=1 --spider http://127.0.0.1:8080/healthz && break
+            sleep 1
+          done
+          docker exec kb-mcp wget --quiet --tries=1 --spider http://127.0.0.1:8080/healthz \
+            || { docker logs kb-mcp; exit 1; }
+          docker rm -f kb-mcp
+
+      - name: Extract tags
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
@@ -71,58 +96,21 @@ jobs:
             type=sha
             type=raw,value=latest,enable={{is_default_branch}}
 
-      # --- cargo cache persistence -------------------------------------
-      # BuildKit `--mount=type=cache` dirs are not exported by the registry
-      # layer cache below, so persist them across runs via actions/cache +
-      # buildkit-cache-dance. registry/git are keyed on Cargo.lock (only
-      # re-saved when deps change); target rolls per-commit so the most
-      # recent incremental build is always restored.
-      - name: Cache cargo registry
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Log in to OCI registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
-          path: cargo-registry
-          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-registry-
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.OCI_REGISTRY_USER }}
+          password: ${{ secrets.OCI_REGISTRY_PASSWORD }}
 
-      - name: Cache cargo git
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: cargo-git
-          key: cargo-git-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-git-
-
-      - name: Cache cargo target
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: cargo-target
-          key: cargo-target-${{ github.sha }}
-          restore-keys: cargo-target-
-
-      # Injects the cached host dirs into the build's cache mounts (main)
-      # and extracts them back out afterwards (post). Declared last so its
-      # post-step (extract) runs before the actions/cache saves above.
-      - name: Inject cargo caches into BuildKit
-        uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
-        with:
-          cache-map: |
-            {
-              "cargo-registry": "/usr/local/cargo/registry",
-              "cargo-git": "/usr/local/cargo/git",
-              "cargo-target": "/app/target"
-            }
-
-      - name: Build and push image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/docker/Dockerfile
-          platforms: linux/amd64
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          # No registry layer cache: oci.zebradil.dev is behind Cloudflare,
-          # whose 100 MB upload cap rejects the builder toolchain layer with
-          # a 413. The build speedup comes entirely from the BuildKit cache
-          # mounts above (persisted via buildkit-cache-dance), so a layer
-          # cache would only save the apt-install layer — not worth fighting
-          # the proxy limit for.
+      - name: Push image
+        if: github.event_name != 'pull_request'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r tag; do
+            docker tag "$LOCAL_IMAGE" "$tag"
+            docker push "$tag"
+          done <<<"$TAGS"

@@ -250,9 +250,9 @@ $EDITOR .env
 > **silently ignored** — double-check spelling when a config knob appears
 > to have no effect.
 
-> **Runtime image (`debian:bookworm-slim`) carries `git`, `openssh-client`,
-> `wget`, `ca-certificates`.** Track Debian security advisories for these
-> packages and rebuild + redeploy the image on each release tag — the
+> **Runtime image (`packages.x86_64-linux.image` in `flake.nix`) carries
+> `git`, `openssh`, `wget`, `cacert` from nixpkgs.** Security fixes for them
+> arrive through `flake.lock` updates; rebuild + redeploy after each one — the
 > `oci.yml` workflow handles the rebuild (push to `main` and on `vX.Y.Z`
 > tags), but stale running containers do not auto-update. Plan a redeploy
 > cadence (e.g. monthly, plus immediate on critical CVEs).
@@ -266,7 +266,7 @@ leaves behind. `kb-mcp init` is idempotent and creates whatever is missing (then
 `.gitignore`). Run it once against the mount before bringing the stack up:
 
 ```sh
-docker compose run --rm kb-mcp /kb-mcp init
+docker compose run --rm --entrypoint kb-mcp kb-mcp init --path /data/know
 ```
 
 A freshly cloned KB that predates this tooling only gains the sidecar `.gitignore` entries and
@@ -275,7 +275,10 @@ startup listing the unmet requirements.
 
 ### 6. Bring it up
 
+Build the image and load it into Docker as `know-mcp:nix` (needs Nix on an x86_64-linux host):
+
 ```sh
+nix build .#image && ./result | docker load
 docker compose up -d kb-mcp logto-db logto caddy
 docker compose logs -f caddy   # watch ACME issuance
 ```
@@ -328,7 +331,7 @@ required directories (`journal/ projects/ inbox/ templates/`), or the
 refuses to `git init` silently.
 
 Fix: run `kb-mcp init` against the KB path
-(`docker compose run --rm kb-mcp /kb-mcp init`). Idempotent — safe to re-run.
+(`docker compose run --rm --entrypoint kb-mcp kb-mcp init --path /data/know`). Idempotent — safe to re-run.
 
 ### "stale index"
 
