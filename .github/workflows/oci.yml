@@ -20,16 +20,16 @@ on:
     branches:
       - main
     tags:
-      - "v*"
+      - 'v*'
   pull_request:
     paths:
-      - ".github/workflows/oci.yml"
-      - "Cargo.lock"
-      - "Cargo.toml"
-      - "crates/**"
-      - "flake.lock"
-      - "flake.nix"
-      - "rust-toolchain.toml"
+      - '.github/workflows/oci.yml'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'crates/**'
+      - 'flake.lock'
+      - 'flake.nix'
+      - 'rust-toolchain.toml'
   workflow_dispatch:
 
 env:
@@ -62,9 +62,6 @@ jobs:
       - name: Set up Nix
         uses: zebradil/nix-ci/.github/actions/setup-nix@7829936710b2f33bff696c2e8bba9c52bbbc030c # v1.2.0
         with:
-          # Binary cache, read side: public HTTPS, so no secrets needed.
-          extra-substituters: ${{ vars.NIX_CACHE_URL }}
-          extra-trusted-public-keys: ${{ vars.NIX_CACHE_PUBLIC_KEY }}
           signing-key: ${{ env.PUSH_TO_CACHE == 'true' && secrets.CACHE_SIGNING_KEY || '' }}
 
       # Only legacyPackages.<system>.public-cache is pushed: this repository is
