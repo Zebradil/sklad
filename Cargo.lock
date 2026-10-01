@@ -1692,7 +1692,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-auth"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -1711,7 +1711,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-domain"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "jiff",
  "once_cell",
@@ -1729,7 +1729,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-server"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1766,7 +1766,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-storage"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "fs2",
@@ -1794,7 +1794,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-tools"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "getrandom 0.4.3",
  "git2",
