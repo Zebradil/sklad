@@ -37,6 +37,13 @@ env:
   IMAGE_NAME: zebradil/know-mcp
   # Name the flake gives the image on `docker load`.
   LOCAL_IMAGE: know-mcp:nix
+  # Publish the dependency build to the binary cache from PRs too, so a
+  # dependency bump compiled on its PR is a cache hit on main after merge.
+  # Fork PRs get no secrets and so never push. Off until the cache secrets
+  # exist, because an unsigned push would be useless to every consumer.
+  PUSH_TO_CACHE: >-
+    ${{ secrets.CACHE_SIGNING_KEY != ''
+        && secrets.AWS_ACCESS_KEY_ID != '' }}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -52,8 +59,39 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Nix
-        uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+      - name: Set up Nix
+        uses: zebradil/nix-ci/.github/actions/setup-nix@97a2729c1f60ab655cff974c9e861916e9b03712 # v1.1.0
+        with:
+          # Binary cache, read side: public HTTPS, so no secrets needed.
+          extra-substituters: ${{ vars.NIX_CACHE_URL }}
+          extra-trusted-public-keys: ${{ vars.NIX_CACHE_PUBLIC_KEY }}
+          signing-key: ${{ env.PUSH_TO_CACHE == 'true' && secrets.CACHE_SIGNING_KEY || '' }}
+
+      # Only legacyPackages.<system>.public-cache is pushed: this repository is
+      # private and the cache is publicly readable (see flake.nix).
+      - name: Build and cache dependencies
+        id: deps
+        uses: zebradil/nix-ci/.github/actions/build@97a2729c1f60ab655cff974c9e861916e9b03712 # v1.1.0
+        with:
+          attr: legacyPackages.x86_64-linux.public-cache
+          cache-s3-url: ${{ env.PUSH_TO_CACHE == 'true' && vars.CACHE_S3_URL || '' }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+      # Without a generation manifest the pushed paths are invisible to
+      # kasha's retention and swept after the 24h grace window. Best-effort:
+      # a broken cache must slow CI down, never fail it.
+      - name: Publish kasha manifest
+        if: env.PUSH_TO_CACHE == 'true' && steps.deps.outputs.paths-file != ''
+        continue-on-error: true
+        uses: zebradil/kasha/.github/actions/emit-manifest@edac113d6713181f488d95a20f452e56793a403b # v0.4.0
+        with:
+          flake: know-mcp
+          paths-file: ${{ steps.deps.outputs.paths-file }}
+          attr: public-cache-x86_64-linux
+          s3-url: ${{ vars.CACHE_S3_URL }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
 
       - name: Build image
         run: nix build -L .#packages.x86_64-linux.image

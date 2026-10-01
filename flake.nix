@@ -50,17 +50,14 @@
             # `ci.yml` runs the test suite; the image build doesn't repeat it.
             doCheck = false;
           };
-          kbmcp-server = craneLib.buildPackage (
-            commonArgs
-            // {
-              # Dependencies build in their own derivation, so a source-only
-              # change reuses them from the store instead of recompiling.
-              cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-            }
-          );
+          # Dependencies build in their own derivation, so a source-only change
+          # reuses them from the store (or the binary cache) instead of
+          # recompiling.
+          kbmcp-server-deps = craneLib.buildDepsOnly commonArgs;
+          kbmcp-server = craneLib.buildPackage (commonArgs // { cargoArtifacts = kbmcp-server-deps; });
         in
         {
-          inherit kbmcp-server;
+          inherit kbmcp-server kbmcp-server-deps;
           default = kbmcp-server;
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
@@ -116,6 +113,16 @@
               };
             };
           };
+        }
+      );
+
+      # What CI publishes to the public binary cache (znix.zebradil.dev). This
+      # repository is private, so it holds only the dependency build: compiled
+      # third-party crates and their public sources, never workspace code.
+      legacyPackages = forAllSystems (
+        { pkgs }:
+        {
+          public-cache = { inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) kbmcp-server-deps; };
         }
       );
 
