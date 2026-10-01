@@ -13,7 +13,7 @@
 # Requires repo secrets OCI_REGISTRY_USER / OCI_REGISTRY_PASSWORD (a Harbor
 # robot account with push rights to the `zebradil` project).
 
-name: oci
+name: OCI image
 
 on:
   push:
@@ -56,7 +56,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Checkout
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Nix
@@ -96,7 +96,7 @@ jobs:
       - name: Load image
         run: ./result | docker load
 
-      - name: Smoke image
+      - name: Smoke-test image
         run: |
           set -euo pipefail
           docker run --rm --entrypoint git "$LOCAL_IMAGE" --version
@@ -124,7 +124,7 @@ jobs:
             || { docker logs kb-mcp; exit 1; }
           docker rm -f kb-mcp
 
-      - name: Extract tags
+      - name: Compute image tags
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:

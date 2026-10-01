@@ -1,4 +1,4 @@
-name: release-please
+name: Release
 
 # release-please maintains a release PR from Conventional Commits; merging it bumps the workspace
 # version (Cargo.toml, Cargo.lock), updates CHANGELOG.md and tags vX.Y.Z, which oci.yml builds
@@ -27,15 +27,18 @@ permissions:
 
 jobs:
   release-please:
+    name: Maintain release PR
     runs-on: ubuntu-slim
     steps:
-      - uses: octo-sts/action@f603d3be9d8dd9871a265776e625a27b00effe05 # v1.1.1
+      - name: Exchange OIDC token for GitHub token
+        uses: octo-sts/action@f603d3be9d8dd9871a265776e625a27b00effe05 # v1.1.1
         id: sts
         with:
           domain: sts.zebradil.dev
           scope: ${{ github.repository_owner }}
           identity: release-please
 
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+      - name: Update release PR or tag release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
           token: ${{ steps.sts.outputs.token }}

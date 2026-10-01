@@ -11,7 +11,7 @@
 # Nothing is pushed to the binary cache: the diff target's closure contains the binary, and this
 # repository is private while the cache is publicly readable.
 
-name: flake-update
+name: Update flake.lock
 
 on:
   schedule:
@@ -27,6 +27,7 @@ concurrency:
 
 jobs:
   pr:
+    name: Open flake.lock update PR
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -35,7 +36,8 @@ jobs:
       pull-requests: write
     steps:
       # Before checkout, so actions/checkout bakes the push credentials into the git remote.
-      - uses: octo-sts/action@f603d3be9d8dd9871a265776e625a27b00effe05 # v1.1.1
+      - name: Exchange OIDC token for GitHub token
+        uses: octo-sts/action@f603d3be9d8dd9871a265776e625a27b00effe05 # v1.1.1
         id: sts
         continue-on-error: true
         with:
@@ -43,12 +45,15 @@ jobs:
           scope: ${{ github.repository_owner }}
           identity: flake-update
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.sts.outputs.token || github.token }}
 
-      - uses: zebradil/nix-ci/.github/actions/setup-nix@7829936710b2f33bff696c2e8bba9c52bbbc030c # v1.2.0
-      - uses: zebradil/nix-ci/.github/actions/update-lock-pr@7829936710b2f33bff696c2e8bba9c52bbbc030c # v1.2.0
+      - name: Set up Nix
+        uses: zebradil/nix-ci/.github/actions/setup-nix@7829936710b2f33bff696c2e8bba9c52bbbc030c # v1.2.0
+      - name: Update flake.lock and open PR
+        uses: zebradil/nix-ci/.github/actions/update-lock-pr@7829936710b2f33bff696c2e8bba9c52bbbc030c # v1.2.0
         with:
           token: ${{ steps.sts.outputs.token || github.token }}
           has-app-token: ${{ steps.sts.outputs.token != '' }}
