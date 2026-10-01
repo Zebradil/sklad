@@ -252,7 +252,8 @@ $EDITOR .env
 
 > **Runtime image (`packages.x86_64-linux.image` in `flake.nix`) carries
 > `git`, `openssh`, `wget`, `cacert`, `bash`, `coreutils` from nixpkgs.** Security fixes for them
-> arrive through `flake.lock` updates; rebuild + redeploy after each one — the
+> arrive through `flake.lock` updates (the weekly `flake-update` workflow opens
+> them as PRs); rebuild + redeploy after each one — the
 > `oci.yml` workflow handles the rebuild (push to `main` and on `vX.Y.Z`
 > tags), but stale running containers do not auto-update. Plan a redeploy
 > cadence (e.g. monthly, plus immediate on critical CVEs).
