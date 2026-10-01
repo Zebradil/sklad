@@ -47,12 +47,12 @@ jobs:
         with:
           token: ${{ steps.sts.outputs.token || github.token }}
 
-      - uses: zebradil/nix-ci/.github/actions/setup-nix@97a2729c1f60ab655cff974c9e861916e9b03712 # v1.1.0
+      - uses: zebradil/nix-ci/.github/actions/setup-nix@7829936710b2f33bff696c2e8bba9c52bbbc030c # v1.2.0
         with:
           extra-substituters: ${{ vars.NIX_CACHE_URL }}
           extra-trusted-public-keys: ${{ vars.NIX_CACHE_PUBLIC_KEY }}
 
-      - uses: zebradil/nix-ci/.github/actions/update-lock-pr@97a2729c1f60ab655cff974c9e861916e9b03712 # v1.1.0
+      - uses: zebradil/nix-ci/.github/actions/update-lock-pr@7829936710b2f33bff696c2e8bba9c52bbbc030c # v1.2.0
         with:
           token: ${{ steps.sts.outputs.token || github.token }}
           has-app-token: ${{ steps.sts.outputs.token != '' }}
