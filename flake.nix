@@ -40,8 +40,12 @@
           craneLib = (crane.mkLib pkgs).overrideToolchain (
             p: p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml
           );
+          src = craneLib.cleanCargoSource ./.;
           commonArgs = {
-            src = craneLib.cleanCargoSource ./.;
+            inherit src;
+            # Explicit, so neither derivation reads Cargo.lock from the dummy
+            # source below (import-from-derivation).
+            cargoVendorDir = craneLib.vendorCargoDeps { inherit src; };
             strictDeps = true;
             pname = "kbmcp-server";
             cargoExtraArgs = "-p kbmcp-server";
@@ -53,14 +57,54 @@
           # Dependencies build in their own derivation, so a source-only change
           # reuses them from the store (or the binary cache) instead of
           # recompiling.
-          kbmcp-server-deps = craneLib.buildDepsOnly commonArgs;
+          #
+          # Every release bumps the workspace version in Cargo.toml and in the
+          # workspace crates' Cargo.lock entries, which would change this
+          # derivation's hash and miss the cache. So it builds from manifests
+          # with that version pinned to 0.0.0, rewritten at evaluation time so
+          # nothing else about the bump reaches the derivation.
+          version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+          # Workspace crates are the lock entries without a `source`.
+          lockEntry = v: p: "name = \"${p.name}\"\nversion = \"${v}\"";
+          members =
+            builtins.filter (p: !(p ? source))
+              (builtins.fromTOML (builtins.readFile ./Cargo.lock)).package;
+          pinnedCargoLock = pkgs.writeText "Cargo.lock" (
+            builtins.replaceStrings (map (lockEntry version) members) (map (lockEntry "0.0.0") members) (
+              builtins.readFile ./Cargo.lock
+            )
+          );
+          pinnedCargoToml = craneLib.writeTOML "Cargo.toml" (
+            pkgs.lib.recursiveUpdate (craneLib.cleanCargoToml { cargoToml = ./Cargo.toml; }) {
+              workspace.package.version = "0.0.0";
+            }
+          );
+          kbmcp-server-deps = craneLib.buildDepsOnly (
+            commonArgs
+            // {
+              version = "0.0.0";
+              dummySrc = craneLib.mkDummySrc {
+                src = pkgs.lib.cleanSourceWith {
+                  inherit src;
+                  filter =
+                    path: _:
+                    !builtins.elem path [
+                      (toString ./Cargo.toml)
+                      (toString ./Cargo.lock)
+                    ];
+                };
+                cargoLock = pinnedCargoLock;
+                extraDummyScript = "cp ${pinnedCargoToml} $out/Cargo.toml";
+              };
+            }
+          );
           kbmcp-server = craneLib.buildPackage (commonArgs // { cargoArtifacts = kbmcp-server-deps; });
         in
         {
           inherit kbmcp-server kbmcp-server-deps;
           default = kbmcp-server;
         }
-        // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           image = pkgs.dockerTools.streamLayeredImage {
             name = "know-mcp";
             tag = "nix";
