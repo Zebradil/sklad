@@ -5,7 +5,7 @@ use kbmcp_domain::entity::{Entity, Kind};
 use kbmcp_domain::frontmatter::Frontmatter;
 use kbmcp_storage::fs::Root;
 use kbmcp_storage::index::Index;
-use kbmcp_storage::reindex::{full_reindex, reindex_subtree};
+use kbmcp_storage::reindex::{full_reindex, markdown_pages, reindex_subtree};
 
 fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/know-mini")
@@ -527,4 +527,14 @@ async fn captured_desc_cursor_pagination() {
     assert_eq!(page3.items.len(), 1);
     assert_eq!(page3.items[0].path, "reference/c-null-c.md");
     assert!(page3.next_cursor.is_none());
+}
+
+#[test]
+fn markdown_pages_lists_sorted_vault_paths() {
+    let pages = markdown_pages(&fixture_path());
+
+    assert_eq!(pages.len(), 8, "{pages:?}");
+    assert!(pages.is_sorted(), "{pages:?}");
+    assert_eq!(pages[0], "areas/health.md");
+    assert!(pages.contains(&"journal/2026/05/2026-05-14.md".to_owned()));
 }

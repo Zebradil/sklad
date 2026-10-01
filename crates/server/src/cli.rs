@@ -59,8 +59,9 @@ enum TokenAction {
 enum ShareAction {
     /// Mint a share link for one page
     Create {
-        /// Vault path of the page, with or without `.md`
-        path: String,
+        /// Vault path of the page, with or without `.md`. Omit to pick the
+        /// page from an interactive list.
+        path: Option<String>,
         /// Free-text note recorded with the link (who it went to and why)
         #[arg(long)]
         label: Option<String>,
@@ -105,6 +106,10 @@ async fn main() -> anyhow::Result<()> {
             match action {
                 ShareAction::Create { path, label } => {
                     let root = Root::new(config.kb_path.clone())?;
+                    let path = match path {
+                        Some(path) => path,
+                        None => pick_page(&root)?,
+                    };
                     cmd_share_create(
                         &store,
                         &root,
@@ -246,6 +251,28 @@ async fn cmd_share_create(
     println!();
     println!("  URL:   {}", share_url(&record, base_url));
     Ok(())
+}
+
+/// Fuzzy-select one page of the vault on the terminal.
+fn pick_page(root: &Root) -> anyhow::Result<String> {
+    use std::io::IsTerminal;
+
+    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+        anyhow::bail!(
+            "no page path given and no terminal to pick one; pass the path as an argument"
+        );
+    }
+    let pages = kbmcp_storage::reindex::markdown_pages(root.path());
+    if pages.is_empty() {
+        anyhow::bail!("no Markdown pages inside {}", root.path().display());
+    }
+    let chosen = dialoguer::FuzzySelect::new()
+        .with_prompt("Page to share")
+        .items(&pages)
+        .max_length(15)
+        .interact_opt()?
+        .ok_or_else(|| anyhow::anyhow!("no page selected"))?;
+    Ok(pages[chosen].clone())
 }
 
 async fn cmd_share_list(

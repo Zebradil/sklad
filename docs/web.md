@@ -62,6 +62,7 @@ Mint through the surfaces that already carry authentication — the MCP tools
 
 ```sh
 kb-mcp share create reference/books/rust-book --label "sent to Jane"
+kb-mcp share create --label "sent to Jane"   # pick the page from a fuzzy list
 kb-mcp share list [--include-revoked]
 kb-mcp share revoke <id>
 ```

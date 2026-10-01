@@ -19,6 +19,23 @@ fn walk_filter(e: &ignore::DirEntry) -> bool {
     ) && !name.starts_with('.')
 }
 
+/// Vault-relative paths of every `.md` file under `root`, sorted, with `/`
+/// separators. Skips the same hidden and tooling directories as reindexing.
+pub fn markdown_pages(root: &Path) -> Vec<String> {
+    let mut pages: Vec<String> = WalkBuilder::new(root)
+        .filter_entry(walk_filter)
+        .build()
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_file() && e.path().extension().is_some_and(|ext| ext == "md"))
+        .filter_map(|e| {
+            let rel = e.path().strip_prefix(root).ok()?;
+            Some(rel.to_string_lossy().replace('\\', "/"))
+        })
+        .collect();
+    pages.sort();
+    pages
+}
+
 pub async fn full_reindex(root: &Root, index: &Index) -> anyhow::Result<Stats> {
     let start = Instant::now();
     let root_path = root.path().to_path_buf();
