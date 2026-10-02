@@ -30,7 +30,7 @@ use maud::{DOCTYPE, Markup, PreEscaped, html};
 use serde::Deserialize;
 
 use nav::{Entry, search_form, sidebar};
-use render::{Tier, first_heading, link_map, markdown_to_html, url_path_of};
+use render::{HIGHLIGHT_CSS, Tier, first_heading, link_map, markdown_to_html, url_path_of};
 
 /// Ceiling on the notes loaded for the sidebar.
 ///
@@ -397,9 +397,11 @@ fn share_failure(reason: &'static str) {
 /// there is nothing extra to ship in the image or cache-bust.
 const STYLE: &str = r#"
 :root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc; --muted: #666; --rule: #e2e2df; --link: #0b57d0; --side: #f6f6f4; }
+:root[data-theme=light] { color-scheme: light; }
 @media (prefers-color-scheme: dark) {
-  :root { --fg: #e6e6e3; --bg: #16181a; --muted: #9a9a95; --rule: #2e3134; --link: #8ab4f8; --side: #1c1f22; }
+  :root:not([data-theme=light]) { --fg: #e6e6e3; --bg: #16181a; --muted: #9a9a95; --rule: #2e3134; --link: #8ab4f8; --side: #1c1f22; }
 }
+:root[data-theme=dark] { color-scheme: dark; --fg: #e6e6e3; --bg: #16181a; --muted: #9a9a95; --rule: #2e3134; --link: #8ab4f8; --side: #1c1f22; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg);
   font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; overflow-wrap: break-word; }
@@ -446,12 +448,50 @@ footer { margin-top: 4rem; padding-top: 1rem; border-top: 1px solid var(--rule);
 .sidebar a:hover { text-decoration: underline; }
 .sidebar a[aria-current] { color: var(--link); font-weight: 600; }
 .menu-link { display: none; }
+:root[data-wide] main { max-width: none; }
+.controls { display: flex; gap: 0.4rem; margin-bottom: 0.75rem; }
+.controls button { flex: 1; padding: 0.2rem 0.4rem; font: inherit; font-size: 0.8rem; color: var(--muted); background: transparent;
+  border: 1px solid var(--rule); border-radius: 6px; cursor: pointer; }
+.controls button[aria-pressed=true] { color: var(--fg); border-color: var(--muted); }
 @media (max-width: 50rem) {
   .layout { display: block; }
   .sidebar { position: static; height: auto; border-right: 0; border-top: 1px solid var(--rule); }
   .menu-link { display: inline-block; margin-bottom: 1rem; font-size: 0.9rem; }
 }
 "#;
+
+/// Owner-tier display preferences live in `localStorage` and surface as
+/// attributes on `<html>`: `data-theme` (absent = follow the OS) and
+/// `data-wide`. Storage can be unavailable (private windows), hence the
+/// `try`s: the page then simply follows the defaults.
+const APPLY_PREFS: &str = "try{const d=document.documentElement,t=localStorage.getItem('theme');\
+if(t)d.dataset.theme=t;if(localStorage.getItem('wide'))d.dataset.wide=''}catch(e){}";
+
+/// Wires the sidebar's buttons, which stay `hidden` without JavaScript.
+const CONTROLS: &str = r#"(() => {
+  const root = document.documentElement;
+  const theme = document.getElementById('theme-toggle');
+  const wide = document.getElementById('wide-toggle');
+  const store = (key, value) => {
+    try { value ? localStorage.setItem(key, value) : localStorage.removeItem(key); } catch (e) {}
+  };
+  const sync = () => {
+    theme.textContent = 'Theme: ' + (root.dataset.theme || 'auto');
+    wide.setAttribute('aria-pressed', root.hasAttribute('data-wide'));
+  };
+  theme.onclick = () => {
+    const next = { light: 'dark', dark: '' }[root.dataset.theme] ?? 'light';
+    if (next) root.dataset.theme = next; else delete root.dataset.theme;
+    store('theme', next);
+    sync();
+  };
+  wide.onclick = () => {
+    store('wide', root.toggleAttribute('data-wide') ? '1' : '');
+    sync();
+  };
+  theme.hidden = wide.hidden = false;
+  sync();
+})();"#;
 
 /// Owner pages pass the sidebar; the share tier passes `None` and gets a bare
 /// single column with no way into the rest of the vault.
@@ -475,11 +515,17 @@ fn shell(title: &str, body: Markup, footer: Option<Markup>, nav: Option<Markup>)
                 // URLs must not put the note into an index.
                 meta name="robots" content="noindex, nofollow";
                 title { (title) }
-                style { (PreEscaped(STYLE)) }
+                style { (PreEscaped(STYLE)) (PreEscaped(HIGHLIGHT_CSS.as_str())) }
+                // Before first paint, so a stored choice never flashes the
+                // other theme.
+                @if nav.is_some() { script { (PreEscaped(APPLY_PREFS)) } }
             }
             body {
                 @match nav {
-                    Some(nav) => div ."layout" { (main) (nav) },
+                    Some(nav) => {
+                        div ."layout" { (main) (nav) }
+                        script { (PreEscaped(CONTROLS)) }
+                    },
                     None => (main),
                 }
             }

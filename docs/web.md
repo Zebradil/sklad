@@ -45,6 +45,11 @@ external hostname, and without it a minted link has no URL to send.
 - `/` shows a search box, active projects, and open tasks that are overdue or
   due within the next 7 days. "Today" follows `journal_tz`.
 - `/search?q=` runs the same full-text search as `kb_search`.
+- The sidebar has a theme switch (auto, light, dark; auto follows the OS) and
+  a "Wide" switch that drops the content width limit. Both are remembered per
+  browser in `localStorage`.
+- Fenced code blocks are highlighted server-side (both tiers) when the fence
+  names a known language; colours follow the active theme.
 - `/<vault path>` mirrors the vault: `/reference/nix/build-from-drv-path`
   serves `reference/nix/build-from-drv-path.md`, and a directory-form entity
   serves its `index.md`. The `.md` suffix is accepted too.
@@ -114,6 +119,6 @@ every link as well as every token.** The registry is deliberately kept out of
 
 Public (indexable) pages, roles, path allow/denylists, link expiry, signed or
 stateless tokens, editing from the browser, backlinks, tag browsing,
-attachments, dataview evaluation, sitemaps, OpenGraph tags, feeds, themes, and
+attachments, dataview evaluation, sitemaps, OpenGraph tags, feeds, and
 `archive/` in the sidebar (archived notes are not indexed). The share tier
 never gets the sidebar or search.

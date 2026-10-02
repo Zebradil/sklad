@@ -104,6 +104,10 @@ pub fn sidebar(entries: &[Entry], current: &str) -> Markup {
     html! {
         nav #nav ."sidebar" aria-label="Knowledge base" {
             a ."home" href="/" { "Knowledge base" }
+            div ."controls" {
+                button #theme-toggle type="button" hidden { "Theme: auto" }
+                button #wide-toggle type="button" aria-pressed="false" hidden { "Wide" }
+            }
             (search_form(""))
             @for (dir, label) in SECTIONS {
                 @if let Some(section) = root.children.get(dir) {

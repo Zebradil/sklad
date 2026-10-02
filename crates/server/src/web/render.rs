@@ -6,11 +6,18 @@
 //! escaped (`render.unsafe_` stays off), so note content can never inject
 //! markup into the page.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::LazyLock;
 
+use comrak::adapters::SyntaxHighlighterAdapter;
 use comrak::nodes::{AstNode, NodeValue};
 use regex::Regex;
+use syntect::html::{ClassStyle, ClassedHTMLGenerator, css_for_theme_with_class_style};
+use syntect::parsing::SyntaxSet;
+use syntect::util::LinesWithEndings;
+use two_face::theme::EmbeddedThemeName;
 
 /// Which audience a page is rendered for. The tier decides what happens to
 /// wikilinks: an owner navigates the vault, a recipient must not be able to
@@ -79,10 +86,97 @@ pub fn markdown_to_html(source: &str, tier: Tier, links: &LinkMap) -> String {
         flatten_internal_links(root);
     }
 
+    let mut plugins = comrak::options::Plugins::default();
+    plugins.render.codefence_syntax_highlighter = Some(&Highlighter);
+
     let mut out = String::new();
-    comrak::format_html(root, &options, &mut out).expect("writing HTML into a String cannot fail");
+    comrak::format_html_with_plugins(root, &options, &mut out, &plugins)
+        .expect("writing HTML into a String cannot fail");
     out
 }
+
+/// bat's syntax set via two-face, so Nix, TOML and friends highlight too.
+/// Deserialising it takes a while, hence once per process.
+static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
+
+const CLASS_STYLE: ClassStyle = ClassStyle::SpacedPrefixed { prefix: "hl-" };
+
+/// Fenced-code highlighter emitting classed spans, so colours live in
+/// [`HIGHLIGHT_CSS`] and can follow the colour scheme. comrak's own
+/// `SyntectAdapter` is not used: for an unknown language it sniffs the first
+/// line and wraps the code in spans anyway, and when highlighting fails it
+/// writes the code out unescaped.
+struct Highlighter;
+
+impl SyntaxHighlighterAdapter for Highlighter {
+    fn write_highlighted(
+        &self,
+        output: &mut dyn fmt::Write,
+        lang: Option<&str>,
+        code: &str,
+    ) -> fmt::Result {
+        // `find_syntax_by_token` matches file extension, then name, both
+        // case-insensitively: `rs`, `Rust` and `rust` all land on Rust.
+        let syntax = lang
+            .filter(|l| !l.is_empty())
+            .and_then(|l| SYNTAXES.find_syntax_by_token(l));
+        if let Some(syntax) = syntax {
+            let mut html =
+                ClassedHTMLGenerator::new_with_class_style(syntax, &SYNTAXES, CLASS_STYLE);
+            if LinesWithEndings::from(code).all(|line| {
+                html.parse_html_for_line_which_includes_newline(line)
+                    .is_ok()
+            }) {
+                return output.write_str(&html.finalize());
+            }
+        }
+        comrak::html::escape(output, code)
+    }
+
+    fn write_pre_tag(
+        &self,
+        output: &mut dyn fmt::Write,
+        attributes: HashMap<&'static str, Cow<'_, str>>,
+    ) -> fmt::Result {
+        comrak::html::write_opening_tag(output, "pre", attributes)
+    }
+
+    fn write_code_tag(
+        &self,
+        output: &mut dyn fmt::Write,
+        attributes: HashMap<&'static str, Cow<'_, str>>,
+    ) -> fmt::Result {
+        comrak::html::write_opening_tag(output, "code", attributes)
+    }
+}
+
+/// Token colours for [`Highlighter`]'s classes: the light theme unless the
+/// OS prefers dark, with `data-theme` on `<html>` overriding the OS either
+/// way. Each theme sits behind mutually exclusive conditions rather than
+/// dark merely overriding light, because the two themes colour different
+/// scope sets and a light-only rule would otherwise leak into dark mode.
+/// Theme backgrounds are left out; `pre` keeps the page's own.
+pub static HIGHLIGHT_CSS: LazyLock<String> = LazyLock::new(|| {
+    let themes = two_face::theme::extra();
+    let css = |name| {
+        css_for_theme_with_class_style(themes.get(name), CLASS_STYLE)
+            .expect("embedded theme renders to CSS")
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.starts_with(['/', '*']) && !l.starts_with("background-color"))
+            .collect::<String>()
+    };
+    let (light, dark) = (
+        css(EmbeddedThemeName::OneHalfLight),
+        css(EmbeddedThemeName::OneHalfDark),
+    );
+    format!(
+        "@media (prefers-color-scheme: light) {{ :root:not([data-theme=dark]) {{ {light} }} }}\n\
+         :root[data-theme=light] {{ {light} }}\n\
+         @media (prefers-color-scheme: dark) {{ :root:not([data-theme=light]) {{ {dark} }} }}\n\
+         :root[data-theme=dark] {{ {dark} }}\n"
+    )
+});
 
 /// Share tier: unwrap every link and image whose destination points back into
 /// the knowledge base, leaving the text behind. Flattening wikilinks is not
@@ -364,10 +458,40 @@ mod tests {
     }
 
     #[test]
-    fn ordinary_code_blocks_survive() {
+    fn known_languages_highlight_into_classed_spans() {
         let src = "```rust\nfn main() {}\n```\n";
         let html = markdown_to_html(src, Tier::Owner, &map());
-        assert!(html.contains("fn main()"), "{html}");
+        assert!(html.contains(r#"<code class="language-rust">"#), "{html}");
+        assert!(html.contains(r#"<span class="hl-"#), "{html}");
+        assert!(!html.contains("style="), "colours belong in CSS: {html}");
+    }
+
+    #[test]
+    fn languages_the_vault_uses_resolve() {
+        for lang in [
+            "nix", "toml", "yaml", "rust", "python", "bash", "sh", "json", "Python",
+        ] {
+            assert!(SYNTAXES.find_syntax_by_token(lang).is_some(), "{lang}");
+        }
+    }
+
+    #[test]
+    fn unknown_or_missing_language_stays_plain() {
+        for src in ["```nonsense\nx < y\n```\n", "```\nx < y\n```\n"] {
+            let html = markdown_to_html(src, Tier::Owner, &map());
+            assert!(!html.contains("hl-"), "{html}");
+            assert!(html.contains("x &lt; y"), "{html}");
+        }
+    }
+
+    /// Share pages are public, so highlighted code must stay escaped text.
+    #[test]
+    fn markup_inside_highlighted_code_is_escaped() {
+        let src = "```html\n<script>alert(1)</script>\n```\n";
+        let html = markdown_to_html(src, Tier::Share, &map());
+        assert!(html.contains(r#"<code class="language-html">"#), "{html}");
+        assert!(!html.contains("<script>"), "{html}");
+        assert!(html.contains("&lt;"), "{html}");
     }
 
     #[test]
