@@ -796,6 +796,65 @@ async fn projects_append_note_dry_run() {
     assert!(s["diff"].as_str().unwrap().contains("a quick note"));
 }
 
+fn seed_folder_project(kb_dir: &std::path::Path) {
+    std::fs::create_dir_all(kb_dir.join("projects/big")).unwrap();
+    std::fs::write(
+        kb_dir.join("projects/big/index.md"),
+        "---\nstatus: active\ntags: []\nstarted: 2026-05-14\n---\n\n# Big\n\n## Notes\n",
+    )
+    .unwrap();
+    std::fs::write(kb_dir.join("projects/big/notes.md"), "# Notes page\n").unwrap();
+}
+
+#[tokio::test]
+async fn folder_project_takes_notes_and_status_in_its_index() {
+    let server = spawn_with(seed_folder_project).await;
+    let resp = server
+        .call(
+            "projects_append_note",
+            json!({ "slug": "big", "text": "folder note" }),
+        )
+        .await;
+    assert_eq!(structured(&resp)["path"], "projects/big/index.md");
+    let index = server.read_kb_file("projects/big/index.md").unwrap();
+    assert!(index.contains("folder note"), "{index}");
+
+    let resp = server
+        .call(
+            "projects_update_status",
+            json!({ "slug": "big", "status": "paused", "expected_sha": git_blob_sha(&index) }),
+        )
+        .await;
+    assert_eq!(structured(&resp)["path"], "projects/big/index.md");
+    let index = server.read_kb_file("projects/big/index.md").unwrap();
+    assert!(index.contains("status: paused"), "{index}");
+}
+
+#[tokio::test]
+async fn folder_project_refuses_archive_and_duplicate_create() {
+    let server = spawn_with(seed_folder_project).await;
+    let index = server.read_kb_file("projects/big/index.md").unwrap();
+    let resp = server
+        .call(
+            "projects_update_status",
+            json!({
+                "slug": "big",
+                "status": "done",
+                "confirm": true,
+                "expected_sha": git_blob_sha(&index),
+            }),
+        )
+        .await;
+    assert!(resp.get("error").is_some(), "{resp}");
+    assert!(server.read_kb_file("projects/big/notes.md").is_some());
+
+    let resp = server
+        .call("projects_create", json!({ "title": "Big", "slug": "big" }))
+        .await;
+    assert!(resp.get("error").is_some(), "{resp}");
+    assert!(server.read_kb_file("projects/big.md").is_none());
+}
+
 // --- people ---
 
 #[tokio::test]

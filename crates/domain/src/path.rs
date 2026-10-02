@@ -54,7 +54,7 @@ pub fn classify(rel_path: &Path) -> Result<(Kind, String), PathError> {
     }
 
     if components[0] == "projects" {
-        return classify_project(&components, rel_path);
+        return classify_container(Kind::Project, &components, rel_path);
     }
 
     if components[0] == "people" && components.len() == 2 {
@@ -63,7 +63,7 @@ pub fn classify(rel_path: &Path) -> Result<(Kind, String), PathError> {
     }
 
     if components[0] == "areas" {
-        return classify_area(&components, rel_path);
+        return classify_container(Kind::Area, &components, rel_path);
     }
 
     if components[0] == "reference" {
@@ -97,56 +97,27 @@ pub fn classify(rel_path: &Path) -> Result<(Kind, String), PathError> {
     Err(PathError::Unrecognized(path_str.into_owned()))
 }
 
-fn classify_project(components: &[&str], rel_path: &Path) -> Result<(Kind, String), PathError> {
-    match components.len() {
-        2 => {
-            let slug = stem(components[1]);
-            Ok((Kind::Project, slug))
-        }
-        3.. => {
-            let slug = components[1].to_owned();
-            if components.len() == 3 && components[2] == "index.md" {
-                Ok((Kind::ProjectDir, slug))
-            } else {
-                // Use the full path relative to projects/ (minus extension) so that
-                // projects/a/notes.md and projects/b/notes.md get distinct slugs.
-                let slug = rel_path
-                    .strip_prefix("projects")
-                    .unwrap_or(rel_path)
-                    .with_extension("")
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                Ok((Kind::Project, slug))
-            }
-        }
-        _ => Err(PathError::Unrecognized(
-            rel_path.to_string_lossy().into_owned(),
+/// `projects/<x>.md` and `projects/<x>/index.md` are both the project `x`
+/// (likewise for `areas/`): a project that outgrows one file becomes a folder
+/// without changing identity. Every other note inside the folder is a page of
+/// that project, not a project of its own.
+fn classify_container(
+    kind: Kind,
+    components: &[&str],
+    rel_path: &Path,
+) -> Result<(Kind, String), PathError> {
+    match components {
+        [_, file] => Ok((kind, stem(file))),
+        [_, dir, "index.md"] => Ok((kind, (*dir).to_owned())),
+        // The slug keeps the top-level directory so that `projects/a/notes.md`
+        // and `areas/a/notes.md` stay distinct pages.
+        [_, _, ..] => Ok((
+            Kind::Page,
+            rel_path
+                .with_extension("")
+                .to_string_lossy()
+                .replace('\\', "/"),
         )),
-    }
-}
-
-fn classify_area(components: &[&str], rel_path: &Path) -> Result<(Kind, String), PathError> {
-    match components.len() {
-        2 => {
-            let slug = stem(components[1]);
-            Ok((Kind::Area, slug))
-        }
-        3.. => {
-            let slug = components[1].to_owned();
-            if components.len() == 3 && components[2] == "index.md" {
-                Ok((Kind::AreaDir, slug))
-            } else {
-                // Use the full path relative to areas/ (minus extension) so that
-                // areas/home/notes.md and areas/work/notes.md get distinct slugs.
-                let slug = rel_path
-                    .strip_prefix("areas")
-                    .unwrap_or(rel_path)
-                    .with_extension("")
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                Ok((Kind::Area, slug))
-            }
-        }
         _ => Err(PathError::Unrecognized(
             rel_path.to_string_lossy().into_owned(),
         )),
@@ -198,17 +169,31 @@ mod tests {
     }
 
     #[test]
-    fn project_dir() {
+    fn project_folder_index_is_the_project() {
         let (kind, slug) = classify(Path::new("projects/big-project/index.md")).unwrap();
-        assert_eq!(kind, Kind::ProjectDir);
+        assert_eq!(kind, Kind::Project);
         assert_eq!(slug, "big-project");
     }
 
     #[test]
-    fn project_nested_file() {
+    fn project_folder_note_is_a_page() {
         let (kind, slug) = classify(Path::new("projects/big-project/notes.md")).unwrap();
-        assert_eq!(kind, Kind::Project);
-        assert_eq!(slug, "big-project/notes");
+        assert_eq!(kind, Kind::Page);
+        assert_eq!(slug, "projects/big-project/notes");
+    }
+
+    #[test]
+    fn nested_index_is_a_page() {
+        let (kind, slug) = classify(Path::new("projects/big-project/ci/index.md")).unwrap();
+        assert_eq!(kind, Kind::Page);
+        assert_eq!(slug, "projects/big-project/ci/index");
+    }
+
+    #[test]
+    fn same_named_pages_in_projects_and_areas_are_distinct() {
+        let (_, project_page) = classify(Path::new("projects/a/notes.md")).unwrap();
+        let (_, area_page) = classify(Path::new("areas/a/notes.md")).unwrap();
+        assert_ne!(project_page, area_page);
     }
 
     #[test]
@@ -233,17 +218,17 @@ mod tests {
     }
 
     #[test]
-    fn area_dir() {
+    fn area_folder_index_is_the_area() {
         let (kind, slug) = classify(Path::new("areas/finance/index.md")).unwrap();
-        assert_eq!(kind, Kind::AreaDir);
+        assert_eq!(kind, Kind::Area);
         assert_eq!(slug, "finance");
     }
 
     #[test]
-    fn area_nested_file() {
+    fn area_folder_note_is_a_page() {
         let (kind, slug) = classify(Path::new("areas/home/notes.md")).unwrap();
-        assert_eq!(kind, Kind::Area);
-        assert_eq!(slug, "home/notes");
+        assert_eq!(kind, Kind::Page);
+        assert_eq!(slug, "areas/home/notes");
     }
 
     #[test]

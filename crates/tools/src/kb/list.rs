@@ -16,17 +16,15 @@ const MAX_LIMIT: u32 = 200;
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Args {
-    /// Entity kind to list. The aliases `project` and `area` expand to also
-    /// include their directory-form (`project_dir`, `area_dir`). Use the
-    /// explicit `project_dir`/`area_dir` values to opt out of expansion. Call
-    /// `kb_kinds` to enumerate every kind with its description.
+    /// Entity kind to list. Call `kb_kinds` to enumerate every kind with its
+    /// description.
     ///
     /// Typed as a string (not a `$ref` enum) so MCP clients that don't resolve
     /// JSON-Schema `$defs` still send a valid value; the allowed values are
     /// pinned inline via `enum` (kept in sync with `Kind::ALL` by a test).
     #[schemars(extend("enum" = [
-        "project", "project_dir", "task", "person", "area",
-        "area_dir", "reference", "journal", "inbox", "template"
+        "project", "task", "person", "area", "page",
+        "reference", "journal", "inbox", "template"
     ]))]
     pub kind: String,
     #[serde(default)]
@@ -43,16 +41,6 @@ pub struct Args {
     pub cursor: Option<String>,
 }
 
-/// Expand `project` → ["project", "project_dir"] and `area` → ["area", "area_dir"].
-/// Other kinds map to themselves. Returns the canonical filter set.
-pub fn expand_kind_alias(kind: Kind) -> Vec<String> {
-    match kind {
-        Kind::Project => vec![Kind::Project.to_string(), Kind::ProjectDir.to_string()],
-        Kind::Area => vec![Kind::Area.to_string(), Kind::AreaDir.to_string()],
-        other => vec![other.to_string()],
-    }
-}
-
 pub async fn run(index: &Arc<Index>, args: Args) -> Result<CallToolResult, ErrorData> {
     let kind = Kind::from_wire(args.kind.trim()).ok_or_else(|| {
         error::invalid_args(
@@ -60,7 +48,7 @@ pub async fn run(index: &Arc<Index>, args: Args) -> Result<CallToolResult, Error
             "unknown kind; call kb_kinds to enumerate valid values",
         )
     })?;
-    let kinds = expand_kind_alias(kind);
+    let kinds = [kind.to_string()];
 
     let limit = args.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as i64;
 

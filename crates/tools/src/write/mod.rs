@@ -8,6 +8,38 @@ pub mod task_edit;
 pub use context::WriteCtx;
 pub use response::{WriteResult, map_write_error};
 
+use std::path::Path;
+
+use rmcp::ErrorData;
+
+/// Vault path of project or area `slug` under `dir` (`projects`, `areas`):
+/// the folder form's `index.md` when that folder exists, the single file
+/// otherwise. The flag reports the folder form.
+pub fn entry_path(root: &Path, dir: &str, slug: &str) -> (String, bool) {
+    let index = format!("{dir}/{slug}/index.md");
+    if root.join(&index).is_file() {
+        (index, true)
+    } else {
+        (format!("{dir}/{slug}.md"), false)
+    }
+}
+
+/// Refusal for archiving a folder-form project or area. The write pipeline
+/// moves one Markdown file per commit; a folder also holds pages and often
+/// non-Markdown files, and a partial move would split it across two trees.
+///
+/// ponytail: no folder archive; add a directory move to the pipeline when
+/// archiving folder projects through MCP becomes routine.
+pub fn folder_archive_unsupported(dir: &str, slug: &str) -> ErrorData {
+    crate::error::invalid_args(
+        "status",
+        &format!(
+            "{dir}/{slug}/ is a folder; archiving folders is not supported here. \
+             Set status to done without archiving, or move the folder to archive/{dir}/ with git"
+        ),
+    )
+}
+
 /// Render a tag list as a YAML inline array (`[]` when empty), quoting each
 /// tag via JSON so values with special characters round-trip safely. Shared
 /// by the entity-create tools (`projects`, `areas`, `reference`, `people`).

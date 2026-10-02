@@ -57,7 +57,13 @@ pub async fn run(
         }
         None => slugify(&args.title),
     };
-    let path = format!("projects/{slug}.md");
+    let (path, is_folder) = crate::write::entry_path(ctx.root.path(), "projects", &slug);
+    if is_folder {
+        return Err(error::invalid_args(
+            "slug",
+            &format!("projects/{slug}/ already exists as a folder"),
+        ));
+    }
 
     let today = Timestamp::now()
         .to_zoned(jiff::tz::TimeZone::UTC)

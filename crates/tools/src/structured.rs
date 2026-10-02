@@ -27,7 +27,7 @@ struct JournalSection {
 
 pub fn for_kind(kind: &str, body: &str) -> Option<Value> {
     match kind {
-        "project" | "project_dir" => Some(project(body)),
+        "project" => Some(project(body)),
         "journal" => Some(journal(body)),
         _ => None,
     }

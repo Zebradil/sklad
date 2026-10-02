@@ -457,7 +457,7 @@ impl KbMcpHandler {
 
     #[rmcp::tool(
         name = "projects_update_status",
-        description = "Update project frontmatter status. status=done requires confirm and archives."
+        description = "Update project frontmatter status (folder projects: their index.md). status=done requires confirm and archives; folder projects cannot be archived here."
     )]
     async fn projects_update_status(
         &self,
@@ -524,7 +524,7 @@ impl KbMcpHandler {
 
     #[rmcp::tool(
         name = "areas_update_status",
-        description = "Update area frontmatter status. status=done requires confirm and archives."
+        description = "Update area frontmatter status (folder areas: their index.md). status=done requires confirm and archives; folder areas cannot be archived here."
     )]
     async fn areas_update_status(
         &self,

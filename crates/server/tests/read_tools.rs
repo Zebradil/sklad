@@ -299,25 +299,16 @@ async fn kb_kinds_lists_full_set() {
         names,
         vec![
             "project",
-            "project_dir",
             "task",
             "person",
             "area",
-            "area_dir",
+            "page",
             "reference",
             "journal",
             "inbox",
             "template",
         ]
     );
-    // `project` alias advertises its directory-form expansion.
-    let project = kinds
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|k| k["name"] == "project")
-        .unwrap();
-    assert_eq!(project["expands_to"], json!(["project", "project_dir"]));
 }
 
 #[tokio::test]

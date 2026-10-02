@@ -41,8 +41,12 @@ pub async fn run(
         ));
     }
 
-    let project_path = format!("projects/{slug}.md");
+    let (project_path, is_folder) = crate::write::entry_path(ctx.root.path(), "projects", &slug);
     let archive_path = format!("archive/projects/{slug}.md");
+
+    if normalized == "done" && is_folder {
+        return Err(crate::write::folder_archive_unsupported("projects", &slug));
+    }
 
     if normalized == "done" && !args.confirm {
         return Err(ErrorData::new(

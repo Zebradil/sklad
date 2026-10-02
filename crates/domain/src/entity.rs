@@ -10,11 +10,10 @@ use crate::frontmatter::Frontmatter;
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Project,
-    ProjectDir,
     Task,
     Person,
     Area,
-    AreaDir,
+    Page,
     Reference,
     Journal,
     Inbox,
@@ -24,13 +23,12 @@ pub enum Kind {
 impl Kind {
     /// Every kind, in canonical order. Single source of truth for callers that
     /// need to enumerate the kind space (e.g. the `kb_kinds` tool).
-    pub const ALL: [Kind; 10] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Project,
-        Kind::ProjectDir,
         Kind::Task,
         Kind::Person,
         Kind::Area,
-        Kind::AreaDir,
+        Kind::Page,
         Kind::Reference,
         Kind::Journal,
         Kind::Inbox,
@@ -47,11 +45,10 @@ impl Kind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Kind::Project => "project",
-            Kind::ProjectDir => "project_dir",
             Kind::Task => "task",
             Kind::Person => "person",
             Kind::Area => "area",
-            Kind::AreaDir => "area_dir",
+            Kind::Page => "page",
             Kind::Reference => "reference",
             Kind::Journal => "journal",
             Kind::Inbox => "inbox",

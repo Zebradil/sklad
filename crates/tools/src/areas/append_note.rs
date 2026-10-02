@@ -33,7 +33,7 @@ pub async fn run(
     if slug.is_empty() {
         return Err(error::invalid_args("slug", "must not be empty"));
     }
-    let path = format!("areas/{slug}.md");
+    let (path, _) = crate::write::entry_path(ctx.root.path(), "areas", slug);
     let text = args.text.clone();
 
     let mutation = Mutation::Apply(Box::new(move |content: &str| {
