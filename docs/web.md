@@ -5,7 +5,7 @@ A read-only HTML view of the knowledge base, with exactly two access tiers.
 
 | Tier  | Routes                     | Who reaches it                        |
 | ----- | -------------------------- | ------------------------------------- |
-| Owner | `GET /`, `GET /<vault path>` | Whoever reaches the listener          |
+| Owner | `GET /`, `GET /search`, `GET /<vault path>` | Whoever reaches the listener |
 | Share | `GET /s/<id>`              | Anyone holding a minted, unrevoked link |
 
 Nothing here writes. Pages are rendered from the git working tree on every
@@ -36,7 +36,15 @@ external hostname, and without it a minted link has no URL to send.
 
 ## Owner tier
 
-- `/` lists every indexed entity, grouped by kind.
+- Every owner page carries a sidebar: the vault as a collapsible tree
+  (Projects, Areas, Reference, People, Journal, Inbox), labelled by each note's
+  first `# heading`, with the current page highlighted and its folders open. A
+  folder project is one node whose children are its pages. Journal days list
+  newest first. On a narrow screen the sidebar moves below the page, reached
+  by a "Menu" link.
+- `/` shows a search box, active projects, and open tasks that are overdue or
+  due within the next 7 days. "Today" follows `journal_tz`.
+- `/search?q=` runs the same full-text search as `kb_search`.
 - `/<vault path>` mirrors the vault: `/reference/nix/build-from-drv-path`
   serves `reference/nix/build-from-drv-path.md`, and a directory-form entity
   serves its `index.md`. The `.md` suffix is accepted too.
@@ -105,7 +113,7 @@ every link as well as every token.** The registry is deliberately kept out of
 ## Not built
 
 Public (indexable) pages, roles, path allow/denylists, link expiry, signed or
-stateless tokens, editing from the browser, search, backlinks, tag browsing,
-attachments, dataview evaluation, sitemaps, OpenGraph tags, feeds, themes. The
-flat index is right for a KB of a few dozen notes; a tree plus a search box,
-both backed by the existing index, is the upgrade path when it is not.
+stateless tokens, editing from the browser, backlinks, tag browsing,
+attachments, dataview evaluation, sitemaps, OpenGraph tags, feeds, themes, and
+`archive/` in the sidebar (archived notes are not indexed). The share tier
+never gets the sidebar or search.

@@ -76,6 +76,7 @@ async fn spawn() -> TestServer {
                 index: Arc::clone(&index),
                 root: Arc::clone(&root),
                 shares: shares.clone(),
+                timezone: "UTC".to_owned(),
             }),
             ..Default::default()
         },
@@ -112,22 +113,67 @@ fn mask(html: &str, base: &str) -> String {
 // --- owner tier -----------------------------------------------------------
 
 #[tokio::test]
-async fn index_lists_entities_grouped_by_kind() {
+async fn home_shows_active_projects_due_tasks_and_the_vault_tree() {
     let server = spawn().await;
     let resp = server.get("/").await;
     assert_eq!(resp.status(), StatusCode::OK);
     assert_eq!(resp.headers()["x-robots-tag"], "noindex, nofollow");
 
     let body = resp.text().await.unwrap();
-    assert!(body.contains(r#"href="/projects/test-project""#), "{body}");
-    assert!(body.contains(r#"href="/people/jane-doe""#), "{body}");
+    assert!(
+        body.contains(r#"<form class="search" action="/search""#),
+        "{body}"
+    );
+    // Titles come from each note's first heading.
+    assert!(
+        body.contains(r#"<a href="/projects/test-project">Test Project</a>"#),
+        "{body}"
+    );
+    // Fixture due dates are all in the past.
+    assert!(body.contains("<h3>Overdue</h3>"), "{body}");
+    assert!(body.contains("Review PR #42"), "{body}");
+    assert!(body.contains(r#"<nav class="sidebar" id="nav""#), "{body}");
     assert!(
         body.contains(r#"href="/reference/books/rust-book""#),
         "{body}"
     );
-    // Grouped by kind, and each kind heading is present.
-    assert!(body.contains("<h2>project</h2>"), "{body}");
-    assert!(body.contains("<h2>reference</h2>"), "{body}");
+    assert!(!body.contains("/templates/"), "templates leaked: {body}");
+}
+
+#[tokio::test]
+async fn sidebar_marks_and_opens_the_current_page() {
+    let server = spawn().await;
+    let body = server
+        .get("/reference/books/rust-book")
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(
+        body.contains(r#"href="/reference/books/rust-book" aria-current="page""#),
+        "{body}"
+    );
+    assert!(
+        body.contains("<details open><summary>Reference</summary>"),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn search_lists_matching_notes_with_escaped_snippets() {
+    let server = spawn().await;
+    let resp = server.get("/search?q=rust").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = resp.text().await.unwrap();
+    assert!(
+        body.contains(r#"href="/reference/books/rust-book""#),
+        "{body}"
+    );
+    assert!(body.contains("<mark>"), "{body}");
+    assert!(body.contains(r#"value="rust""#), "{body}");
+
+    let empty = server.get("/search").await.text().await.unwrap();
+    assert!(!empty.contains("No matches."), "{empty}");
 }
 
 #[tokio::test]
@@ -279,6 +325,9 @@ async fn shared_page_omits_metadata_and_flattens_wikilinks() {
         body.contains("A shared page from someone's knowledge base."),
         "{body}"
     );
+    // The vault tree is a map of every note; it must never reach a recipient.
+    assert!(!body.contains("<nav"), "{body}");
+    assert!(!body.contains(r#"action="/search""#), "{body}");
 }
 
 #[tokio::test]

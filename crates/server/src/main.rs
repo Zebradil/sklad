@@ -369,6 +369,7 @@ async fn main() -> anyhow::Result<()> {
             index: Arc::clone(&index),
             root: Arc::clone(&root),
             shares: share_store.clone(),
+            timezone: config.journal_tz.clone(),
         }
     });
 

@@ -3,13 +3,14 @@ source: crates/server/tests/web.rs
 expression: "mask(&body, &server.base)"
 ---
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Knowledge base</title><style>
-:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc; --muted: #666; --rule: #e2e2df; --link: #0b57d0; }
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc; --muted: #666; --rule: #e2e2df; --link: #0b57d0; --side: #f6f6f4; }
 @media (prefers-color-scheme: dark) {
-  :root { --fg: #e6e6e3; --bg: #16181a; --muted: #9a9a95; --rule: #2e3134; --link: #8ab4f8; }
+  :root { --fg: #e6e6e3; --bg: #16181a; --muted: #9a9a95; --rule: #2e3134; --link: #8ab4f8; --side: #1c1f22; }
 }
 * { box-sizing: border-box; }
-body { margin: 0 auto; padding: 2rem 1rem 4rem; max-width: 42rem; background: var(--bg); color: var(--fg);
+body { margin: 0; background: var(--bg); color: var(--fg);
   font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; overflow-wrap: break-word; }
+main { margin: 0 auto; padding: 2rem 1rem 4rem; max-width: 46rem; min-width: 0; }
 a { color: var(--link); }
 h1, h2, h3, h4 { line-height: 1.25; margin: 2rem 0 0.75rem; }
 h1 { margin-top: 0; }
@@ -21,10 +22,40 @@ table { border-collapse: collapse; display: block; overflow-x: auto; }
 th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem; text-align: left; }
 img { max-width: 100%; }
 input[type=checkbox] { margin-right: 0.4rem; }
+mark { background: color-mix(in srgb, #f5c400 40%, transparent); color: inherit; }
+.muted { color: var(--muted); font-size: 0.85rem; }
 .meta { margin-bottom: 2rem; padding-bottom: 1rem; border-bottom: 1px solid var(--rule); color: var(--muted); font-size: 0.85rem; }
 .meta-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.tags { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; padding: 0; }
+.tags { list-style: none; display: inline-flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; padding: 0; font-size: 0.8rem; color: var(--muted); }
 .tags li { padding: 0.05rem 0.5rem; border: 1px solid var(--rule); border-radius: 999px; }
-section ul { padding-left: 1.2rem; }
+.cards, .results, .tasks { list-style: none; padding: 0; }
+.cards > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid var(--rule); }
+.results > li { margin-bottom: 1.25rem; }
+.results p { margin: 0.25rem 0 0; font-size: 0.9rem; }
+.tasks li { padding: 0.2rem 0; }
+.search input { width: 100%; padding: 0.4rem 0.6rem; font: inherit; color: inherit; background: var(--bg);
+  border: 1px solid var(--rule); border-radius: 6px; }
+main > .search { margin-bottom: 1.5rem; }
 footer { margin-top: 4rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.85rem; }
-</style></head><body><main><h1>Knowledge base</h1><section><h2>area</h2><ul><li><a href="/areas/health">health</a></li></ul></section><section><h2>inbox</h2><ul><li><a href="/inbox/2026-05-14-quick-idea">2026-05-14-quick-idea</a></li></ul></section><section><h2>journal</h2><ul><li><a href="/journal/2026/05/2026-05-14">2026-05-14</a></li></ul></section><section><h2>person</h2><ul><li><a href="/people/jane-doe">jane-doe</a></li></ul></section><section><h2>project</h2><ul><li><a href="/projects/test-project">test-project</a></li></ul></section><section><h2>reference</h2><ul><li><a href="/reference/books/rust-book">books/rust-book</a></li><li><a href="/reference/rendering-showcase">rendering-showcase</a></li></ul></section><section><h2>template</h2><ul><li><a href="/templates/daily">daily</a></li></ul></section></main></body></html>
+.layout { display: grid; grid-template-columns: 17rem minmax(0, 1fr); min-height: 100vh; }
+.layout > main { grid-column: 2; grid-row: 1; width: 100%; }
+.sidebar { grid-column: 1; grid-row: 1; position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  padding: 1rem 0.75rem 3rem; background: var(--side); border-right: 1px solid var(--rule); font-size: 0.9rem; line-height: 1.45; }
+.sidebar .home { display: block; margin-bottom: 0.75rem; font-weight: 600; color: inherit; text-decoration: none; }
+.sidebar .search { margin-bottom: 0.75rem; }
+.sidebar ul { list-style: none; margin: 0; padding-left: 0.9rem; }
+.sidebar > details > ul { padding-left: 0.25rem; }
+.sidebar summary { cursor: pointer; padding: 0.1rem 0; }
+.sidebar > details > summary { font-weight: 600; margin-top: 0.5rem; }
+.sidebar li > a { display: block; padding: 0.1rem 0; }
+.sidebar summary > a, .sidebar summary > span { display: inline; }
+.sidebar a { color: inherit; text-decoration: none; }
+.sidebar a:hover { text-decoration: underline; }
+.sidebar a[aria-current] { color: var(--link); font-weight: 600; }
+.menu-link { display: none; }
+@media (max-width: 50rem) {
+  .layout { display: block; }
+  .sidebar { position: static; height: auto; border-right: 0; border-top: 1px solid var(--rule); }
+  .menu-link { display: inline-block; margin-bottom: 1rem; font-size: 0.9rem; }
+}
+</style></head><body><div class="layout"><main><a class="menu-link" href="#nav">Menu ↓</a><h1>Knowledge base</h1><form class="search" action="/search" method="get" role="search"><input type="search" name="q" value="" placeholder="Search" aria-label="Search"></form><section><h2>Active projects</h2><ul class="cards"><li><a href="/projects/test-project">Test Project</a><ul class="tags"><li>rust</li><li>testing</li></ul></li></ul></section><section><h2>Tasks</h2><h3>Overdue</h3><ul class="tasks"><li>Review PR #42 <span class="muted">2026-05-14 · <a href="/journal/2026/05/2026-05-14">2026-05-14</a></span></li><li>Implement the parser <span class="muted">2026-06-01 · <a href="/projects/test-project">Test Project</a></span></li><li>Schedule annual checkup <span class="muted">2026-07-01 · <a href="/areas/health">Health</a></span></li></ul></section></main><nav class="sidebar" id="nav" aria-label="Knowledge base"><a class="home" href="/">Knowledge base</a><form class="search" action="/search" method="get" role="search"><input type="search" name="q" value="" placeholder="Search" aria-label="Search"></form><details open><summary>Projects</summary><ul><li><a href="/projects/test-project">Test Project</a></li></ul></details><details open><summary>Areas</summary><ul><li><a href="/areas/health">Health</a></li></ul></details><details><summary>Reference</summary><ul><li><details><summary><span>books</span></summary><ul><li><a href="/reference/books/rust-book">The Rust Programming Language</a></li></ul></details></li><li><a href="/reference/rendering-showcase">Rendering Showcase</a></li></ul></details><details><summary>People</summary><ul><li><a href="/people/jane-doe">Jane Doe</a></li></ul></details><details><summary>Journal</summary><ul><li><details><summary><span>2026</span></summary><ul><li><details><summary><span>05</span></summary><ul><li><a href="/journal/2026/05/2026-05-14">2026-05-14</a></li></ul></details></li></ul></details></li></ul></details><details><summary>Inbox</summary><ul><li><a href="/inbox/2026-05-14-quick-idea">Quick Idea</a></li></ul></details></nav></div></body></html>
