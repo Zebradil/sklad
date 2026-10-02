@@ -51,9 +51,9 @@ jobs:
           token: ${{ steps.sts.outputs.token || github.token }}
 
       - name: Set up Nix
-        uses: zebradil/nix-ci/.github/actions/setup-nix@7829936710b2f33bff696c2e8bba9c52bbbc030c # v1.2.0
+        uses: zebradil/nix-ci/.github/actions/setup-nix@9c24e195d57be4639a5c85007c0c73eb805604cc # v2.0.1
       - name: Update flake.lock and open PR
-        uses: zebradil/nix-ci/.github/actions/update-lock-pr@7829936710b2f33bff696c2e8bba9c52bbbc030c # v1.2.0
+        uses: zebradil/nix-ci/.github/actions/update-lock-pr@9c24e195d57be4639a5c85007c0c73eb805604cc # v2.0.1
         with:
           token: ${{ steps.sts.outputs.token || github.token }}
           has-app-token: ${{ steps.sts.outputs.token != '' }}
