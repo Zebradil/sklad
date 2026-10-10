@@ -7,6 +7,7 @@ A read-only HTML view of the knowledge base, with exactly two access tiers.
 | ----- | -------------------------- | ------------------------------------- |
 | Owner | `GET /`, `GET /search`, `GET /<vault path>` | Whoever reaches the listener |
 | Share | `GET /s/<id>`              | Anyone holding a minted, unrevoked link |
+| Assets | `GET /s/assets/<file>`    | Both tiers: the stylesheet and fonts |
 
 Nothing here writes. Pages are rendered from the git working tree on every
 request, so an edit made in Obsidian a moment ago shows up on the next reload.
@@ -38,16 +39,23 @@ external hostname, and without it a minted link has no URL to send.
 
 - Every owner page carries a sidebar: the vault as a collapsible tree
   (Projects, Areas, Reference, People, Journal, Inbox), labelled by each note's
-  first `# heading`, with the current page highlighted and its folders open. A
-  folder project is one node whose children are its pages. Journal days list
-  newest first. On a narrow screen the sidebar moves below the page, reached
-  by a "Menu" link.
-- `/` shows a search box, active projects, and open tasks that are overdue or
-  due within the next 7 days. "Today" follows `journal_tz`.
-- `/search?q=` runs the same full-text search as `kb_search`.
-- The sidebar has a theme switch (auto, light, dark; auto follows the OS) and
-  a "Wide" switch that drops the content width limit. Both are remembered per
-  browser in `localStorage`.
+  first `# heading`, with the current page highlighted and its folders open.
+  Each section shows how many items it holds. A folder project is one node
+  whose children are its pages. Folders read as words (`home-lab` → "Home
+  lab", journal months by name), and journal days list newest first. On a
+  narrow screen a top bar replaces it and its "Menu" link slides the sidebar
+  in — CSS `:target`, so it works without script.
+- `/` is a dashboard for "today" (in `journal_tz`): open tasks due in the next
+  7 days grouped by day; overdue tasks grouped by note, with their age, where
+  recurring tasks are marked and a group whose tasks are all more than 30 days
+  overdue (none recurring) folds into one "N stale tasks" line; active
+  projects with their open-task count, next due task, and last change, dimmed
+  after 21 quiet days; and the notes changed most recently. "Changed" is the
+  file modification time the index records.
+- `/search?q=` runs the same full-text search as `kb_search`. Pressing `/` on
+  any page jumps to the search box.
+- The sidebar has a theme switch (system, light, dark) and a full-width
+  switch. Both are remembered per browser in `localStorage`.
 - Fenced code blocks are highlighted server-side (both tiers) when the fence
   names a known language; colours follow the active theme.
 - `/<vault path>` mirrors the vault: `/reference/nix/build-from-drv-path`
@@ -55,14 +63,29 @@ external hostname, and without it a minted link has no URL to send.
   serves its `index.md`. The `.md` suffix is accepted too.
 - Anything that does not resolve to a Markdown file inside the KB — traversal,
   a non-Markdown target, a missing page — is a plain 404.
-- Frontmatter is never emitted raw; the page carries a compact header with the
-  path, tags, and the dates the vault shows.
-- Wikilinks are clickable, tasks render as (inert) checkboxes with their dates,
-  dataview blocks are hidden entirely, and raw HTML inside a note is escaped.
-  An `![[embed]]` renders as a link to its target rather than inline — the
-  transclusion is not followed.
+- Frontmatter is never emitted raw. A note page opens with breadcrumbs, its
+  title, and a line of facts: status, the dates the vault shows, when the file
+  last changed, its open-task count, and its path; then its tags. A note with
+  three or more second- or third-level headings gets an "On this page"
+  outline beside it on wide screens.
+- Wikilinks are clickable, and relative Markdown links (`[log](log.md)`)
+  resolve against the note's own folder. Tasks render as (inert) checkboxes;
+  their Obsidian Tasks markers become labels (priority, due, scheduled, start,
+  done dates, recurrence) and `🆔` ids are hidden. Dataview blocks are hidden
+  entirely, and raw HTML inside a note is escaped. An `![[embed]]` renders as
+  a link to its target rather than inline — the transclusion is not followed.
 - `/healthz`, `/readyz`, `/mcp`, `/s`, and `/.well-known` keep precedence over
   the page fallback.
+
+## Assets
+
+The stylesheet and the fonts (Geist and Geist Mono, SIL Open Font License,
+Latin, Latin Extended, and Cyrillic subsets) are compiled into the binary and
+served from `/s/assets/`, with year-long immutable caching; the stylesheet's
+URL carries a hash of its content. Pages load nothing from third parties.
+They live under `/s/` so that an edge rule letting share recipients reach
+`/s/<id>` lets them fetch the styling too; if the edge only passes the exact
+share path, a shared page still renders, unstyled.
 
 ## Share links
 
@@ -95,12 +118,15 @@ Semantics:
 - There is no expiry column and no path allowlist. Any page may be minted; the
   deliberate act of minting is the only guard.
 
-A shared page shows the note and nothing else: no tags, no dates, no path. Any
-link back into the knowledge base is flattened to plain text — wikilinks,
-embeds, and hand-written Markdown links alike — so a recipient cannot navigate
-out of the page they were sent. Links to other sites, and anchors within the
-page itself, stay clickable. It carries `noindex` (meta tag and `X-Robots-Tag` header),
-`Cache-Control: no-store`, and a footer saying it is a shared page.
+A shared page shows the note and nothing else: no tags, no dates, no path, no
+script, and the theme follows the recipient's OS. Any link back into the
+knowledge base is flattened to text — wikilinks, embeds, and hand-written
+Markdown links alike — so a recipient cannot navigate out of the page they
+were sent. Flattened links keep a dotted underline and a "Not included in
+this share" tooltip, so the reader can tell a reference was there. Links to
+other sites, and anchors within the page itself, stay clickable. It carries
+`noindex` (meta tag and `X-Robots-Tag` header), `Cache-Control: no-store`, a
+"Shared note · read-only" bar, and a footer explaining the dotted links.
 
 **Every failure on `/s/<id>` is the same 404** — unknown id, revoked link,
 malformed id, and a page whose file is gone are byte-identical from outside, so

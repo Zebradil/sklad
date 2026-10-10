@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use kbmcp_storage::index::EntityRow;
-use maud::{Markup, html};
+use maud::{Markup, PreEscaped, html};
 
 use super::render::{first_heading, url_path_of};
 
@@ -30,6 +30,8 @@ pub struct Entry {
     pub status: Option<String>,
     pub tags: Vec<String>,
     pub title: String,
+    /// File modification time, epoch seconds.
+    pub mtime: i64,
 }
 
 impl From<EntityRow> for Entry {
@@ -41,6 +43,7 @@ impl From<EntityRow> for Entry {
             kind: row.kind,
             status: row.status,
             title,
+            mtime: row.mtime,
         }
     }
 }
@@ -91,6 +94,91 @@ impl<'a> Node<'a> {
     }
 }
 
+impl Node<'_> {
+    /// Items below this node, as a reader counts them: a folder note (a
+    /// folder project) is one item however many pages it holds, a plain
+    /// folder is the items inside it.
+    fn count(&self) -> usize {
+        self.children
+            .values()
+            .map(|kid| if kid.link.is_some() { 1 } else { kid.count() })
+            .sum()
+    }
+}
+
+/// Display label of a top-level directory, if the sidebar shows it.
+pub fn section_label(dir: &str) -> Option<&'static str> {
+    SECTIONS.iter().find(|(d, _)| *d == dir).map(|(_, l)| *l)
+}
+
+/// A directory name as a label: `home-lab` → `Home lab`, and a journal month
+/// directory (`09` under a year) → `September`.
+pub fn folder_label(key: &str) -> String {
+    let mut parts = key.rsplit('/');
+    let name = parts.next().unwrap_or(key);
+    if key.starts_with("journal/")
+        && let Ok(month @ 1..=12) = name.parse::<usize>()
+        && parts.next().is_some_and(|y| y.len() == 4)
+    {
+        return MONTHS[month - 1].to_owned();
+    }
+    let spaced = name.replace(['-', '_'], " ");
+    let mut chars = spaced.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+pub const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+pub const ICON_SEARCH: PreEscaped<&str> = PreEscaped(
+    r#"<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>"#,
+);
+const ICON_CHEVRON: PreEscaped<&str> = PreEscaped(
+    r#"<svg class="chev" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>"#,
+);
+const ICON_CLOSE: PreEscaped<&str> = PreEscaped(
+    r#"<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>"#,
+);
+const ICON_AUTO: PreEscaped<&str> = PreEscaped(
+    r#"<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/></svg>"#,
+);
+const ICON_LIGHT: PreEscaped<&str> = PreEscaped(
+    r#"<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>"#,
+);
+const ICON_DARK: PreEscaped<&str> = PreEscaped(
+    r#"<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>"#,
+);
+const ICON_WIDE: PreEscaped<&str> = PreEscaped(
+    r#"<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg>"#,
+);
+pub const ICON_MENU: PreEscaped<&str> = PreEscaped(
+    r#"<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>"#,
+);
+
+/// The "kb" mark and name, linking home.
+pub fn brand() -> Markup {
+    html! {
+        a ."brand" href="/" {
+            span ."brand-mark" aria-hidden="true" { "kb" }
+            "Knowledge base"
+        }
+    }
+}
+
 /// The sidebar for a page at `current` (a vault path, or `""` on pages that
 /// are not notes).
 pub fn sidebar(entries: &[Entry], current: &str) -> Markup {
@@ -103,40 +191,52 @@ pub fn sidebar(entries: &[Entry], current: &str) -> Markup {
 
     html! {
         nav #nav ."sidebar" aria-label="Knowledge base" {
-            a ."home" href="/" { "Knowledge base" }
-            div ."controls" {
-                button #theme-toggle type="button" hidden { "Theme: auto" }
-                button #wide-toggle type="button" aria-pressed="false" hidden { "Wide" }
-            }
-            (search_form(""))
+            // Only shown when the sidebar is the off-canvas menu on a phone.
+            // Any fragment other than #nav closes it; `_` names no element,
+            // so the page does not scroll.
+            a ."close" href="#_" aria-label="Close menu" { (ICON_CLOSE) }
+            (brand())
+            (search_form("", true))
             @for (dir, label) in SECTIONS {
                 @if let Some(section) = root.children.get(dir) {
-                    details open[OPEN_BY_DEFAULT.contains(&dir) || section.contains(current)] {
-                        summary { (label) }
-                        (children(section, current, dir == "journal"))
+                    details ."section" open[OPEN_BY_DEFAULT.contains(&dir) || section.contains(current)] {
+                        summary { span { (label) } span ."n" { (section.count()) } }
+                        (children(section, current, dir == "journal", "tree"))
                     }
                 }
+            }
+            // Wired up, and unhidden, by the page script.
+            div ."controls" hidden {
+                div role="group" aria-label="Theme" {
+                    button type="button" data-theme-choice="" aria-label="Follow system theme" title="System" { (ICON_AUTO) }
+                    button type="button" data-theme-choice="light" aria-label="Light theme" title="Light" { (ICON_LIGHT) }
+                    button type="button" data-theme-choice="dark" aria-label="Dark theme" title="Dark" { (ICON_DARK) }
+                }
+                button #wide-toggle type="button" aria-pressed="false" aria-label="Full width" title="Full width" { (ICON_WIDE) }
             }
         }
     }
 }
 
-pub fn search_form(query: &str) -> Markup {
+/// The search box. `shortcut` adds the `/` hint the page script answers to.
+pub fn search_form(query: &str, shortcut: bool) -> Markup {
     html! {
         form ."search" action="/search" method="get" role="search" {
-            input type="search" name="q" value=(query) placeholder="Search" aria-label="Search";
+            (ICON_SEARCH)
+            input type="search" name="q" value=(query) placeholder="Search" aria-label="Search" autocomplete="off";
+            @if shortcut { kbd aria-hidden="true" { "/" } }
         }
     }
 }
 
 /// Journal days are listed newest first; everything else alphabetically.
-fn children(node: &Node, current: &str, newest_first: bool) -> Markup {
+fn children(node: &Node, current: &str, newest_first: bool, class: &str) -> Markup {
     let mut kids: Vec<&Node> = node.children.values().collect();
     if newest_first {
         kids.reverse();
     }
     html! {
-        ul {
+        ul class=[(!class.is_empty()).then_some(class)] {
             @for kid in kids {
                 li { (item(kid, current, newest_first)) }
             }
@@ -145,13 +245,17 @@ fn children(node: &Node, current: &str, newest_first: bool) -> Markup {
 }
 
 fn item(node: &Node, current: &str, newest_first: bool) -> Markup {
-    let name = node.key.rsplit('/').next().unwrap_or(&node.key);
     let label = html! {
         @match node.link {
-            Some(entry) => a href=(url_path_of(&entry.path)) aria-current=[(node.key == current).then_some("page")] {
-                (entry.title)
+            Some(entry) => a href=(url_path_of(&entry.path)) title=(entry.title)
+                aria-current=[(node.key == current).then_some("page")] {
+                span ."label" { (entry.title) }
+                @if !node.children.is_empty() { span ."n" { (node.count()) } }
             },
-            None => span { (name) },
+            None => span ."leaf" {
+                span ."label" { (folder_label(&node.key)) }
+                span ."n" { (node.count()) }
+            },
         }
     };
     html! {
@@ -159,8 +263,8 @@ fn item(node: &Node, current: &str, newest_first: bool) -> Markup {
             (label)
         } @else {
             details open[node.contains(current)] {
-                summary { (label) }
-                (children(node, current, newest_first))
+                summary { (ICON_CHEVRON) (label) }
+                (children(node, current, newest_first, ""))
             }
         }
     }
@@ -177,6 +281,7 @@ mod tests {
             status: None,
             tags: vec![],
             title: title.to_owned(),
+            mtime: 0,
         }
     }
 
@@ -186,18 +291,25 @@ mod tests {
             entry("projects/big/index.md", "Big"),
             entry("projects/big/notes.md", "Notes"),
             entry("projects/small.md", "Small"),
+            entry("projects/big/more.md", "More"),
         ];
         let html = sidebar(&entries, "projects/big/notes.md").into_string();
         assert!(
-            html.contains(r#"<summary><a href="/projects/big">Big</a></summary>"#),
+            html.contains(
+                r#"<a href="/projects/big" title="Big"><span class="label">Big</span><span class="n">2</span></a></summary>"#
+            ),
             "{html}"
         );
         assert!(
-            html.contains(r#"<a href="/projects/big/notes" aria-current="page">Notes</a>"#),
+            html.contains(r#"<a href="/projects/big/notes" title="Notes" aria-current="page">"#),
             "{html}"
         );
         assert!(
-            html.contains(r#"<a href="/projects/small">Small</a>"#),
+            html.contains(r#"<a href="/projects/small" title="Small">"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<summary><span>Projects</span><span class="n">2</span></summary>"#),
             "{html}"
         );
     }
@@ -209,8 +321,22 @@ mod tests {
             entry("journal/2026/06/2026-06-01.md", "June"),
         ];
         let html = sidebar(&entries, "journal/2026/06/2026-06-01.md").into_string();
-        assert!(html.contains("<details open><summary>Journal"), "{html}");
-        assert!(html.contains("<details><summary><span>05</span>"), "{html}");
+        assert!(
+            html.contains(r#"<details class="section" open><summary><span>Journal</span>"#),
+            "{html}"
+        );
+        // Month folders are named, and only the current one is open.
+        let folder_opener = |month: &str| {
+            let at = html
+                .find(&format!(
+                    r#"<span class="label">{month}</span><span class="n">1</span>"#
+                ))
+                .unwrap();
+            let details = html[..at].rfind("<details").unwrap();
+            html[details..at].starts_with("<details open>")
+        };
+        assert!(folder_opener("June"), "{html}");
+        assert!(!folder_opener("May"), "{html}");
         // Newest first.
         assert!(
             html.find("June").unwrap() < html.find("May").unwrap(),
@@ -227,6 +353,15 @@ mod tests {
         assert!(big.contains("projects/big"));
         assert!(big.contains("projects/big/notes"));
         assert!(!big.contains("projects/bigger"));
+    }
+
+    #[test]
+    fn folder_labels_read_as_words() {
+        assert_eq!(folder_label("reference/home-lab"), "Home lab");
+        assert_eq!(folder_label("reference/coffee"), "Coffee");
+        assert_eq!(folder_label("journal/2026/09"), "September");
+        assert_eq!(folder_label("journal/2026"), "2026");
+        assert_eq!(folder_label("reference/09"), "09");
     }
 
     #[test]

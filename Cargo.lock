@@ -1807,6 +1807,7 @@ dependencies = [
  "git2",
  "hex",
  "insta",
+ "jiff",
  "jsonwebtoken",
  "kbmcp-auth",
  "kbmcp-domain",

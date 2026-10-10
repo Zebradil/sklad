@@ -12,6 +12,8 @@
 //! a page reflects whatever Obsidian (or the write pipeline, or auto-pull)
 //! last left on disk.
 
+pub mod assets;
+pub mod home;
 pub mod nav;
 pub mod render;
 
@@ -22,15 +24,19 @@ use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use kbmcp_auth::{AuthError, ShareStore};
 use kbmcp_domain::frontmatter::Frontmatter;
 use kbmcp_storage::fs::Root;
-use kbmcp_storage::index::{DueRange, Index, ListFilters, SearchFilters, TaskRow};
+use kbmcp_storage::index::{Index, ListFilters, SearchFilters};
 use maud::{DOCTYPE, Markup, PreEscaped, html};
 use serde::Deserialize;
 
-use nav::{Entry, search_form, sidebar};
-use render::{HIGHLIGHT_CSS, Tier, first_heading, link_map, markdown_to_html, url_path_of};
+use assets::STYLESHEET_URL;
+use home::Home;
+use nav::{Entry, ICON_MENU, brand, folder_label, search_form, section_label, sidebar};
+use render::{Tier, first_heading, link_map, render, url_path_of, without_first_heading};
 
 /// Ceiling on the notes loaded for the sidebar.
 ///
@@ -40,8 +46,8 @@ use render::{HIGHLIGHT_CSS, Tier, first_heading, link_map, markdown_to_html, url
 const INDEX_LIMIT: i64 = 5_000;
 
 const SEARCH_LIMIT: i64 = 50;
-const TASK_LIMIT: i64 = 50;
-const UPCOMING_DAYS: i32 = 7;
+/// Ceiling on the open tasks the home page counts and lists.
+const OPEN_TASK_LIMIT: i64 = 5_000;
 
 /// Belt-and-braces alongside the `<meta name="robots">` tag: a crawler that
 /// never parses the body still sees the header.
@@ -67,6 +73,7 @@ pub fn routes(state: WebState) -> Router {
         .route("/", get(index_page))
         .route("/search", get(search_page))
         .route("/s/{id}", get(shared_page))
+        .route("/s/assets/{name}", get(assets::asset))
         .fallback_service(get(page).with_state(state.clone()))
         .with_state(state)
 }
@@ -77,72 +84,30 @@ async fn index_page(State(state): State<WebState>) -> Response {
     let Some(entries) = load_entries(&state.index).await else {
         return internal_error();
     };
-
-    let today = kbmcp_tools::journal::get_today::today_in_tz(&state.timezone);
-    let ranges = [
-        ("Overdue", DueRange::Overdue(today.clone())),
-        (
-            "Today and next 7 days",
-            DueRange::Upcoming(today, UPCOMING_DAYS),
-        ),
-    ];
-    let mut task_groups = Vec::new();
-    for (label, range) in ranges {
-        match state.index.tasks_due(&range, TASK_LIMIT, false).await {
-            Ok(tasks) if !tasks.is_empty() => task_groups.push((label, tasks)),
-            Ok(_) => {}
-            Err(err) => {
-                tracing::error!(%err, "web: listing due tasks failed");
-                return internal_error();
-            }
+    let open = match state.index.open_tasks(OPEN_TASK_LIMIT).await {
+        Ok(tasks) => tasks,
+        Err(err) => {
+            tracing::error!(%err, "web: listing open tasks failed");
+            return internal_error();
         }
-    }
-
-    let active: Vec<&Entry> = entries
-        .iter()
-        .filter(|e| e.kind == "project" && e.status.as_deref() == Some("active"))
-        .collect();
+    };
+    let paths: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
+    let links = link_map(&paths);
+    let tz = time_zone(&state.timezone);
 
     let body = html! {
-        h1 { "Knowledge base" }
-        (search_form(""))
-        section {
-            h2 { "Active projects" }
-            @if active.is_empty() {
-                p ."muted" { "None." }
-            } @else {
-                ul ."cards" {
-                    @for project in &active {
-                        li {
-                            a href=(url_path_of(&project.path)) { (project.title) }
-                            (tag_list(&project.tags))
-                        }
-                    }
-                }
-            }
-        }
-        section {
-            h2 { "Tasks" }
-            @if task_groups.is_empty() {
-                p ."muted" { "Nothing due." }
-            }
-            @for (label, tasks) in &task_groups {
-                h3 { (label) }
-                ul ."tasks" {
-                    @for task in tasks {
-                        li { (task_item(task, &entries)) }
-                    }
-                }
-            }
+        div ."wrap" {
+            (Home {
+                entries: &entries,
+                open: &open,
+                today: today(&state.timezone),
+                tz: &tz,
+                links: &links,
+            }.render())
         }
     };
 
-    owner_response(shell(
-        "Knowledge base",
-        body,
-        None,
-        Some(sidebar(&entries, "")),
-    ))
+    owner_response(owner_shell("Knowledge base", body, sidebar(&entries, "")))
 }
 
 #[derive(Deserialize)]
@@ -172,24 +137,33 @@ async fn search_page(
     };
 
     let body = html! {
-        h1 { "Search" }
-        (search_form(query))
-        @if !query.is_empty() && hits.is_empty() {
-            p ."muted" { "No matches." }
-        }
-        ul ."results" {
-            @for hit in &hits {
-                li {
-                    a href=(url_path_of(&hit.path)) { (title_of(&entries, &hit.path)) }
-                    " " span ."muted" { (hit.path) }
-                    p { (PreEscaped(highlight_snippet(&hit.snippet))) }
+        div ."wrap narrow search-page" {
+            h1 { "Search" }
+            (search_form(query, false))
+            @if !query.is_empty() {
+                p ."eyebrow" {
+                    @if hits.is_empty() { "No matches." } @else {
+                        (hits.len()) (if hits.len() == 1 { " result" } else { " results" })
+                    }
+                }
+            }
+            ul ."results" {
+                @for hit in &hits {
+                    li {
+                        a href=(url_path_of(&hit.path)) { (title_of(&entries, &hit.path)) }
+                        span ."path" { (hit.path) }
+                        p { (PreEscaped(highlight_snippet(&hit.snippet))) }
+                    }
                 }
             }
         }
     };
 
-    owner_response(shell("Search", body, None, Some(sidebar(&entries, ""))))
+    owner_response(owner_shell("Search", body, sidebar(&entries, "")))
 }
+
+/// Notes with fewer headings than this get no "On this page" outline.
+const OUTLINE_MIN: usize = 3;
 
 async fn page(State(state): State<WebState>, uri: Uri) -> Response {
     let requested = decode_path(uri.path());
@@ -208,27 +182,70 @@ async fn page(State(state): State<WebState>, uri: Uri) -> Response {
     let links = link_map(&paths);
 
     let title = first_heading(&body).unwrap_or_else(|| url_path_of(&vault_path));
-    let content = markdown_to_html(&body, Tier::Owner, &links);
+    // The title is drawn above the metadata, so the note's own `# heading`
+    // is not rendered a second time.
+    let rendered = render(
+        &without_first_heading(&body),
+        Tier::Owner,
+        &links,
+        &vault_path,
+    );
+    let open_tasks = body
+        .lines()
+        .filter_map(kbmcp_domain::tasks::parse_line)
+        .filter(|t| !t.done && !t.cancelled)
+        .count();
+    let tz = time_zone(&state.timezone);
+    let updated = entries
+        .iter()
+        .find(|e| e.path == vault_path)
+        .and_then(|e| jiff::Timestamp::from_second(e.mtime).ok())
+        .map(|t| t.to_zoned(tz.clone()).date());
+    let today = today(&state.timezone);
+    let has_outline = rendered.outline.len() >= OUTLINE_MIN;
 
-    let header = html! {
-        div."meta" {
-            div."meta-path" { (vault_path) }
-            (tag_list(&frontmatter.tags))
-            @if let Some(status) = &frontmatter.status { div { "status: " (status) } }
-            @if let Some(started) = &frontmatter.started { div { "started: " (started) } }
-            @if let Some(captured) = &frontmatter.captured { div { "captured: " (captured) } }
+    let content = html! {
+        div ."wrap" {
+            (breadcrumbs(&entries, &vault_path, &title))
+            header ."note-head" {
+                h1 { (title) }
+                div ."facts" {
+                    @if let Some(status) = &frontmatter.status {
+                        span ."pill" ."active"[status == "active"] { (status) }
+                    }
+                    @if let Some(started) = &frontmatter.started {
+                        span { "Started " strong { (pretty_date(started)) } }
+                    }
+                    @if let Some(captured) = &frontmatter.captured {
+                        span { "Captured " strong { (pretty_date(captured)) } }
+                    }
+                    @if let Some(updated) = updated {
+                        span { "Updated " strong { time datetime=(updated) { (relative_day(updated, today)) } } }
+                    }
+                    @if open_tasks > 0 {
+                        span { strong { (open_tasks) } (if open_tasks == 1 { " open task" } else { " open tasks" }) }
+                    }
+                    span ."mono" { (vault_path) }
+                }
+                (tag_list(&frontmatter.tags))
+            }
+            div ."page" ."no-toc"[!has_outline] {
+                article ."prose" { (PreEscaped(&rendered.html)) }
+                @if has_outline {
+                    aside ."toc" aria-label="On this page" {
+                        p ."eyebrow" { "On this page" }
+                        ol {
+                            @for h in &rendered.outline {
+                                li class=[(h.level > 2).then_some("sub")] { a href={ "#" (h.id) } { (h.text) } }
+                            }
+                        }
+                    }
+                }
+            }
         }
     };
 
-    let markup = shell(
-        &title,
-        html! {
-            (header)
-            (PreEscaped(content))
-        },
-        None,
-        Some(sidebar(&entries, &vault_path)),
-    );
+    let markup = owner_shell(&title, content, sidebar(&entries, &vault_path));
 
     view_counted(Tier::Owner, &vault_path);
     owner_response(markup)
@@ -260,17 +277,11 @@ async fn shared_page(State(state): State<WebState>, AxumPath(id): AxumPath<Strin
 
     let title = first_heading(&body).unwrap_or_else(|| "Shared note".to_owned());
     // Share tier renders no vault metadata at all: no tags, no dates, no path.
-    let content = markdown_to_html(&body, Tier::Share, &link_map(&[]));
-
-    let footer = html! {
-        footer {
-            p { "A shared page from someone's knowledge base." }
-        }
-    };
+    let content = render(&body, Tier::Share, &link_map(&[]), "").html;
 
     view_counted(Tier::Share, &record.path);
 
-    let markup = shell(&title, PreEscaped(content), Some(footer), None);
+    let markup = share_shell(&title, PreEscaped(content));
     (
         StatusCode::OK,
         [
@@ -318,14 +329,58 @@ fn tag_list(tags: &[String]) -> Markup {
     }
 }
 
-fn task_item(task: &TaskRow, entries: &[Entry]) -> Markup {
+/// "Home / Projects / Leave GitHub / <title>": the section, then each
+/// ancestor folder, linked when it is a folder note.
+fn breadcrumbs(entries: &[Entry], vault_path: &str, title: &str) -> Markup {
+    let key = url_path_of(vault_path);
+    let key = key.trim_start_matches('/');
+    let parts: Vec<&str> = key.split('/').collect();
+    let ancestors: Vec<String> = (1..parts.len()).map(|n| parts[..n].join("/")).collect();
     html! {
-        (task.text_normalized)
-        " "
-        span ."muted" {
-            @if let Some(due) = &task.due { (due) " · " }
-            a href=(url_path_of(&task.file_path)) { (title_of(entries, &task.file_path)) }
+        nav ."crumbs" aria-label="Breadcrumb" {
+            a href="/" { "Home" }
+            @for (i, prefix) in ancestors.iter().enumerate() {
+                span aria-hidden="true" { "/" }
+                @let index = format!("{prefix}/index.md");
+                @if i == 0 {
+                    span { (section_label(prefix).map_or_else(|| folder_label(prefix), str::to_owned)) }
+                } @else if let Some(entry) = entries.iter().find(|e| e.path == index) {
+                    a href=(url_path_of(&entry.path)) { (entry.title) }
+                } @else {
+                    span { (folder_label(prefix)) }
+                }
+            }
+            span aria-hidden="true" { "/" }
+            span aria-current="page" { (title) }
         }
+    }
+}
+
+fn time_zone(name: &str) -> TimeZone {
+    TimeZone::get(name).unwrap_or(TimeZone::UTC)
+}
+
+/// Today in the configured zone, the same day `journal_get_today` reports.
+fn today(tz_name: &str) -> Date {
+    kbmcp_tools::journal::get_today::today_in_tz(tz_name)
+        .parse()
+        .unwrap_or_else(|_| jiff::Zoned::now().date())
+}
+
+/// `2026-10-02` → `2 Oct 2026`; anything else as written.
+fn pretty_date(value: &str) -> String {
+    value.parse::<Date>().map_or_else(
+        |_| value.to_owned(),
+        |d| d.strftime("%-d %b %Y").to_string(),
+    )
+}
+
+fn relative_day(date: Date, today: Date) -> String {
+    match date.until(today).map_or(0, |s| s.get_days()) {
+        ..=0 => "today".to_owned(),
+        1 => "yesterday".to_owned(),
+        n @ 2..14 => format!("{n} days ago"),
+        _ => date.strftime("%-d %b %Y").to_string(),
     }
 }
 
@@ -393,73 +448,6 @@ fn share_failure(reason: &'static str) {
 
 // --- templates -----------------------------------------------------------
 
-/// One stylesheet, inlined rather than served as an asset route so
-/// there is nothing extra to ship in the image or cache-bust.
-const STYLE: &str = r#"
-:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc; --muted: #666; --rule: #e2e2df; --link: #0b57d0; --side: #f6f6f4; }
-:root[data-theme=light] { color-scheme: light; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme=light]) { --fg: #e6e6e3; --bg: #16181a; --muted: #9a9a95; --rule: #2e3134; --link: #8ab4f8; --side: #1c1f22; }
-}
-:root[data-theme=dark] { color-scheme: dark; --fg: #e6e6e3; --bg: #16181a; --muted: #9a9a95; --rule: #2e3134; --link: #8ab4f8; --side: #1c1f22; }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg);
-  font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; overflow-wrap: break-word; }
-main { margin: 0 auto; padding: 2rem 1rem 4rem; max-width: 46rem; min-width: 0; }
-a { color: var(--link); }
-h1, h2, h3, h4 { line-height: 1.25; margin: 2rem 0 0.75rem; }
-h1 { margin-top: 0; }
-hr { border: 0; border-top: 1px solid var(--rule); }
-code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
-pre { padding: 0.75rem; overflow-x: auto; background: color-mix(in srgb, var(--fg) 6%, transparent); border-radius: 6px; }
-blockquote { margin: 1rem 0; padding-left: 1rem; border-left: 3px solid var(--rule); color: var(--muted); }
-table { border-collapse: collapse; display: block; overflow-x: auto; }
-th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem; text-align: left; }
-img { max-width: 100%; }
-input[type=checkbox] { margin-right: 0.4rem; }
-mark { background: color-mix(in srgb, #f5c400 40%, transparent); color: inherit; }
-.muted { color: var(--muted); font-size: 0.85rem; }
-.meta { margin-bottom: 2rem; padding-bottom: 1rem; border-bottom: 1px solid var(--rule); color: var(--muted); font-size: 0.85rem; }
-.meta-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.tags { list-style: none; display: inline-flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; padding: 0; font-size: 0.8rem; color: var(--muted); }
-.tags li { padding: 0.05rem 0.5rem; border: 1px solid var(--rule); border-radius: 999px; }
-.cards, .results, .tasks { list-style: none; padding: 0; }
-.cards > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid var(--rule); }
-.results > li { margin-bottom: 1.25rem; }
-.results p { margin: 0.25rem 0 0; font-size: 0.9rem; }
-.tasks li { padding: 0.2rem 0; }
-.search input { width: 100%; padding: 0.4rem 0.6rem; font: inherit; color: inherit; background: var(--bg);
-  border: 1px solid var(--rule); border-radius: 6px; }
-main > .search { margin-bottom: 1.5rem; }
-footer { margin-top: 4rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.85rem; }
-.layout { display: grid; grid-template-columns: 17rem minmax(0, 1fr); min-height: 100vh; }
-.layout > main { grid-column: 2; grid-row: 1; width: 100%; }
-.sidebar { grid-column: 1; grid-row: 1; position: sticky; top: 0; height: 100vh; overflow-y: auto;
-  padding: 1rem 0.75rem 3rem; background: var(--side); border-right: 1px solid var(--rule); font-size: 0.9rem; line-height: 1.45; }
-.sidebar .home { display: block; margin-bottom: 0.75rem; font-weight: 600; color: inherit; text-decoration: none; }
-.sidebar .search { margin-bottom: 0.75rem; }
-.sidebar ul { list-style: none; margin: 0; padding-left: 0.9rem; }
-.sidebar > details > ul { padding-left: 0.25rem; }
-.sidebar summary { cursor: pointer; padding: 0.1rem 0; }
-.sidebar > details > summary { font-weight: 600; margin-top: 0.5rem; }
-.sidebar li > a { display: block; padding: 0.1rem 0; }
-.sidebar summary > a, .sidebar summary > span { display: inline; }
-.sidebar a { color: inherit; text-decoration: none; }
-.sidebar a:hover { text-decoration: underline; }
-.sidebar a[aria-current] { color: var(--link); font-weight: 600; }
-.menu-link { display: none; }
-:root[data-wide] main { max-width: none; }
-.controls { display: flex; gap: 0.4rem; margin-bottom: 0.75rem; }
-.controls button { flex: 1; padding: 0.2rem 0.4rem; font: inherit; font-size: 0.8rem; color: var(--muted); background: transparent;
-  border: 1px solid var(--rule); border-radius: 6px; cursor: pointer; }
-.controls button[aria-pressed=true] { color: var(--fg); border-color: var(--muted); }
-@media (max-width: 50rem) {
-  .layout { display: block; }
-  .sidebar { position: static; height: auto; border-right: 0; border-top: 1px solid var(--rule); }
-  .menu-link { display: inline-block; margin-bottom: 1rem; font-size: 0.9rem; }
-}
-"#;
-
 /// Owner-tier display preferences live in `localStorage` and surface as
 /// attributes on `<html>`: `data-theme` (absent = follow the OS) and
 /// `data-wide`. Storage can be unavailable (private windows), hence the
@@ -467,66 +455,68 @@ footer { margin-top: 4rem; padding-top: 1rem; border-top: 1px solid var(--rule);
 const APPLY_PREFS: &str = "try{const d=document.documentElement,t=localStorage.getItem('theme');\
 if(t)d.dataset.theme=t;if(localStorage.getItem('wide'))d.dataset.wide=''}catch(e){}";
 
-/// Wires the sidebar's buttons, which stay `hidden` without JavaScript.
-const CONTROLS: &str = r#"(() => {
-  const root = document.documentElement;
-  const theme = document.getElementById('theme-toggle');
-  const wide = document.getElementById('wide-toggle');
-  const store = (key, value) => {
-    try { value ? localStorage.setItem(key, value) : localStorage.removeItem(key); } catch (e) {}
-  };
-  const sync = () => {
-    theme.textContent = 'Theme: ' + (root.dataset.theme || 'auto');
-    wide.setAttribute('aria-pressed', root.hasAttribute('data-wide'));
-  };
-  theme.onclick = () => {
-    const next = { light: 'dark', dark: '' }[root.dataset.theme] ?? 'light';
-    if (next) root.dataset.theme = next; else delete root.dataset.theme;
-    store('theme', next);
-    sync();
-  };
-  wide.onclick = () => {
-    store('wide', root.toggleAttribute('data-wide') ? '1' : '');
-    sync();
-  };
-  theme.hidden = wide.hidden = false;
-  sync();
-})();"#;
+/// Theme and width switches, the `/` search shortcut, the phone menu, and
+/// the outline's current-section mark.
+const CONTROLS: &str = include_str!("controls.js");
 
-/// Owner pages pass the sidebar; the share tier passes `None` and gets a bare
-/// single column with no way into the rest of the vault.
-fn shell(title: &str, body: Markup, footer: Option<Markup>, nav: Option<Markup>) -> Markup {
-    let main = html! {
-        main {
-            // The sidebar follows the content in source order, so on a narrow
-            // screen it lands below the page and this link jumps to it.
-            @if nav.is_some() { a ."menu-link" href="#nav" { "Menu ↓" } }
-            (body)
-            @if let Some(footer) = footer { (footer) }
+fn head(title: &str, owner: bool) -> Markup {
+    html! {
+        head {
+            meta charset="utf-8";
+            meta name="viewport" content="width=device-width, initial-scale=1";
+            // Both tiers: a link pasted into a service that prefetches
+            // URLs must not put the note into an index.
+            meta name="robots" content="noindex, nofollow";
+            title { (title) }
+            link rel="stylesheet" href=(STYLESHEET_URL.as_str());
+            // Before first paint, so a stored choice never flashes the
+            // other theme.
+            @if owner { script { (PreEscaped(APPLY_PREFS)) } }
         }
-    };
+    }
+}
+
+/// Owner pages: a sidebar beside the content. On a phone the sidebar is an
+/// off-canvas menu behind the top bar's "Menu" link.
+fn owner_shell(title: &str, body: Markup, nav: Markup) -> Markup {
     html! {
         (DOCTYPE)
         html lang="en" {
-            head {
-                meta charset="utf-8";
-                meta name="viewport" content="width=device-width, initial-scale=1";
-                // Both tiers: a link pasted into a service that prefetches
-                // URLs must not put the note into an index.
-                meta name="robots" content="noindex, nofollow";
-                title { (title) }
-                style { (PreEscaped(STYLE)) (PreEscaped(HIGHLIGHT_CSS.as_str())) }
-                // Before first paint, so a stored choice never flashes the
-                // other theme.
-                @if nav.is_some() { script { (PreEscaped(APPLY_PREFS)) } }
-            }
+            (head(title, true))
             body {
-                @match nav {
-                    Some(nav) => {
-                        div ."layout" { (main) (nav) }
-                        script { (PreEscaped(CONTROLS)) }
-                    },
-                    None => (main),
+                div ."layout" {
+                    header ."topbar" {
+                        (brand())
+                        a ."menu" href="#nav" aria-controls="nav" { (ICON_MENU) "Menu" }
+                    }
+                    main #main { (body) }
+                    (nav)
+                }
+                script { (PreEscaped(CONTROLS)) }
+            }
+        }
+    }
+}
+
+const ICON_LINK: PreEscaped<&str> = PreEscaped(
+    r#"<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>"#,
+);
+
+/// Share pages: the note alone, no way into the rest of the vault, no script.
+fn share_shell(title: &str, content: Markup) -> Markup {
+    html! {
+        (DOCTYPE)
+        html lang="en" {
+            (head(title, false))
+            body ."shared" {
+                header ."share-bar" { div { (ICON_LINK) "Shared note · read-only" } }
+                main { article ."prose" { (content) } }
+                footer {
+                    div {
+                        "Shared from a private knowledge base. Links to other notes are not included \u{2014} they appear as "
+                        span ."xref" { "dotted text" }
+                        "."
+                    }
                 }
             }
         }
@@ -551,8 +541,40 @@ mod tests {
 
     #[test]
     fn shell_escapes_the_title() {
-        let markup = shell("<script>", html! {}, None, None).into_string();
+        let markup = owner_shell("<script>", html! {}, html! {}).into_string();
         assert!(!markup.contains("<title><script>"), "{markup}");
         assert!(markup.contains("&lt;script&gt;"), "{markup}");
+        let markup = share_shell("<script>", html! {}).into_string();
+        assert!(!markup.contains("<title><script>"), "{markup}");
+    }
+
+    #[test]
+    fn breadcrumbs_link_folder_notes_and_name_plain_folders() {
+        let entry = |path: &str, title: &str| Entry {
+            path: path.to_owned(),
+            kind: String::new(),
+            status: None,
+            tags: vec![],
+            title: title.to_owned(),
+            mtime: 0,
+        };
+        let entries = [entry("projects/big/index.md", "Big project")];
+        let html = breadcrumbs(&entries, "projects/big/notes.md", "Notes").into_string();
+        assert!(html.contains("<span>Projects</span>"), "{html}");
+        assert!(
+            html.contains(r#"<a href="/projects/big">Big project</a>"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<span aria-current="page">Notes</span>"#),
+            "{html}"
+        );
+
+        let html = breadcrumbs(&entries, "reference/home-lab/dns.md", "DNS").into_string();
+        assert!(html.contains("<span>Home lab</span>"), "{html}");
+
+        // A folder note's own page does not list itself as an ancestor.
+        let html = breadcrumbs(&entries, "projects/big/index.md", "Big project").into_string();
+        assert_eq!(html.matches("Big project").count(), 1, "{html}");
     }
 }

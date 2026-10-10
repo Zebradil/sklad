@@ -702,27 +702,19 @@ impl Index {
 
         let rows = q.fetch_all(&self.pool).await?;
 
-        Ok(rows
-            .iter()
-            .map(|r| TaskRow {
-                id: r.get("id"),
-                file_path: r.get("file_path"),
-                line_no: r.get("line_no"),
-                text_normalized: r.get("text_normalized"),
-                text_raw: r.get("text_raw"),
-                id_marker: r.get("id_marker"),
-                due: r.get("due"),
-                scheduled: r.get("scheduled"),
-                start: r.get("start"),
-                done_date: r.get("done_date"),
-                priority: r.get("priority"),
-                recurrence: r.get("recurrence"),
-                done: r.get::<bool, _>("done"),
-                in_progress: r.get::<bool, _>("in_progress"),
-                cancelled: r.get::<bool, _>("cancelled"),
-                tags_json: r.get("tags_json"),
-            })
-            .collect())
+        Ok(rows.iter().map(task_row).collect())
+    }
+
+    /// Every task neither done nor cancelled, dated or not, in file order.
+    /// Feeds per-project counts on the web home page.
+    pub async fn open_tasks(&self, limit: i64) -> anyhow::Result<Vec<TaskRow>> {
+        let rows = sqlx::query(
+            "SELECT * FROM tasks WHERE done = 0 AND cancelled = 0 ORDER BY file_path, line_no LIMIT ?",
+        )
+        .bind(limit.max(1))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(task_row).collect())
     }
 
     pub async fn all_entity_paths(&self) -> anyhow::Result<Vec<String>> {
@@ -802,6 +794,27 @@ fn fuzzy_fts_query(query: &str) -> Option<String> {
             .collect::<Vec<_>>()
             .join(" OR "),
     )
+}
+
+fn task_row(r: &sqlx::sqlite::SqliteRow) -> TaskRow {
+    TaskRow {
+        id: r.get("id"),
+        file_path: r.get("file_path"),
+        line_no: r.get("line_no"),
+        text_normalized: r.get("text_normalized"),
+        text_raw: r.get("text_raw"),
+        id_marker: r.get("id_marker"),
+        due: r.get("due"),
+        scheduled: r.get("scheduled"),
+        start: r.get("start"),
+        done_date: r.get("done_date"),
+        priority: r.get("priority"),
+        recurrence: r.get("recurrence"),
+        done: r.get::<bool, _>("done"),
+        in_progress: r.get::<bool, _>("in_progress"),
+        cancelled: r.get::<bool, _>("cancelled"),
+        tags_json: r.get("tags_json"),
+    }
 }
 
 fn escape_like(s: &str) -> String {

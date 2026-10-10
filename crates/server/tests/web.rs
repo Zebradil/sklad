@@ -31,16 +31,41 @@ fn fixture_path() -> std::path::PathBuf {
         .join("know-mini")
 }
 
+/// Copy `from` into `to`, stamping every file with one fixed mtime: the home
+/// page orders notes by modification time, and a git checkout leaves the
+/// fixture's files with whatever times the clone happened to take.
+fn copy_with_fixed_mtimes(from: &std::path::Path, to: &std::path::Path) {
+    let stamp = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_780_000_000);
+    std::fs::create_dir_all(to).unwrap();
+    for item in std::fs::read_dir(from).unwrap() {
+        let item = item.unwrap();
+        let target = to.join(item.file_name());
+        if item.file_type().unwrap().is_dir() {
+            copy_with_fixed_mtimes(&item.path(), &target);
+        } else {
+            std::fs::copy(item.path(), &target).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&target)
+                .unwrap()
+                .set_modified(stamp)
+                .unwrap();
+        }
+    }
+}
+
 async fn spawn() -> TestServer {
     let dir = tempfile::tempdir().unwrap();
     let auth_db = dir.path().join("auth.sqlite");
+    let kb = dir.path().join("kb");
+    copy_with_fixed_mtimes(&fixture_path(), &kb);
 
     let token_store = TokenStore::open(&auth_db).await.unwrap();
     token_store.migrate().await.unwrap();
     let shares = ShareStore::open(&auth_db).await.unwrap();
     shares.migrate().await.unwrap();
 
-    let root = Arc::new(Root::new(fixture_path()).unwrap());
+    let root = Arc::new(Root::new(kb).unwrap());
     let index = Arc::new(Index::open_in_memory().await.unwrap());
     kbmcp_storage::reindex::full_reindex(&root, &index)
         .await
@@ -105,9 +130,14 @@ impl TestServer {
 }
 
 /// Strip the volatile parts of a rendered page so a snapshot asserts
-/// structure, not the ephemeral port the test happened to bind.
+/// structure, not the ephemeral port the test happened to bind, the day it
+/// ran (every relative date sits in a `<time>`), or the stylesheet's hash.
 fn mask(html: &str, base: &str) -> String {
-    html.replace(base, "http://[server]")
+    let time = regex::Regex::new(r#"<time([^>]*?) datetime="[^"]*">[^<]*</time>"#).unwrap();
+    let version = regex::Regex::new(r"kb\.css\?v=[0-9a-f]+").unwrap();
+    let html = html.replace(base, "http://[server]");
+    let html = time.replace_all(&html, "<time$1>[time]</time>");
+    version.replace_all(&html, "kb.css?v=[hash]").into_owned()
 }
 
 // --- owner tier -----------------------------------------------------------
@@ -126,12 +156,22 @@ async fn home_shows_active_projects_due_tasks_and_the_vault_tree() {
     );
     // Titles come from each note's first heading.
     assert!(
-        body.contains(r#"<a href="/projects/test-project">Test Project</a>"#),
+        body.contains(
+            r#"<a href="/projects/test-project"><span class="trunc"><span class="title">Test Project</span>"#
+        ),
         "{body}"
     );
-    // Fixture due dates are all in the past.
-    assert!(body.contains("<h3>Overdue</h3>"), "{body}");
+    // Fixture due dates are all in the past, and long enough ago to be stale.
+    assert!(
+        body.contains(r#"<h2 class="eyebrow" id="h-overdue">Overdue"#),
+        "{body}"
+    );
     assert!(body.contains("Review PR #42"), "{body}");
+    assert!(body.contains("Overdue: Implement the parser"), "{body}");
+    assert!(
+        body.contains(r#"<span class="open">2 open</span>"#),
+        "{body}"
+    );
     assert!(body.contains(r#"<nav class="sidebar" id="nav""#), "{body}");
     assert!(
         body.contains(r#"href="/reference/books/rust-book""#),
@@ -150,11 +190,15 @@ async fn sidebar_marks_and_opens_the_current_page() {
         .await
         .unwrap();
     assert!(
-        body.contains(r#"href="/reference/books/rust-book" aria-current="page""#),
+        body.contains(r#"href="/reference/books/rust-book" title="The Rust Programming Language" aria-current="page""#),
         "{body}"
     );
     assert!(
-        body.contains("<details open><summary>Reference</summary>"),
+        body.contains(r#"<details class="section" open><summary><span>Reference</span>"#),
+        "{body}"
+    );
+    assert!(
+        body.contains(r#"<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a>"#),
         "{body}"
     );
 }
@@ -287,6 +331,66 @@ async fn reserved_prefixes_are_not_shadowed_by_the_web_fallback() {
     );
 }
 
+#[tokio::test]
+async fn note_page_draws_its_own_title_and_an_outline() {
+    let server = spawn().await;
+    let body = server
+        .get("/reference/rendering-showcase")
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(body.matches("<h1>").count(), 1, "{body}");
+    assert!(
+        body.contains(r#"<aside class="toc" aria-label="On this page">"#),
+        "{body}"
+    );
+    assert!(
+        body.contains(r##"<a href="#checklist">Checklist</a>"##),
+        "{body}"
+    );
+    assert!(body.contains(r#"<h2 id="checklist">"#), "{body}");
+}
+
+// --- assets ---------------------------------------------------------------
+
+#[tokio::test]
+async fn assets_are_served_with_long_lived_caching() {
+    let server = spawn().await;
+    let body = server.get("/").await.text().await.unwrap();
+    let href = body
+        .split(r#"<link rel="stylesheet" href=""#)
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("page links its stylesheet")
+        .to_owned();
+    assert!(href.starts_with("/s/assets/kb.css?v="), "{href}");
+
+    let css = server.get(&href).await;
+    assert_eq!(css.status(), StatusCode::OK);
+    assert_eq!(css.headers()["content-type"], "text/css; charset=utf-8");
+    assert_eq!(
+        css.headers()["cache-control"],
+        "public, max-age=31536000, immutable"
+    );
+    let css = css.text().await.unwrap();
+    assert!(css.contains("@font-face"), "{css}");
+    assert!(css.contains(".hl-"), "highlighting colours missing");
+
+    let font = server.get("/s/assets/geist-latin-wght-normal.woff2").await;
+    assert_eq!(font.status(), StatusCode::OK);
+    assert_eq!(font.headers()["content-type"], "font/woff2");
+    assert!(font.bytes().await.unwrap().starts_with(b"wOF2"));
+
+    for missing in ["/s/assets/nope.woff2", "/s/assets/..%2fauth.sqlite"] {
+        assert_eq!(
+            server.get(missing).await.status(),
+            StatusCode::NOT_FOUND,
+            "{missing}"
+        );
+    }
+}
+
 // --- share tier -----------------------------------------------------------
 
 #[tokio::test]
@@ -322,7 +426,12 @@ async fn shared_page_omits_metadata_and_flattens_wikilinks() {
     assert!(!body.contains("reference/rendering-showcase"), "{body}");
     assert!(!body.contains("filing-system"), "tags leaked: {body}");
     assert!(
-        body.contains("A shared page from someone's knowledge base."),
+        body.contains("Shared from a private knowledge base."),
+        "{body}"
+    );
+    // Flattened links stay visibly marked as references.
+    assert!(
+        body.contains(r#"<span class="xref" title="Not included in this share">jane-doe</span>"#),
         "{body}"
     );
     // The vault tree is a map of every note; it must never reach a recipient.

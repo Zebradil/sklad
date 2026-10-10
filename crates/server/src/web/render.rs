@@ -66,8 +66,41 @@ pub fn url_path_of(vault_path: &str) -> String {
     format!("/{}", stripped.trim_start_matches('/'))
 }
 
+/// One heading of a rendered note, for the "On this page" outline. `id` is
+/// the anchor comrak wrote on the heading element.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heading {
+    pub level: u8,
+    pub id: String,
+    pub text: String,
+}
+
+pub struct Rendered {
+    pub html: String,
+    /// Level 2 and 3 headings, in document order.
+    pub outline: Vec<Heading>,
+}
+
+/// Markers wrapped around a link the share tier flattened, swapped for a
+/// `<span class="xref">` once comrak has escaped everything else. Private-use
+/// code points, stripped from the source first, so a note cannot forge one.
+const XREF_OPEN: char = '\u{E000}';
+const XREF_CLOSE: char = '\u{E001}';
+const XREF_SPAN: &str = r#"<span class="xref" title="Not included in this share">"#;
+
 pub fn markdown_to_html(source: &str, tier: Tier, links: &LinkMap) -> String {
-    let source = strip_dataview(source);
+    render(source, tier, links, "").html
+}
+
+/// Render a note. `base` is its vault path (`projects/big/index.md`), against
+/// which relative Markdown links resolve on the owner tier; `""` leaves them
+/// as written.
+pub fn render(source: &str, tier: Tier, links: &LinkMap, base: &str) -> Rendered {
+    let source = match tier {
+        Tier::Share => Cow::Owned(source.replace([XREF_OPEN, XREF_CLOSE], "")),
+        Tier::Owner => Cow::Borrowed(source),
+    };
+    let source = strip_dataview(&source);
     let source = rewrite_wikilinks(&source, tier, links);
 
     let mut options = comrak::Options::default();
@@ -76,15 +109,20 @@ pub fn markdown_to_html(source: &str, tier: Tier, links: &LinkMap) -> String {
     options.extension.tasklist = true;
     options.extension.autolink = true;
     options.extension.footnotes = true;
+    options.extension.header_id_prefix = Some(String::new());
+    options.render.tasklist_classes = true;
     // `render.unsafe_` stays at its default `false`: raw HTML in a note is
     // escaped rather than emitted, which is what keeps a shared page from
     // carrying script into a recipient's browser.
 
     let arena = comrak::Arena::new();
     let root = comrak::parse_document(&arena, &source, &options);
-    if tier == Tier::Share {
-        flatten_internal_links(root);
+    match tier {
+        Tier::Share => flatten_internal_links(&arena, root),
+        Tier::Owner if !base.is_empty() => resolve_relative_links(root, base),
+        Tier::Owner => {}
     }
+    let outline = outline(root);
 
     let mut plugins = comrak::options::Plugins::default();
     plugins.render.codefence_syntax_highlighter = Some(&Highlighter);
@@ -92,7 +130,158 @@ pub fn markdown_to_html(source: &str, tier: Tier, links: &LinkMap) -> String {
     let mut out = String::new();
     comrak::format_html_with_plugins(root, &options, &mut out, &plugins)
         .expect("writing HTML into a String cannot fail");
+    if tier == Tier::Share {
+        out = out
+            .replace(XREF_OPEN, XREF_SPAN)
+            .replace(XREF_CLOSE, "</span>");
+    }
+    Rendered {
+        html: decorate_tasks(&out),
+        outline,
+    }
+}
+
+/// A one-line snippet of Markdown (a task's text) as inline HTML, its
+/// relative links resolved against `base`.
+pub fn render_inline(source: &str, links: &LinkMap, base: &str) -> String {
+    let html = render(source, Tier::Owner, links, base).html;
+    let html = html.trim();
+    html.strip_prefix("<p>")
+        .and_then(|h| h.strip_suffix("</p>"))
+        .unwrap_or(html)
+        .to_owned()
+}
+
+/// Headings in document order, each with the id comrak's renderer gives it.
+/// Every heading goes through the anchorizer, as it does in the renderer, so
+/// duplicate titles get the same `-1` suffixes.
+fn outline<'a>(root: &'a AstNode<'a>) -> Vec<Heading> {
+    let mut anchorizer = comrak::Anchorizer::new();
+    let mut headings = Vec::new();
+    for node in root.descendants() {
+        let level = match &node.data.borrow().value {
+            NodeValue::Heading(h) => h.level,
+            _ => continue,
+        };
+        let text = node.collect_text();
+        let id = anchorizer.anchorize(&text);
+        if (2..=3).contains(&level) {
+            headings.push(Heading { level, id, text });
+        }
+    }
+    headings
+}
+
+/// Owner tier: a relative link in a note (`[log](log.md)`) is relative to the
+/// note's file, but the page's URL drops `.md` and `/index`, so a browser
+/// would resolve it against the wrong directory. Rewrite each to the
+/// absolute URL of its target.
+fn resolve_relative_links<'a>(root: &'a AstNode<'a>, base: &str) {
+    let dir = base.rsplit_once('/').map_or("", |(dir, _)| dir);
+    for node in root.descendants() {
+        if let NodeValue::Link(link) = &mut node.data.borrow_mut().value
+            && !keeps_its_anchor(&link.url)
+            && !link.url.starts_with('/')
+        {
+            link.url = resolve_against(dir, &link.url);
+        }
+    }
+}
+
+/// `dir` + relative `target` → an owner-tier URL. `..` past the vault root is
+/// clamped at the root; the page route rejects anything that escapes anyway.
+fn resolve_against(dir: &str, target: &str) -> String {
+    let (path, fragment) = match target.split_once('#') {
+        Some((path, fragment)) => (path, Some(fragment)),
+        None => (target, None),
+    };
+    let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    let joined = parts.join("/");
+    let mut url = if joined.ends_with(".md") {
+        url_path_of(&joined)
+    } else {
+        format!("/{joined}")
+    };
+    if let Some(fragment) = fragment {
+        url.push('#');
+        url.push_str(fragment);
+    }
+    url
+}
+
+/// Obsidian Tasks metadata on task lines — priority emoji, dates, recurrence,
+/// `🆔` ids — turned into small labels, ids dropped. Runs on rendered HTML,
+/// limited to each task item's own text, so the captured text is already
+/// escaped.
+fn decorate_tasks(html: &str) -> String {
+    const ITEM: &str = r#"<li class="task-list-item">"#;
+    if !html.contains(ITEM) {
+        return html.to_owned();
+    }
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = rest.find(ITEM) {
+        let (before, after) = rest.split_at(start + ITEM.len());
+        out.push_str(before);
+        let end = ["</li>", "<ul", "<ol"]
+            .iter()
+            .filter_map(|m| after.find(m))
+            .min()
+            .unwrap_or(after.len());
+        out.push_str(&decorate_task_text(&after[..end]));
+        rest = &after[end..];
+    }
+    out.push_str(rest);
     out
+}
+
+static TASK_ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\s*🆔\s*[^\s<]+").expect("static pattern compiles"));
+static TASK_DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(📅|⏳|🛫|✅)\s*(\d{4}-\d{2}-\d{2})").expect("static pattern compiles")
+});
+static TASK_RECURRENCE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"🔁\s*([^<#📅⏳🛫✅🔺⏫🔼🔽⏬🆔]+)").expect("static pattern compiles")
+});
+
+fn decorate_task_text(text: &str) -> String {
+    let text = TASK_ID.replace_all(text, "");
+    let text = TASK_DATE.replace_all(&text, |caps: &regex::Captures<'_>| {
+        let label = match &caps[1] {
+            "📅" => "due",
+            "⏳" => "scheduled",
+            "🛫" => "starts",
+            _ => "done",
+        };
+        format!(r#"<span class="meta-tag">{label} {}</span>"#, &caps[2])
+    });
+    let mut text = TASK_RECURRENCE
+        .replace_all(&text, |caps: &regex::Captures<'_>| {
+            format!(r#"<span class="meta-tag">↻ {}</span> "#, caps[1].trim())
+        })
+        .into_owned();
+    for (emoji, class, label) in [
+        ("🔺", "highest", "Highest"),
+        ("⏫", "high", "High"),
+        ("🔼", "medium", "Medium"),
+        ("🔽", "low", "Low"),
+        ("⏬", "lowest", "Lowest"),
+    ] {
+        text = text.replace(
+            emoji,
+            &format!(r#"<span class="prio prio-{class}">{label}</span>"#),
+        );
+    }
+    text
 }
 
 /// bat's syntax set via two-face, so Nix, TOML and friends highlight too.
@@ -179,11 +368,12 @@ pub static HIGHLIGHT_CSS: LazyLock<String> = LazyLock::new(|| {
 });
 
 /// Share tier: unwrap every link and image whose destination points back into
-/// the knowledge base, leaving the text behind. Flattening wikilinks is not
-/// enough on its own — an ordinary `[note](/areas/health)` written by hand is
-/// the same door out of the shared page. Destinations carrying a scheme
-/// (`https:`, `mailto:`) name somebody else's site and are left alone.
-fn flatten_internal_links<'a>(root: &'a AstNode<'a>) {
+/// the knowledge base, leaving the text behind between [`XREF_OPEN`] and
+/// [`XREF_CLOSE`]. Flattening wikilinks is not enough on its own — an
+/// ordinary `[note](/areas/health)` written by hand is the same door out of
+/// the shared page. Destinations carrying a scheme (`https:`, `mailto:`) name
+/// somebody else's site and are left alone.
+fn flatten_internal_links<'a>(arena: &'a comrak::Arena<'a>, root: &'a AstNode<'a>) {
     // Collected first: the walk rewrites the tree it is iterating over.
     let nodes: Vec<&'a AstNode<'a>> = root.descendants().collect();
     for node in nodes {
@@ -194,9 +384,12 @@ fn flatten_internal_links<'a>(root: &'a AstNode<'a>) {
         if !internal {
             continue;
         }
+        let marker = |c: char| arena.alloc(AstNode::from(NodeValue::Text(c.to_string().into())));
+        node.insert_before(marker(XREF_OPEN));
         for child in node.children().collect::<Vec<_>>() {
             node.insert_before(child);
         }
+        node.insert_before(marker(XREF_CLOSE));
         node.detach();
     }
 }
@@ -280,8 +473,9 @@ static WIKILINK: LazyLock<Regex> = LazyLock::new(|| {
 ///
 /// Owner tier: a Markdown link to the target page when the target resolves,
 /// plain text when it does not (a dead link is worse than plain prose).
-/// Share tier: always plain text — a recipient must not be able to navigate
-/// from the shared note into the rest of the KB.
+/// Share tier: always text, marked as a reference the recipient was not sent —
+/// they must not be able to navigate from the shared note into the rest of
+/// the KB.
 ///
 /// ponytail: operates on the raw source, so a wikilink inside a fenced code
 /// block is rewritten too. Move the pass into a comrak AST walk if a note
@@ -300,7 +494,7 @@ fn rewrite_wikilinks(source: &str, tier: Tier, links: &LinkMap) -> String {
             let text = escape_markdown_link_text(alias);
 
             match tier {
-                Tier::Share => text,
+                Tier::Share => format!("{XREF_OPEN}{text}{XREF_CLOSE}"),
                 Tier::Owner => match links.get(&target.to_lowercase()) {
                     // Angle-bracket destination: a vault filename may contain
                     // spaces or unbalanced parens, both of which stop a bare
@@ -349,6 +543,37 @@ pub fn first_heading(body: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The body with its first `# ` heading line removed, for pages that draw
+/// the title themselves. Same fence rules as [`first_heading`].
+pub fn without_first_heading(body: &str) -> Cow<'_, str> {
+    let mut open_fence: Option<String> = None;
+    let mut offset = 0;
+    for line in body.split_inclusive('\n') {
+        match &open_fence {
+            Some(fence) => {
+                if line.trim_start().starts_with(fence.as_str()) {
+                    open_fence = None;
+                }
+            }
+            None => {
+                if let Some((fence, _info)) = code_fence(line) {
+                    open_fence = Some(fence);
+                } else if line
+                    .strip_prefix("# ")
+                    .is_some_and(|h| !h.trim().is_empty())
+                {
+                    let mut out = String::with_capacity(body.len());
+                    out.push_str(&body[..offset]);
+                    out.push_str(&body[offset + line.len()..]);
+                    return Cow::Owned(out);
+                }
+            }
+        }
+        offset += line.len();
+    }
+    Cow::Borrowed(body)
 }
 
 #[cfg(test)]
@@ -514,6 +739,94 @@ mod tests {
         let src = "| a | b |\n| - | - |\n| 1 | 2 |\n";
         let html = markdown_to_html(src, Tier::Owner, &map());
         assert!(html.contains("<table>"), "{html}");
+    }
+
+    #[test]
+    fn relative_links_resolve_against_the_note_not_the_url() {
+        let src = "[log](log.md) [up](../other/x.md#part) [same](#here) [abs](/areas/health) [off](https://e.org/)";
+        let html = render(src, Tier::Owner, &map(), "projects/big/index.md").html;
+        assert!(html.contains(r#"href="/projects/big/log""#), "{html}");
+        assert!(html.contains(r#"href="/projects/other/x#part""#), "{html}");
+        assert!(html.contains(r##"href="#here""##), "{html}");
+        assert!(html.contains(r#"href="/areas/health""#), "{html}");
+        assert!(html.contains(r#"href="https://e.org/""#), "{html}");
+        // `..` cannot climb out of the vault.
+        assert_eq!(resolve_against("a", "../../../etc/passwd"), "/etc/passwd");
+    }
+
+    #[test]
+    fn task_metadata_becomes_labels_and_ids_disappear() {
+        let src = "- [ ] Ship it ⏫ 🔁 every week 📅 2026-06-01 🆔 abc123\n- [x] Done ✅ 2026-05-15\n\nPlain 🆔 kept\n";
+        let html = markdown_to_html(src, Tier::Owner, &map());
+        assert!(
+            html.contains(r#"<span class="prio prio-high">High</span>"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<span class="meta-tag">↻ every week</span>"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<span class="meta-tag">due 2026-06-01</span>"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<span class="meta-tag">done 2026-05-15</span>"#),
+            "{html}"
+        );
+        assert!(!html.contains("abc123"), "{html}");
+        // Only task lines are touched.
+        assert!(html.contains("Plain 🆔 kept"), "{html}");
+    }
+
+    #[test]
+    fn share_marks_flattened_links_as_references() {
+        let html = markdown_to_html(
+            "See [[rust-book]] and [h](/areas/health).",
+            Tier::Share,
+            &map(),
+        );
+        assert!(
+            html.contains(
+                r#"<span class="xref" title="Not included in this share">rust-book</span>"#
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<span class="xref" title="Not included in this share">h</span>"#),
+            "{html}"
+        );
+        // A note cannot forge the markers.
+        let forged = markdown_to_html("\u{E000}<b>x\u{E001}", Tier::Share, &map());
+        assert!(!forged.contains("xref"), "{forged}");
+    }
+
+    #[test]
+    fn outline_lists_second_and_third_level_headings_with_their_ids() {
+        let src = "# Title\n\n## Goal\n\n### Detail\n\n#### Deep\n\n## Goal\n";
+        let rendered = render(src, Tier::Owner, &map(), "");
+        let ids: Vec<(u8, &str)> = rendered
+            .outline
+            .iter()
+            .map(|h| (h.level, h.id.as_str()))
+            .collect();
+        assert_eq!(ids, [(2, "goal"), (3, "detail"), (2, "goal-1")]);
+        for (_, id) in ids {
+            assert!(
+                rendered.html.contains(&format!(r#"id="{id}""#)),
+                "{}",
+                rendered.html
+            );
+        }
+    }
+
+    #[test]
+    fn without_first_heading_drops_only_the_title_line() {
+        assert_eq!(
+            without_first_heading("```sh\n# c\n```\n# Title\n\n## Sub\n"),
+            "```sh\n# c\n```\n\n## Sub\n"
+        );
+        assert_eq!(without_first_heading("no title"), "no title");
     }
 
     #[test]
