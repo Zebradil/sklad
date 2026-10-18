@@ -720,6 +720,12 @@ impl ServerHandler for KbMcpHandler {
     /// `parent`, `scope`, `patch`) would otherwise be shipped with a missing
     /// type and rejected (`-32602 invalid type: boolean true`). Overriding
     /// `list_tools` suppresses the `#[tool_handler]`-generated default.
+    ///
+    /// The result also carries the SEP-2549 cache hints. rmcp leaves
+    /// `ttlMs`/`cacheScope` unset by default, but clients speaking protocol
+    /// 2026-07-28 (e.g. Claude Code) require both and reject the whole result
+    /// without them. `0`/`private` mirrors rmcp's own non-cacheable default
+    /// for `server/discover`: always revalidate, never share across users.
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
@@ -737,7 +743,9 @@ impl ServerHandler for KbMcpHandler {
                 tool
             })
             .collect();
-        Ok(ListToolsResult::with_all_items(tools))
+        Ok(ListToolsResult::with_all_items(tools)
+            .with_ttl_ms(0)
+            .with_cache_scope(CacheScope::Private))
     }
 
     async fn call_tool(

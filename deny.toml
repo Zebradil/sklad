@@ -9,6 +9,10 @@ ignore = [
     # It arrives through syntect and only decodes the syntax and theme dumps
     # compiled into the binary, never input from a request or the vault.
     { id = "RUSTSEC-2025-0141", reason = "syntect-only, decodes embedded trusted data" },
+    # unsafe-libyaml is unmaintained, not vulnerable, and has no safe upgrade.
+    # It arrives through the deprecated serde_yaml (frontmatter, figment's yaml
+    # feature). Migration tracked in #69; drop this entry once it lands.
+    { id = "RUSTSEC-2024-0449", reason = "via serde_yaml; migration tracked in #69" },
 ]
 
 [bans]

@@ -924,6 +924,25 @@ async fn advertised_tool_schemas_have_no_ref_or_defs() {
     }
 }
 
+#[tokio::test]
+async fn tools_list_carries_cache_hints() {
+    // Protocol 2026-07-28 clients (Claude Code) reject a tools/list result
+    // without a numeric `ttlMs` and a `cacheScope` of "public"/"private".
+    let server = spawn().await;
+    let resp = server.list_tools().await;
+    let result = &resp["result"];
+    assert!(
+        result["ttlMs"].is_u64(),
+        "ttlMs must be a number: {}",
+        result["ttlMs"]
+    );
+    assert!(
+        matches!(result["cacheScope"].as_str(), Some("public" | "private")),
+        "cacheScope must be public|private: {}",
+        result["cacheScope"]
+    );
+}
+
 // --- areas ---
 
 #[tokio::test]

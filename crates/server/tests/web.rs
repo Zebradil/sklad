@@ -134,9 +134,12 @@ impl TestServer {
 /// ran (every relative date sits in a `<time>`), or the stylesheet's hash.
 fn mask(html: &str, base: &str) -> String {
     let time = regex::Regex::new(r#"<time([^>]*?) datetime="[^"]*">[^<]*</time>"#).unwrap();
+    // Stale-group ages are counted from the real today, so they grow daily.
+    let age = regex::Regex::new(r#"<span class="age">[^<]*</span>"#).unwrap();
     let version = regex::Regex::new(r"kb\.css\?v=[0-9a-f]+").unwrap();
     let html = html.replace(base, "http://[server]");
     let html = time.replace_all(&html, "<time$1>[time]</time>");
+    let html = age.replace_all(&html, r#"<span class="age">[age]</span>"#);
     version.replace_all(&html, "kb.css?v=[hash]").into_owned()
 }
 
