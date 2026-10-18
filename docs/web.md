@@ -5,12 +5,14 @@ A read-only HTML view of the knowledge base, with exactly two access tiers.
 
 | Tier  | Routes                     | Who reaches it                        |
 | ----- | -------------------------- | ------------------------------------- |
-| Owner | `GET /`, `GET /search`, `GET /<vault path>` | Whoever reaches the listener |
+| Owner | `GET /`, `GET /search`, `GET /<vault path>`, `/links` | Whoever reaches the listener |
 | Share | `GET /s/<id>`              | Anyone holding a minted, unrevoked link |
 | Assets | `GET /s/assets/<file>`    | Both tiers: the stylesheet and fonts |
 
-Nothing here writes. Pages are rendered from the git working tree on every
-request, so an edit made in Obsidian a moment ago shows up on the next reload.
+Nothing here writes to the knowledge base. Pages are rendered from the git
+working tree on every request, so an edit made in Obsidian a moment ago shows
+up on the next reload. The only thing the owner tier changes is the share-link
+registry ([minting from the browser](#minting-from-the-browser)).
 
 ## Enabling it
 
@@ -93,8 +95,8 @@ A link is a row in the `shares` table of the auth database. Minting writes a
 row; revoking sets a timestamp. No commit, no cryptography, no key rotation,
 and no frontmatter flag is involved either way.
 
-Mint through the surfaces that already carry authentication — the MCP tools
-(`share_create`, `share_list`, `share_revoke`, all `kb:write`) or the CLI:
+Mint from the browser (below), through the MCP tools (`share_create`,
+`share_list`, `share_revoke`, all `kb:write`), or with the CLI:
 
 ```sh
 kb-mcp share create reference/books/rust-book --label "sent to Jane"
@@ -103,8 +105,29 @@ kb-mcp share list [--include-revoked]
 kb-mcp share revoke <id>
 ```
 
-There is no HTTP minting endpoint: one would need an authentication mechanism
-that does not exist yet.
+### Minting from the browser
+
+Every note page has a **Share** button beside its title. It opens a panel
+with a "Who is it for?" field and the note's live links, each with its URL, a
+copy button, when it was created and last opened, and a revoke button.
+**Shared links** at the foot of the sidebar opens `/links`, every live link
+across the vault, newest first.
+
+- A label is required. Asking again with a label the note already has a live
+  link for (ignoring case and surrounding spaces) gives back that link instead
+  of minting a second one — one link per recipient. A revoked link is never
+  handed back. The CLI and MCP tools keep minting a fresh link every time.
+- `POST /links` (`path`, `label`) and `POST /links/<id>/revoke` (`back`) are
+  plain HTML forms answered with a redirect, so they work without script.
+- These routes inherit the owner tier's contract: **no in-process
+  authentication**, so whoever reaches the owner tier can mint links, and a
+  link is reachable by anyone it is sent to. That is no more than they could
+  already do by copying the page.
+- They do refuse cross-site requests, so a page on another site cannot make
+  the owner's browser mint or revoke a link: a write must carry
+  `Sec-Fetch-Site: same-origin`, or, from a browser that sends no fetch
+  metadata, an `Origin` matching `Host`. A request with neither — `curl`, a
+  script — gets 403; use the CLI or the MCP tools instead.
 
 Semantics:
 

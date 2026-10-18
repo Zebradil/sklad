@@ -1,4 +1,4 @@
-//! Read-only HTML surface: owner browse and single-page share links.
+//! HTML surface: owner browse and single-page share links.
 //!
 //! Two access tiers, no third:
 //!
@@ -8,12 +8,14 @@
 //! - **Share** (`GET /s/<id>`) — one page, unauthenticated by design.
 //!   Authorization is the existence of a non-revoked registry row.
 //!
-//! Nothing here writes: the routes read the working tree on every request, so
-//! a page reflects whatever Obsidian (or the write pipeline, or auto-pull)
-//! last left on disk.
+//! Nothing here writes to the knowledge base: the routes read the working
+//! tree on every request, so a page reflects whatever Obsidian (or the write
+//! pipeline, or auto-pull) last left on disk. The one thing the owner tier
+//! can change is the share registry — see [`links`].
 
 pub mod assets;
 pub mod home;
+pub mod links;
 pub mod nav;
 pub mod render;
 
@@ -23,7 +25,7 @@ use axum::Router;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use kbmcp_auth::{AuthError, ShareStore};
@@ -58,6 +60,8 @@ pub struct WebState {
     pub index: Arc<Index>,
     pub root: Arc<Root>,
     pub shares: ShareStore,
+    /// Public origin share URLs are built from (`<base>/s/<id>`).
+    pub public_base_url: String,
     /// IANA zone deciding which day "today" is for the home page's tasks.
     pub timezone: String,
 }
@@ -65,13 +69,15 @@ pub struct WebState {
 /// Routes for the HTML surface, merged into the main router when
 /// `web.enabled` is set. The owner page view is a fallback so that
 /// `/healthz`, `/readyz`, `/mcp`, `/s`, and `/.well-known` keep precedence.
-/// The fallback is a `get` method router rather than a bare handler: nothing
-/// here is writable, so a `POST` to an arbitrary path answers 405 instead of
+/// The fallback is a `get` method router rather than a bare handler: notes are
+/// not writable, so a `POST` to an arbitrary path answers 405 instead of
 /// rendering a page.
 pub fn routes(state: WebState) -> Router {
     Router::new()
         .route("/", get(index_page))
         .route("/search", get(search_page))
+        .route("/links", get(links::list_page).post(links::create))
+        .route("/links/{id}/revoke", post(links::revoke))
         .route("/s/{id}", get(shared_page))
         .route("/s/assets/{name}", get(assets::asset))
         .fallback_service(get(page).with_state(state.clone()))
@@ -203,12 +209,27 @@ async fn page(State(state): State<WebState>, uri: Uri) -> Response {
         .map(|t| t.to_zoned(tz.clone()).date());
     let today = today(&state.timezone);
     let has_outline = rendered.outline.len() >= OUTLINE_MIN;
+    // A page whose share panel cannot list its links still reads fine.
+    let shares: Vec<_> = match state.shares.list(true).await {
+        Ok(all) => all.into_iter().filter(|s| s.path == vault_path).collect(),
+        Err(err) => {
+            tracing::warn!(%err, "web: listing share links failed");
+            Vec::new()
+        }
+    };
+    // Set by the redirect after minting: open the panel on that link.
+    let marked = uri
+        .query()
+        .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("link=")));
 
     let content = html! {
         div ."wrap" {
             (breadcrumbs(&entries, &vault_path, &title))
             header ."note-head" {
-                h1 { (title) }
+                div ."title-row" {
+                    h1 { (title) }
+                    (links::share_panel(&state, &vault_path, &shares, marked))
+                }
                 div ."facts" {
                     @if let Some(status) = &frontmatter.status {
                         span ."pill" ."active"[status == "active"] { (status) }
@@ -455,8 +476,8 @@ fn share_failure(reason: &'static str) {
 const APPLY_PREFS: &str = "try{const d=document.documentElement,t=localStorage.getItem('theme');\
 if(t)d.dataset.theme=t;if(localStorage.getItem('wide'))d.dataset.wide=''}catch(e){}";
 
-/// Theme and width switches, the `/` search shortcut, the phone menu, and
-/// the outline's current-section mark.
+/// Theme and width switches, the `/` search shortcut, the phone menu, the
+/// outline's current-section mark, and the share links' copy buttons.
 const CONTROLS: &str = include_str!("controls.js");
 
 fn head(title: &str, owner: bool) -> Markup {

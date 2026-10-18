@@ -101,6 +101,7 @@ async fn spawn() -> TestServer {
                 index: Arc::clone(&index),
                 root: Arc::clone(&root),
                 shares: shares.clone(),
+                public_base_url: "https://kb.example.com".to_owned(),
                 timezone: "UTC".to_owned(),
             }),
             ..Default::default()
@@ -127,6 +128,46 @@ impl TestServer {
             .await
             .unwrap()
     }
+
+    /// Submit a form the way a browser on one of our own pages does, without
+    /// following the redirect that answers it.
+    async fn submit(&self, path: &str, fields: &[(&str, &str)]) -> Response {
+        self.submit_with(path, fields, &[("sec-fetch-site", "same-origin")])
+            .await
+    }
+
+    async fn submit_with(
+        &self,
+        path: &str,
+        fields: &[(&str, &str)],
+        headers: &[(&str, &str)],
+    ) -> Response {
+        let body = fields
+            .iter()
+            .map(|(k, v)| {
+                format!(
+                    "{k}={}",
+                    percent_encoding::utf8_percent_encode(v, percent_encoding::NON_ALPHANUMERIC)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("&");
+        let mut req = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap()
+            .post(format!("{}{path}", self.base))
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(body);
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        req.send().await.unwrap()
+    }
+}
+
+fn location(resp: &Response) -> String {
+    resp.headers()["location"].to_str().unwrap().to_owned()
 }
 
 /// Strip the volatile parts of a rendered page so a snapshot asserts
@@ -519,6 +560,231 @@ async fn revoking_one_link_leaves_a_sibling_working() {
     assert_eq!(
         server.get(&format!("/s/{}", b.id)).await.status(),
         StatusCode::OK
+    );
+}
+
+// --- minting from the owner tier ------------------------------------------
+
+#[tokio::test]
+async fn minting_from_a_note_redirects_back_with_the_link_marked() {
+    let server = spawn().await;
+    let resp = server
+        .submit(
+            "/links",
+            &[("path", "reference/books/rust-book.md"), ("label", "Jane")],
+        )
+        .await;
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+
+    let links = server.shares.list(true).await.unwrap();
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].path, "reference/books/rust-book.md");
+    assert_eq!(links[0].label.as_deref(), Some("Jane"));
+    let id = &links[0].id;
+    assert_eq!(
+        location(&resp),
+        format!("/reference/books/rust-book?link={id}#share")
+    );
+
+    let body = server
+        .get(&format!("/reference/books/rust-book?link={id}"))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(
+        body.contains(r#"<details class="share" id="share" open>"#),
+        "{body}"
+    );
+    assert!(body.contains(r#"<li aria-current="true">"#), "{body}");
+    assert!(
+        body.contains(&format!(r#"value="https://kb.example.com/s/{id}""#)),
+        "{body}"
+    );
+
+    assert_eq!(
+        server.get(&format!("/s/{id}")).await.status(),
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn a_label_already_used_for_the_page_gives_back_its_link() {
+    let server = spawn().await;
+    let mint = |label: &'static str| {
+        let server = &server;
+        async move {
+            location(
+                &server
+                    .submit("/links", &[("path", "areas/health"), ("label", label)])
+                    .await,
+            )
+        }
+    };
+
+    let jane = mint("Jane").await;
+    assert_eq!(mint(" jane ").await, jane);
+    assert_ne!(mint("Bob").await, jane);
+    assert_eq!(server.shares.list(true).await.unwrap().len(), 2);
+
+    // A revoked link is never handed back.
+    let id = jane
+        .split("link=")
+        .nth(1)
+        .unwrap()
+        .trim_end_matches("#share");
+    server.shares.revoke(id).await.unwrap();
+    assert_ne!(mint("Jane").await, jane);
+}
+
+#[tokio::test]
+async fn minting_needs_a_real_page_and_a_label() {
+    let server = spawn().await;
+    for path in ["../etc/passwd", "reference/missing", "reference/books"] {
+        let resp = server
+            .submit("/links", &[("path", path), ("label", "Jane")])
+            .await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+    let resp = server
+        .submit("/links", &[("path", "areas/health"), ("label", "  ")])
+        .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert!(server.shares.list(false).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn writes_from_another_site_are_refused() {
+    let server = spawn().await;
+    let host = server.base.trim_start_matches("http://").to_owned();
+    let fields = [("path", "areas/health"), ("label", "Jane")];
+
+    for headers in [
+        vec![("sec-fetch-site", "cross-site")],
+        vec![("sec-fetch-site", "same-site")],
+        vec![("origin", "https://evil.example")],
+        vec![],
+    ] {
+        let resp = server.submit_with("/links", &fields, &headers).await;
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{headers:?}");
+    }
+    assert!(server.shares.list(false).await.unwrap().is_empty());
+
+    // A browser without fetch metadata still gets through from our origin.
+    let origin = server.base.clone();
+    let resp = server
+        .submit_with("/links", &fields, &[("origin", &origin), ("host", &host)])
+        .await;
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+
+    let link = &server.shares.list(true).await.unwrap()[0];
+    let resp = server
+        .submit_with(
+            &format!("/links/{}/revoke", link.id),
+            &[],
+            &[("sec-fetch-site", "cross-site")],
+        )
+        .await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    assert_eq!(server.shares.list(true).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn revoking_from_the_web_view_returns_where_it_came_from() {
+    let server = spawn().await;
+    let a = server
+        .shares
+        .issue("areas/health.md", Some("a"))
+        .await
+        .unwrap();
+    let b = server
+        .shares
+        .issue("areas/health.md", Some("b"))
+        .await
+        .unwrap();
+
+    let resp = server
+        .submit(&format!("/links/{}/revoke", a.id), &[("back", "page")])
+        .await;
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    assert_eq!(location(&resp), "/areas/health#share");
+
+    let resp = server
+        .submit(&format!("/links/{}/revoke", b.id), &[("back", "list")])
+        .await;
+    assert_eq!(location(&resp), "/links");
+
+    assert!(server.shares.list(true).await.unwrap().is_empty());
+    assert_eq!(
+        server.get(&format!("/s/{}", a.id)).await.status(),
+        StatusCode::NOT_FOUND
+    );
+
+    // Unknown ids are not an error: the link does not work either way.
+    let resp = server
+        .submit("/links/aaaaaaaaaaaaaaaaaaaaaa/revoke", &[])
+        .await;
+    assert_eq!(location(&resp), "/links");
+}
+
+#[tokio::test]
+async fn links_page_lists_live_links_with_their_pages() {
+    let server = spawn().await;
+    let body = server.get("/links").await.text().await.unwrap();
+    assert!(body.contains("Nothing is shared."), "{body}");
+
+    let live = server
+        .shares
+        .issue("reference/books/rust-book.md", Some("Jane"))
+        .await
+        .unwrap();
+    let gone = server
+        .shares
+        .issue("areas/health.md", Some("Bob"))
+        .await
+        .unwrap();
+    server.shares.revoke(&gone.id).await.unwrap();
+
+    let resp = server.get("/links").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = resp.text().await.unwrap();
+    assert!(
+        body.contains(&format!("https://kb.example.com/s/{}", live.id)),
+        "{body}"
+    );
+    assert!(
+        body.contains(r#"<a href="/reference/books/rust-book">The Rust Programming Language</a>"#),
+        "{body}"
+    );
+    assert!(body.contains("never opened"), "{body}");
+    assert!(!body.contains(&gone.id), "{body}");
+    assert!(body.contains(r#"name="back" value="list""#), "{body}");
+}
+
+#[tokio::test]
+async fn the_share_panel_lists_only_this_pages_links() {
+    let server = spawn().await;
+    let here = server
+        .shares
+        .issue("areas/health.md", Some("Jane"))
+        .await
+        .unwrap();
+    let elsewhere = server
+        .shares
+        .issue("people/jane-doe.md", Some("Jane"))
+        .await
+        .unwrap();
+
+    let body = server.get("/areas/health").await.text().await.unwrap();
+    assert!(
+        body.contains(r#"<details class="share" id="share">"#),
+        "{body}"
+    );
+    assert!(body.contains(&here.id), "{body}");
+    assert!(!body.contains(&elsewhere.id), "{body}");
+    assert!(
+        body.contains(r#"<input type="hidden" name="path" value="areas/health.md">"#),
+        "{body}"
     );
 }
 

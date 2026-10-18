@@ -97,6 +97,59 @@ impl ShareStore {
         })
     }
 
+    /// The newest live link for `path` whose label matches `label`, ignoring
+    /// case. Lets the web view hand back the link already sent to a
+    /// recipient instead of minting a second one.
+    pub async fn find_live(
+        &self,
+        path: &str,
+        label: &str,
+    ) -> Result<Option<ShareRecord>, AuthError> {
+        let row = sqlx::query_as::<_, (String, Option<String>, i64, Option<i64>)>(
+            "SELECT id, label, created_at, last_used_at FROM shares \
+             WHERE path = ? AND label = ? COLLATE NOCASE AND revoked_at IS NULL \
+             ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(path)
+        .bind(label)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Internal(format!("querying share: {e}")))?;
+
+        Ok(
+            row.map(|(id, label, created_at, last_used_at)| ShareRecord {
+                id,
+                path: path.to_owned(),
+                label,
+                created_at,
+                last_used_at,
+                revoked_at: None,
+            }),
+        )
+    }
+
+    /// One row by id, revoked or not, without recording a view.
+    pub async fn get(&self, id: &str) -> Result<Option<ShareRecord>, AuthError> {
+        let row = sqlx::query_as::<_, (String, Option<String>, i64, Option<i64>, Option<i64>)>(
+            "SELECT path, label, created_at, last_used_at, revoked_at FROM shares WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Internal(format!("querying share: {e}")))?;
+
+        Ok(row.map(
+            |(path, label, created_at, last_used_at, revoked_at)| ShareRecord {
+                id: id.to_owned(),
+                path,
+                label,
+                created_at,
+                last_used_at,
+                revoked_at,
+            },
+        ))
+    }
+
     /// Look up a live link and record the view. The distinct error variants
     /// exist for metrics and logs only — every caller-visible failure on
     /// `/s/<id>` is the same 404.
@@ -302,6 +355,49 @@ mod tests {
         store.revoke(&a.id).await.unwrap();
         assert!(matches!(store.verify(&a.id).await, Err(AuthError::Revoked)));
         assert_eq!(store.verify(&b.id).await.unwrap().path, "areas/health.md");
+    }
+
+    #[tokio::test]
+    async fn find_live_matches_path_and_label_ignoring_case() {
+        let store = temp_store().await;
+        let jane = store.issue("areas/health.md", Some("Jane")).await.unwrap();
+        store.issue("areas/health.md", Some("Bob")).await.unwrap();
+        store
+            .issue("people/jane-doe.md", Some("Jane"))
+            .await
+            .unwrap();
+
+        let found = store.find_live("areas/health.md", "jane").await.unwrap();
+        assert_eq!(found.unwrap().id, jane.id);
+        assert!(
+            store
+                .find_live("areas/health.md", "Alice")
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        store.revoke(&jane.id).await.unwrap();
+        assert!(
+            store
+                .find_live("areas/health.md", "Jane")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn get_returns_revoked_rows_without_recording_a_view() {
+        let store = temp_store().await;
+        let minted = store.issue("areas/health.md", None).await.unwrap();
+        store.revoke(&minted.id).await.unwrap();
+
+        let row = store.get(&minted.id).await.unwrap().unwrap();
+        assert_eq!(row.path, "areas/health.md");
+        assert!(row.revoked_at.is_some());
+        assert!(row.last_used_at.is_none());
+        assert!(store.get("aaaaaaaaaaaaaaaaaaaaaa").await.unwrap().is_none());
     }
 
     #[test]

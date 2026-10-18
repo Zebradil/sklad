@@ -52,6 +52,39 @@
     query.select();
   });
 
+  // Share links: copy buttons (hidden without script, when the read-only
+  // field is the way to copy), a confirmation before revoking, and the
+  // share panel closing on Escape or a click elsewhere.
+  for (const button of document.querySelectorAll('[data-copy]')) {
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy);
+        button.textContent = 'Copied';
+      } catch (e) {
+        button.previousElementSibling.select();
+        button.textContent = 'Press Ctrl+C';
+      }
+      setTimeout(() => { button.textContent = 'Copy'; }, 2000);
+    });
+  }
+  for (const field of document.querySelectorAll('.link-row input[readonly]')) {
+    field.addEventListener('focus', () => field.select());
+  }
+  document.addEventListener('submit', (e) => {
+    const message = e.target.dataset.confirm;
+    if (message && !confirm(message)) e.preventDefault();
+  });
+  const share = document.getElementById('share');
+  if (share) {
+    const marked = share.querySelector('.links [aria-current] .link-row input');
+    if (marked) marked.focus();
+    document.addEventListener('click', (e) => { if (!share.contains(e.target)) share.open = false; });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && share.open) { share.open = false; share.querySelector('summary').focus(); }
+    });
+  }
+
   // Mark the outline entry of the section being read.
   const toc = document.querySelector('.toc');
   if (toc) {

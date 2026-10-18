@@ -205,6 +205,7 @@ pub fn sidebar(entries: &[Entry], current: &str) -> Markup {
                     }
                 }
             }
+            a ."side-link" href="/links" { (super::ICON_LINK) "Shared links" }
             // Wired up, and unhidden, by the page script.
             div ."controls" hidden {
                 div role="group" aria-label="Theme" {
