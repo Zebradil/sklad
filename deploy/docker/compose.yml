@@ -108,7 +108,7 @@ services:
     # `docker compose pull` during routine maintenance could land a Logto
     # major bump mid-redeploy and break OAuth flows with no rollback
     # handle. Bump deliberately + verify against the Logto release notes.
-    image: svhd/logto:1.44.0@sha256:847cdd2759ad60f61b9733af0ea352183c805681dff5c9f8140a80f52d8e1340
+    image: svhd/logto:1.45.0@sha256:097cd47689546461edb4637fb6eee60b9ab6d3d4c08ebb20bc44a1b1809b82c0
     restart: unless-stopped
     # The default image command (`npm run start`) does NOT initialize the
     # Postgres schema; a fresh DB crash-loops with `relation "systems" does
