@@ -4,12 +4,12 @@ fn deserialize_string_lenient<'de, D>(deserializer: D) -> Result<Option<String>,
 where
     D: Deserializer<'de>,
 {
-    let value: Option<serde_yaml::Value> = Option::deserialize(deserializer)?;
+    let value: Option<serde_norway::Value> = Option::deserialize(deserializer)?;
     match value {
         None => Ok(None),
-        Some(serde_yaml::Value::String(s)) => Ok(Some(s)),
-        Some(serde_yaml::Value::Number(n)) => Ok(Some(n.to_string())),
-        Some(serde_yaml::Value::Bool(b)) => Ok(Some(b.to_string())),
+        Some(serde_norway::Value::String(s)) => Ok(Some(s)),
+        Some(serde_norway::Value::Number(n)) => Ok(Some(n.to_string())),
+        Some(serde_norway::Value::Bool(b)) => Ok(Some(b.to_string())),
         Some(_) => Ok(None),
     }
 }
@@ -41,13 +41,13 @@ pub struct Frontmatter {
     )]
     pub birthday: Option<String>,
     #[serde(flatten)]
-    pub extra: serde_yaml::Mapping,
+    pub extra: serde_norway::Mapping,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum ParseError {
     #[error("invalid YAML frontmatter: {0}")]
-    Yaml(#[from] serde_yaml::Error),
+    Yaml(#[from] serde_norway::Error),
 }
 
 pub fn parse(input: &str) -> Result<(Frontmatter, String), ParseError> {
@@ -93,7 +93,7 @@ pub fn parse(input: &str) -> Result<(Frontmatter, String), ParseError> {
     let body = rest.strip_prefix('\r').unwrap_or(rest);
     let body = body.strip_prefix('\n').unwrap_or(body);
 
-    match serde_yaml::from_str::<Frontmatter>(yaml_block) {
+    match serde_norway::from_str::<Frontmatter>(yaml_block) {
         Ok(fm) => Ok((fm, body.to_owned())),
         Err(_) => {
             // Template files or malformed frontmatter — frontmatter is dropped entirely
@@ -102,8 +102,8 @@ pub fn parse(input: &str) -> Result<(Frontmatter, String), ParseError> {
     }
 }
 
-pub fn serialize(fm: &Frontmatter) -> Result<String, serde_yaml::Error> {
-    let yaml = serde_yaml::to_string(fm)?;
+pub fn serialize(fm: &Frontmatter) -> Result<String, serde_norway::Error> {
+    let yaml = serde_norway::to_string(fm)?;
     Ok(format!("---\n{yaml}---\n"))
 }
 
@@ -134,8 +134,10 @@ mod tests {
         let input = "---\nstatus: active\ncustom_key: hello\nanother: 42\n---\nBody";
         let (fm, _body) = parse(input).unwrap();
         assert_eq!(fm.status.as_deref(), Some("active"));
-        let custom = fm.extra.get(serde_yaml::Value::String("custom_key".into()));
-        assert_eq!(custom, Some(&serde_yaml::Value::String("hello".into())));
+        let custom = fm
+            .extra
+            .get(serde_norway::Value::String("custom_key".into()));
+        assert_eq!(custom, Some(&serde_norway::Value::String("hello".into())));
     }
 
     #[test]
@@ -190,6 +192,23 @@ mod tests {
         assert!(
             !out.contains("tags: ["),
             "flow-style is rewritten to block style"
+        );
+    }
+
+    // Pins the exact bytes serialize() writes back to vault files, so a YAML
+    // backend swap that changes key order, quoting, or indentation fails here.
+    #[test]
+    fn serialize_output_is_byte_stable() {
+        let input = "---\nstatus: active\ntags: [rust, mcp]\nstarted: 2026-05-14\ncaptured: '2026-05-14T10:00'\nsource: https://example.com/a?b=c\nbirthday: 1990\nzeta: last\nalpha: 42\nflag: 'yes'\nratio: 0.5\nempty: null\nquoted: 'has: colon'\nnested:\n  inner: [1, two]\n  deep: {k: v}\nmultiline: |\n  line one\n  line two\n---\nBody";
+        let (fm, _) = parse(input).unwrap();
+        let out = serialize(&fm).unwrap();
+        assert_eq!(
+            out,
+            "---\nstatus: active\ntags:\n- rust\n- mcp\nstarted: 2026-05-14\n\
+             captured: 2026-05-14T10:00\nsource: https://example.com/a?b=c\n\
+             birthday: '1990'\nzeta: last\nalpha: 42\nflag: yes\nratio: 0.5\n\
+             empty: null\nquoted: 'has: colon'\nnested:\n  inner:\n  - 1\n  - two\n\
+             \x20 deep:\n    k: v\nmultiline: |-\n  line one\n  line two\n---\n"
         );
     }
 }
