@@ -469,7 +469,7 @@ fn share_failure(reason: &'static str) {
 
 // --- templates -----------------------------------------------------------
 
-/// Owner-tier display preferences live in `localStorage` and surface as
+/// Display preferences live in `localStorage` and surface as
 /// attributes on `<html>`: `data-theme` (absent = follow the OS) and
 /// `data-wide`. Storage can be unavailable (private windows), hence the
 /// `try`s: the page then simply follows the defaults.
@@ -480,7 +480,7 @@ if(t)d.dataset.theme=t;if(localStorage.getItem('wide'))d.dataset.wide=''}catch(e
 /// outline's current-section mark, and the share links' copy buttons.
 const CONTROLS: &str = include_str!("controls.js");
 
-fn head(title: &str, owner: bool) -> Markup {
+fn head(title: &str) -> Markup {
     html! {
         head {
             meta charset="utf-8";
@@ -492,7 +492,7 @@ fn head(title: &str, owner: bool) -> Markup {
             link rel="stylesheet" href=(STYLESHEET_URL.as_str());
             // Before first paint, so a stored choice never flashes the
             // other theme.
-            @if owner { script { (PreEscaped(APPLY_PREFS)) } }
+            script { (PreEscaped(APPLY_PREFS)) }
         }
     }
 }
@@ -503,7 +503,7 @@ fn owner_shell(title: &str, body: Markup, nav: Markup) -> Markup {
     html! {
         (DOCTYPE)
         html lang="en" {
-            (head(title, true))
+            (head(title))
             body {
                 div ."layout" {
                     header ."topbar" {
@@ -523,14 +523,15 @@ const ICON_LINK: PreEscaped<&str> = PreEscaped(
     r#"<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>"#,
 );
 
-/// Share pages: the note alone, no way into the rest of the vault, no script.
+/// Share pages: the note alone, no way into the rest of the vault. The only
+/// script is the page's own controls; note content never carries any.
 fn share_shell(title: &str, content: Markup) -> Markup {
     html! {
         (DOCTYPE)
         html lang="en" {
-            (head(title, false))
+            (head(title))
             body ."shared" {
-                header ."share-bar" { div { (ICON_LINK) "Shared note · read-only" } }
+                header ."share-bar" { div { (ICON_LINK) "Shared note · read-only" (nav::controls()) } }
                 main { article ."prose" { (content) } }
                 footer {
                     div {
@@ -539,6 +540,7 @@ fn share_shell(title: &str, content: Markup) -> Markup {
                         "."
                     }
                 }
+                script { (PreEscaped(CONTROLS)) }
             }
         }
     }

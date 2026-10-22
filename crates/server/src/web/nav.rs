@@ -206,15 +206,22 @@ pub fn sidebar(entries: &[Entry], current: &str) -> Markup {
                 }
             }
             a ."side-link" href="/links" { (super::ICON_LINK) "Shared links" }
-            // Wired up, and unhidden, by the page script.
-            div ."controls" hidden {
-                div role="group" aria-label="Theme" {
-                    button type="button" data-theme-choice="" aria-label="Follow system theme" title="System" { (ICON_AUTO) }
-                    button type="button" data-theme-choice="light" aria-label="Light theme" title="Light" { (ICON_LIGHT) }
-                    button type="button" data-theme-choice="dark" aria-label="Dark theme" title="Dark" { (ICON_DARK) }
-                }
-                button #wide-toggle type="button" aria-pressed="false" aria-label="Full width" title="Full width" { (ICON_WIDE) }
+            (controls())
+        }
+    }
+}
+
+/// Theme and width switches, shared by the sidebar and the share bar.
+pub fn controls() -> Markup {
+    html! {
+        // Wired up, and unhidden, by the page script.
+        div ."controls" hidden {
+            div role="group" aria-label="Theme" {
+                button type="button" data-theme-choice="" aria-label="Follow system theme" title="System" { (ICON_AUTO) }
+                button type="button" data-theme-choice="light" aria-label="Light theme" title="Light" { (ICON_LIGHT) }
+                button type="button" data-theme-choice="dark" aria-label="Dark theme" title="Dark" { (ICON_DARK) }
             }
+            button #wide-toggle type="button" aria-pressed="false" aria-label="Full width" title="Full width" { (ICON_WIDE) }
         }
     }
 }

@@ -1,5 +1,5 @@
 /* Colour tokens: light unless the OS prefers dark; `data-theme` on <html>
-   overrides the OS either way. The share tier has no switch and follows the OS. */
+   overrides the OS either way. */
 :root {
   color-scheme: light;
   --bg: #fbfaf8; --side: #f4f3ef; --surface: #f1f0eb; --raised: #ffffff;
@@ -281,6 +281,8 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .shared main { max-width: 46rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
 .shared footer { border-top: 1px solid var(--rule); }
 .shared footer div { display: block; padding: 1.25rem 1.5rem 1.75rem; line-height: 1.5; }
+.share-bar .controls { margin: 0 0 0 auto; padding: 0; border: 0; }
+:root[data-wide] .share-bar div, :root[data-wide] .shared main, :root[data-wide] .shared footer div { max-width: none; }
 .xref { border-bottom: 1px dotted var(--faint); cursor: help; }
 
 /* --- narrow screens ------------------------------------------------------ */

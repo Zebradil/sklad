@@ -5,7 +5,7 @@
   };
 
   // Theme (system, light, dark) and full-width switches, hidden without script.
-  const controls = document.querySelector('.sidebar .controls');
+  const controls = document.querySelector('.controls');
   if (controls) {
     const wide = controls.querySelector('#wide-toggle');
     const sync = () => {
