@@ -27,7 +27,9 @@ pub enum WriteError {
     #[error("policy violation in {category}")]
     PolicyViolation {
         category: String,
+        rule: String,
         line_no: usize,
+        redacted_match: String,
         redacted_excerpt: String,
     },
     #[error("mutation error: {0}")]
@@ -806,7 +808,9 @@ impl WritePipeline {
                 {
                     return Err(WriteError::PolicyViolation {
                         category: category_name(blocking.category).to_owned(),
+                        rule: blocking.rule.to_owned(),
                         line_no: blocking.line_no,
+                        redacted_match: blocking.redacted_match,
                         redacted_excerpt: blocking.redacted_excerpt,
                     });
                 }
@@ -997,7 +1001,9 @@ impl WritePipeline {
                 {
                     return Err(WriteError::PolicyViolation {
                         category: category_name(blocking.category).to_owned(),
+                        rule: blocking.rule.to_owned(),
                         line_no: blocking.line_no,
+                        redacted_match: blocking.redacted_match,
                         redacted_excerpt: blocking.redacted_excerpt,
                     });
                 }

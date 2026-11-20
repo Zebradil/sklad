@@ -92,15 +92,21 @@ pub fn map_write_error(err: WriteError) -> ErrorData {
         ),
         WriteError::PolicyViolation {
             category,
+            rule,
             line_no,
+            redacted_match,
             redacted_excerpt,
         } => ErrorData::new(
             ErrorCode(-32003),
-            format!("policy_violation: {category} at line {line_no}"),
+            format!(
+                "policy_violation: {category} at line {line_no} (rule {rule}, match {redacted_match:?})"
+            ),
             Some(json!({
                 "reason": "policy_violation",
                 "category": category,
+                "rule": rule,
                 "line_no": line_no,
+                "redacted_match": redacted_match,
                 "redacted_excerpt": redacted_excerpt,
             })),
         ),

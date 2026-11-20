@@ -43,7 +43,12 @@ pub enum Severity {
 pub struct PolicyHit {
     pub category: Category,
     pub severity: Severity,
+    /// Name of the detector that matched, e.g. `aws_access_key` or
+    /// `generic_high_entropy`.
+    pub rule: &'static str,
     pub line_no: usize,
+    /// The matched token itself, redacted.
+    pub redacted_match: String,
     pub redacted_excerpt: String,
 }
 
@@ -94,14 +99,25 @@ impl PolicyConfig {
 // Rely on the entropy gate to suppress false positives instead.
 static GENERIC_SECRET_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"[A-Za-z0-9+/=]{40,}").unwrap());
 
-static SECRET_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {
+const GENERIC_SECRET_RULE: &str = "generic_high_entropy";
+
+static SECRET_PATTERNS: Lazy<Vec<(&'static str, Regex)>> = Lazy::new(|| {
     vec![
-        Regex::new(r"AKIA[0-9A-Z]{16}").unwrap(),
-        Regex::new(r"sk-[A-Za-z0-9]{20,}").unwrap(),
-        Regex::new(r"ghp_[A-Za-z0-9]{20,}").unwrap(),
-        Regex::new(r"github_pat_[A-Za-z0-9_]{20,}").unwrap(),
-        Regex::new(r"xox[baprs]-[A-Za-z0-9-]{10,}").unwrap(),
-        Regex::new(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}").unwrap(),
+        ("aws_access_key", Regex::new(r"AKIA[0-9A-Z]{16}").unwrap()),
+        ("openai_key", Regex::new(r"sk-[A-Za-z0-9]{20,}").unwrap()),
+        ("github_token", Regex::new(r"ghp_[A-Za-z0-9]{20,}").unwrap()),
+        (
+            "github_pat",
+            Regex::new(r"github_pat_[A-Za-z0-9_]{20,}").unwrap(),
+        ),
+        (
+            "slack_token",
+            Regex::new(r"xox[baprs]-[A-Za-z0-9-]{10,}").unwrap(),
+        ),
+        (
+            "jwt",
+            Regex::new(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}").unwrap(),
+        ),
     ]
 });
 
@@ -140,6 +156,40 @@ fn shannon_entropy(s: &str) -> f64 {
             -p * p.log2()
         })
         .sum()
+}
+
+/// Lowercase hex of at least 7 chars: git object ids (abbreviated or full)
+/// and digests. Hex carries at most 4 bits per char, so it is never a secret
+/// on entropy grounds alone.
+fn is_hex_id(s: &str) -> bool {
+    s.len() >= 7 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Split a [`GENERIC_SECRET_RE`] match into the byte ranges that still need
+/// the length + entropy check. Because the regex admits `/`, URL paths such
+/// as `repo/blob/<commit-sha>/docs/FILE` match as one run whose mixed
+/// alphabet clears the entropy gate; `/`-delimited hex segments are treated
+/// as separators so they don't lend their entropy to the surrounding path.
+fn generic_candidates(span: &str) -> Vec<(usize, usize)> {
+    let mut pieces = Vec::new();
+    let mut run_start = 0;
+    let mut offset = 0;
+    for seg in span.split('/') {
+        let end = offset + seg.len();
+        if is_hex_id(seg) {
+            // Exclude the `/` separators on both sides of the hex segment.
+            let piece_end = offset.saturating_sub(1);
+            if piece_end > run_start {
+                pieces.push((run_start, piece_end));
+            }
+            run_start = (end + 1).min(span.len());
+        }
+        offset = end + 1;
+    }
+    if span.len() > run_start {
+        pieces.push((run_start, span.len()));
+    }
+    pieces
 }
 
 fn redact(s: &str) -> String {
@@ -212,45 +262,55 @@ pub fn scan_with_allowlist(
         // Collect all (start, end, category) spans for this line first so
         // the excerpt can redact every detected span at once, preventing
         // other sensitive tokens on the same line from leaking unredacted.
-        let mut line_spans: Vec<(usize, usize, Category)> = Vec::new();
+        let mut line_spans: Vec<(usize, usize, Category, &'static str)> = Vec::new();
 
         // Emails
         for m in EMAIL_PATTERN.find_iter(line) {
             if !allow(allow_res, m.as_str()) {
-                line_spans.push((m.start(), m.end(), Category::EmailAddress));
+                line_spans.push((m.start(), m.end(), Category::EmailAddress, "email"));
             }
         }
 
         // Phones
         for m in PHONE_PATTERN.find_iter(line) {
             if !allow(allow_res, m.as_str()) {
-                line_spans.push((m.start(), m.end(), Category::PhoneNumber));
+                line_spans.push((m.start(), m.end(), Category::PhoneNumber, "phone"));
             }
         }
 
         // Addresses
         for m in ADDRESS_PATTERN.find_iter(line) {
             if !allow(allow_res, m.as_str()) {
-                line_spans.push((m.start(), m.end(), Category::PhysicalAddress));
+                line_spans.push((m.start(), m.end(), Category::PhysicalAddress, "address"));
             }
         }
 
         // Secrets: structured patterns first, then the generic entropy-gated
         // catch-all. Use find_iter so that multiple secrets on the same line
         // are all reported, even if an earlier match was allowlisted.
-        for re in SECRET_PATTERNS.iter() {
+        for (rule, re) in SECRET_PATTERNS.iter() {
             for m in re.find_iter(line) {
                 if !allow(allow_res, m.as_str()) {
-                    line_spans.push((m.start(), m.end(), Category::Secret));
+                    line_spans.push((m.start(), m.end(), Category::Secret, rule));
                 }
             }
         }
         // Generic base64-ish catch-all: require entropy >= 4.0 bits/byte to
         // avoid flagging long runs of letters that look like prose.
         for m in GENERIC_SECRET_RE.find_iter(line) {
-            let s = m.as_str();
-            if !allow(allow_res, s) && shannon_entropy(s) >= 4.0 {
-                line_spans.push((m.start(), m.end(), Category::Secret));
+            if allow(allow_res, m.as_str()) {
+                continue;
+            }
+            for (start, end) in generic_candidates(m.as_str()) {
+                let s = &m.as_str()[start..end];
+                if s.len() >= 40 && !allow(allow_res, s) && shannon_entropy(s) >= 4.0 {
+                    line_spans.push((
+                        m.start() + start,
+                        m.start() + end,
+                        Category::Secret,
+                        GENERIC_SECRET_RULE,
+                    ));
+                }
             }
         }
 
@@ -259,14 +319,16 @@ pub fn scan_with_allowlist(
         }
 
         let excerpt_spans: Vec<(usize, usize)> =
-            line_spans.iter().map(|(s, e, _)| (*s, *e)).collect();
+            line_spans.iter().map(|(s, e, _, _)| (*s, *e)).collect();
         let redacted_excerpt = redact_all_spans(line, &excerpt_spans);
 
-        for (_, _, category) in line_spans {
+        for (start, end, category, rule) in line_spans {
             hits.push(PolicyHit {
                 category,
                 severity: cfg.severity_for(category),
+                rule,
                 line_no,
+                redacted_match: redact(&line[start..end]),
                 redacted_excerpt: redacted_excerpt.clone(),
             });
         }
@@ -348,6 +410,41 @@ mod tests {
             &cfg,
         );
         assert!(hits.is_empty(), "entropy guard missed prose: {:?}", hits);
+    }
+
+    #[test]
+    fn commit_pinned_github_urls_allowed() {
+        let cfg = PolicyConfig::default();
+        let sha = "3e37a34b1c2d4e5f60718293a4b5c6d7e8f90123";
+        for kind in ["blob", "tree", "commit"] {
+            let line =
+                format!("see https://github.com/owner/know-mcp/{kind}/{sha}/docs/ARCHITECTURE.md");
+            let hits = scan(&line, &[1], &cfg);
+            assert!(hits.is_empty(), "{kind}: {:?}", hits);
+        }
+        let hits = scan(&format!("pinned to {sha}"), &[1], &cfg);
+        assert!(hits.is_empty(), "bare sha: {:?}", hits);
+    }
+
+    #[test]
+    fn hex_segment_does_not_hide_adjacent_secret() {
+        let cfg = PolicyConfig::default();
+        // A high-entropy blob next to a hex segment is still reported, with
+        // the span narrowed to the blob.
+        let blob = "Zq8Lr2Xw9Kd4Tn7Vb1Mc6Hy3Pg5Js0FaUeRiOoWt";
+        let line = format!("x/3e37a34b1c2d/{blob}");
+        let hits = scan(&line, &[1], &cfg);
+        assert_eq!(hits.len(), 1, "{:?}", hits);
+        assert_eq!(hits[0].rule, GENERIC_SECRET_RULE);
+        assert_eq!(hits[0].redacted_match, redact(blob));
+    }
+
+    #[test]
+    fn hit_names_rule_and_redacted_match() {
+        let cfg = PolicyConfig::default();
+        let hits = scan("AWS=AKIAIOSFODNN7EXAMPLE", &[1], &cfg);
+        let hit = hits.iter().find(|h| h.rule == "aws_access_key").unwrap();
+        assert_eq!(hit.redacted_match, "AKIA…LE");
     }
 
     #[test]
