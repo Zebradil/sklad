@@ -10,9 +10,9 @@ publish.workspace = true
 description = "Bearer-token + OAuth 2.1 RS auth for kb-mcp."
 
 [dependencies]
-sqlx = { version = "=0.9.0", features = ["runtime-tokio", "sqlite"] }
+sqlx = { version = "=0.9.1", features = ["runtime-tokio", "sqlite"] }
 argon2 = "=0.6.0"
-rand = "=0.10.3"
+rand = "=0.10.4"
 base64 = "=0.23.1"
 serde = { workspace = true }
 serde_json = { workspace = true }
