@@ -9,6 +9,9 @@ ignore = [
     # It arrives through syntect and only decodes the syntax and theme dumps
     # compiled into the binary, never input from a request or the vault.
     { id = "RUSTSEC-2025-0141", reason = "syntect-only, decodes embedded trusted data" },
+    # chrono is unmaintained, not vulnerable. It arrives only through rmcp,
+    # which enables schemars' chrono04 feature; this workspace uses jiff.
+    { id = "RUSTSEC-2026-0543", reason = "rmcp-only via schemars chrono04, no direct use" },
 ]
 
 [bans]
