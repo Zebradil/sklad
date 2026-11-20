@@ -178,6 +178,33 @@ async fn rebase_replays_local_over_nonconflicting_remote() {
     );
 }
 
+/// The deployed container has no git identity. Rebase must still replay local
+/// commits, committing them as the pipeline's own identity. A blank local
+/// identity stands in for "none", overriding any global config on the host.
+#[tokio::test]
+async fn rebase_succeeds_without_git_identity() {
+    let fx = setup(PullStrategy::Rebase).await;
+
+    write(&fx.work, "projects/local.md", &entity_doc("local"));
+    git(&fx.work, &["add", "."]);
+    git(&fx.work, &["commit", "-m", "local add"]);
+    git(&fx.work, &["config", "user.name", ""]);
+    git(&fx.work, &["config", "user.email", ""]);
+
+    external_push(&fx, "projects/remote.md", "from remote", "remote add");
+
+    assert_eq!(fx.pipeline.pull_once().await, PullOutcome::Updated);
+    let out = Command::new("git")
+        .current_dir(&fx.work)
+        .args(["log", "-1", "--format=%cn <%ce>"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "kb-mcp <noreply@example.com>"
+    );
+}
+
 /// Both sides edit the same file differently → rebase conflicts, aborts
 /// cleanly, leaves the working tree free of conflict markers, and preserves
 /// the local commit. Reported as `Diverged`.

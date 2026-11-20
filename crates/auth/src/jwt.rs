@@ -556,6 +556,13 @@ fn parse_scopes(s: &str) -> Scopes {
     let mut scopes = Vec::new();
     let mut dropped: Vec<&str> = Vec::new();
     for tok in s.split_ascii_whitespace() {
+        // Standard OIDC scopes the AS grants alongside ours; not a misconfiguration.
+        if matches!(
+            tok,
+            "openid" | "offline_access" | "profile" | "email" | "groups"
+        ) {
+            continue;
+        }
         match tok.parse::<Scope>() {
             Ok(scope) => scopes.push(scope),
             Err(_) => dropped.push(tok),

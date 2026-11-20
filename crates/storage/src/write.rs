@@ -452,9 +452,10 @@ impl WritePipeline {
         let repo = Arc::clone(&self.repo);
         let push_lock = self.push_lock.clone();
         let cfg_for_blocking = cfg.clone();
+        let identity = (self.author_name.clone(), self.author_email.clone());
 
         let outcome = tokio::task::spawn_blocking(move || {
-            run_git_pull(&root_path, &cfg_for_blocking, &repo, &push_lock)
+            run_git_pull(&root_path, &cfg_for_blocking, &identity, &repo, &push_lock)
         })
         .await
         .unwrap_or_else(|e| {
@@ -1345,6 +1346,7 @@ fn run_git(workdir: &Path, ssh: Option<&str>, args: &[&str]) -> GitRun {
 fn run_git_pull(
     workdir: &Path,
     cfg: &AutoPullConfig,
+    (name, email): &(String, String),
     repo: &Arc<Mutex<Repo>>,
     push_lock: &Arc<Mutex<()>>,
 ) -> PullOutcome {
@@ -1382,11 +1384,21 @@ fn run_git_pull(
         // autoStash=false: the gate already guarantees a clean tree, and
         // autostash would mask a real dirty-tree bug + risk a stash-pop
         // conflict. Plain (linear) rebase — this replica authors simple
-        // commits, never merges.
+        // commits, never merges. Replayed commits need a committer
+        // identity; the container has no git config, so pass the pipeline's.
         PullStrategy::Rebase => run_git(
             workdir,
             ssh,
-            &["-c", "rebase.autoStash=false", "rebase", "FETCH_HEAD"],
+            &[
+                "-c",
+                &format!("user.name={name}"),
+                "-c",
+                &format!("user.email={email}"),
+                "-c",
+                "rebase.autoStash=false",
+                "rebase",
+                "FETCH_HEAD",
+            ],
         ),
     };
 
@@ -1424,12 +1436,12 @@ fn run_git_pull(
                     git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists();
                 if !matches!(abort, GitRun::Ok) || stuck {
                     tracing::error!(remote = %cfg.remote, branch = %cfg.branch, stderr = %stderr,
-                        "auto_pull: rebase conflict AND abort failed; repo left mid-rebase. \
+                        "auto_pull: rebase failed AND abort failed; repo left mid-rebase. \
                          Auto-pull halted until an operator resolves it");
                     PullOutcome::StuckState
                 } else {
                     tracing::warn!(remote = %cfg.remote, branch = %cfg.branch, stderr = %stderr,
-                        "auto_pull: rebase conflict, aborted cleanly (manual rebase needed)");
+                        "auto_pull: rebase failed, aborted cleanly (manual rebase needed)");
                     PullOutcome::Diverged
                 }
             }
