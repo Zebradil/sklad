@@ -148,7 +148,7 @@ fn format_date(fmt: &str, vars: &HashMap<&str, String>) -> String {
         .map(|d| d.to_datetime(jiff::civil::Time::midnight()))
         .unwrap_or_else(|| {
             jiff::Timestamp::now()
-                .to_zoned(jiff::tz::TimeZone::UTC)
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
                 .datetime()
         });
 

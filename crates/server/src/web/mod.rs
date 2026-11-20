@@ -206,7 +206,7 @@ async fn page(State(state): State<WebState>, uri: Uri) -> Response {
         .iter()
         .find(|e| e.path == vault_path)
         .and_then(|e| jiff::Timestamp::from_second(e.mtime).ok())
-        .map(|t| t.to_zoned(tz.clone()).date());
+        .map(|t| t.to_zoned_datetime(tz.clone()).date());
     let today = today(&state.timezone);
     let has_outline = rendered.outline.len() >= OUTLINE_MIN;
     // A page whose share panel cannot list its links still reads fine.
@@ -385,7 +385,7 @@ fn time_zone(name: &str) -> TimeZone {
 fn today(tz_name: &str) -> Date {
     kbmcp_tools::journal::get_today::today_in_tz(tz_name)
         .parse()
-        .unwrap_or_else(|_| jiff::Zoned::now().date())
+        .unwrap_or_else(|_| jiff::ZonedDateTime::now().date())
 }
 
 /// `2026-10-02` → `2 Oct 2026`; anything else as written.

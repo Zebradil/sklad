@@ -376,7 +376,7 @@ fn date_of(mtime: i64, tz: &TimeZone) -> Option<Date> {
     Some(
         jiff::Timestamp::from_second(mtime)
             .ok()?
-            .to_zoned(tz.clone())
+            .to_zoned_datetime(tz.clone())
             .date(),
     )
 }

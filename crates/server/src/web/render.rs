@@ -7,11 +7,11 @@
 //! markup into the page.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::LazyLock;
 
-use comrak::adapters::SyntaxHighlighterAdapter;
+use comrak::adapters::{SyntaxHighlightMeta, SyntaxHighlighterAdapter};
 use comrak::nodes::{AstNode, NodeValue};
 use regex::Regex;
 use syntect::html::{ClassStyle, ClassedHTMLGenerator, css_for_theme_with_class_style};
@@ -301,12 +301,12 @@ impl SyntaxHighlighterAdapter for Highlighter {
     fn write_highlighted(
         &self,
         output: &mut dyn fmt::Write,
-        lang: Option<&str>,
-        code: &str,
+        highlight: &SyntaxHighlightMeta<'_>,
     ) -> fmt::Result {
+        let SyntaxHighlightMeta { lang, code, .. } = *highlight;
         // `find_syntax_by_token` matches file extension, then name, both
         // case-insensitively: `rs`, `Rust` and `rust` all land on Rust.
-        let syntax = lang
+        let syntax = Some(lang)
             .filter(|l| !l.is_empty())
             .and_then(|l| SYNTAXES.find_syntax_by_token(l));
         if let Some(syntax) = syntax {
@@ -325,7 +325,8 @@ impl SyntaxHighlighterAdapter for Highlighter {
     fn write_pre_tag(
         &self,
         output: &mut dyn fmt::Write,
-        attributes: HashMap<&'static str, Cow<'_, str>>,
+        _highlight: &SyntaxHighlightMeta<'_>,
+        attributes: BTreeMap<&str, Cow<'_, str>>,
     ) -> fmt::Result {
         comrak::html::write_opening_tag(output, "pre", attributes)
     }
@@ -333,7 +334,8 @@ impl SyntaxHighlighterAdapter for Highlighter {
     fn write_code_tag(
         &self,
         output: &mut dyn fmt::Write,
-        attributes: HashMap<&'static str, Cow<'_, str>>,
+        _highlight: &SyntaxHighlightMeta<'_>,
+        attributes: BTreeMap<&str, Cow<'_, str>>,
     ) -> fmt::Result {
         comrak::html::write_opening_tag(output, "code", attributes)
     }

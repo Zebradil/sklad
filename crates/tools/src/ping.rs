@@ -9,7 +9,7 @@ pub struct PingResponse {
 }
 
 pub fn ping(server_version: &str) -> CallToolResult {
-    let now = jiff::Zoned::now();
+    let now = jiff::ZonedDateTime::now();
     let resp = PingResponse {
         ok: true,
         server_version: server_version.to_owned(),

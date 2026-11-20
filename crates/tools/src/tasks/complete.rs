@@ -125,7 +125,7 @@ pub async fn run(
 
 fn today_utc() -> String {
     Timestamp::now()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .strftime("%Y-%m-%d")
         .to_string()
 }

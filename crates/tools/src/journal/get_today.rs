@@ -46,7 +46,7 @@ pub async fn run(
 }
 
 pub fn today_in_tz(tz_name: &str) -> String {
-    let now = jiff::Zoned::now();
+    let now = jiff::ZonedDateTime::now();
     let zoned = now
         .clone()
         .in_tz(tz_name)

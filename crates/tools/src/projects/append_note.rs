@@ -58,7 +58,7 @@ pub async fn run(
 pub(crate) fn append_under_notes(content: &str, text: &str) -> String {
     let trailing_newline = content.ends_with('\n');
     let today = Timestamp::now()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .strftime("%Y-%m-%d")
         .to_string();
 

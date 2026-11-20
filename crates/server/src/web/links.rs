@@ -249,7 +249,8 @@ fn link_list(
 }
 
 fn day(unix: i64, tz: &TimeZone, today: Date) -> Markup {
-    let date = jiff::Timestamp::from_second(unix).map_or(today, |t| t.to_zoned(tz.clone()).date());
+    let date = jiff::Timestamp::from_second(unix)
+        .map_or(today, |t| t.to_zoned_datetime(tz.clone()).date());
     html! { time datetime=(date) { (relative_day(date, today)) } }
 }
 

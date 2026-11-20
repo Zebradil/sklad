@@ -90,7 +90,7 @@ pub async fn run(index: &Arc<Index>, args: Args) -> Result<CallToolResult, Error
 }
 
 fn today_utc_iso() -> String {
-    jiff::Zoned::now()
+    jiff::ZonedDateTime::now()
         .with_time_zone(jiff::tz::TimeZone::UTC)
         .strftime("%Y-%m-%d")
         .to_string()

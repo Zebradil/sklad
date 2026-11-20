@@ -61,7 +61,7 @@ pub async fn run(
     let path = format!("reference/{slug}.md");
 
     let today = Timestamp::now()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .strftime("%Y-%m-%d")
         .to_string();
 

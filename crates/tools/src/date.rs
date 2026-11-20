@@ -12,7 +12,7 @@ pub fn parse_since_date(s: &str) -> Result<i64, &'static str> {
     let date =
         jiff::civil::Date::strptime("%Y-%m-%d", s).map_err(|_| "must be ISO date YYYY-MM-DD")?;
     let ts = date
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .map_err(|_| "invalid date for UTC")?
         .timestamp();
     Ok(ts.as_second())
