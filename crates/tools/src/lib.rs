@@ -159,7 +159,16 @@ fn instructions() -> String {
          \n\
          Every write commits to git. Pass `dry_run: true` to any write tool to get the \
          diff back without committing, and `expected_sha` to make an edit fail on a \
-         concurrent change rather than clobber it.",
+         concurrent change rather than clobber it.\n\
+         \n\
+         Where writes land: the KB is this server's own git clone, not any checkout on \
+         the user's machine. When the server is configured to sync, it pushes each \
+         commit to its git remote before the write returns and periodically pulls from \
+         it; other checkouts see a write only after that push and their own `git pull`. \
+         A write's `commit_sha` confirms the commit on the server; `pushed: true` \
+         confirms it reached the remote. `pushed: false` means the write is saved but \
+         not yet visible elsewhere: tell the user so, rather than reporting it as \
+         saved to their checkout. No `pushed` field means the server does not sync.",
         read = READ_TOOLS.join(", "),
         write = WRITE_TOOLS.join(", "),
         admin = ADMIN_TOOLS.join(", "),

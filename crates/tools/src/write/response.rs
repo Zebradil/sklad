@@ -13,6 +13,11 @@ pub struct WriteResult {
     pub blob_sha: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit_sha: Option<String>,
+    /// `false` means the commit is saved on the server but has not reached
+    /// the git remote yet; other checkouts will not see it. Absent when
+    /// nothing was committed or the server does not push.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pushed: Option<bool>,
     pub diff: String,
     pub dry_run: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -34,6 +39,7 @@ impl WriteResult {
             path,
             blob_sha,
             commit_sha: None,
+            pushed: None,
             diff: String::new(),
             dry_run,
             entity: None,
@@ -48,6 +54,7 @@ impl WriteResult {
             path: out.path.clone(),
             blob_sha: out.new_blob_sha.clone(),
             commit_sha: out.commit_sha.clone(),
+            pushed: out.pushed,
             diff: out.diff.clone(),
             dry_run,
             entity: None,

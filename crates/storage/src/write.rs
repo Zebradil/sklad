@@ -104,6 +104,9 @@ pub struct WriteOutcome {
     /// Relative path (forward-slash form) of the affected file. Populated for
     /// both dry-run and committed outcomes.
     pub path: String,
+    /// Whether the commit reached the remote: `None` when nothing was
+    /// committed or auto-push is disabled.
+    pub pushed: Option<bool>,
 }
 
 /// Subpaths under the root that the pipeline refuses to mutate.
@@ -290,8 +293,9 @@ impl WritePipeline {
         }
     }
 
-    /// Enable post-commit `git push`. Errors surface only as logs +
-    /// `kb_repo_unpushed_commits`, never as a `WriteError`.
+    /// Enable post-commit `git push`. A failed push never becomes a
+    /// `WriteError`: it surfaces as `WriteOutcome::pushed == Some(false)`,
+    /// logs, and `kb_repo_unpushed_commits`.
     pub fn with_auto_push(mut self, cfg: AutoPushConfig) -> Self {
         self.auto_push = Some(cfg);
         self
@@ -367,7 +371,7 @@ impl WritePipeline {
                 // Catch panics from `run_git_push` so the JoinHandle drop
                 // does not silently swallow them.
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    run_git_push(&root_path, &push_cfg);
+                    let _ = run_git_push(&root_path, &push_cfg);
                 }));
                 if result.is_err() {
                     tracing::error!("auto_push task panicked");
@@ -386,6 +390,36 @@ impl WritePipeline {
                 metrics::counter!("kbmcp_git_auto_push_trailing_total").increment(1);
             }
         });
+    }
+
+    /// Push `HEAD` and wait for the result. `None` when auto-push is disabled.
+    ///
+    /// Waits for `push_lock` instead of coalescing like [`Self::spawn_push`],
+    /// and always pushes at least once, so the returned result covers every
+    /// commit made before the call. Re-pushes while `push_dirty` is set, so a
+    /// background push that bailed on the held lock is not lost.
+    async fn push_now(&self) -> Option<bool> {
+        let cfg = self.auto_push.clone()?;
+        let root_path = self.root.path().to_path_buf();
+        let push_lock = self.push_lock.clone();
+        let push_dirty = self.push_dirty.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let _guard = push_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            loop {
+                push_dirty.store(false, Ordering::Release);
+                let ok = run_git_push(&root_path, &cfg);
+                if !push_dirty.load(Ordering::Acquire) {
+                    return ok;
+                }
+            }
+        })
+        .await;
+        Some(result.unwrap_or_else(|e| {
+            tracing::error!(error = %e, "auto_push task panicked");
+            false
+        }))
     }
 
     /// Run one auto-pull tick: `fetch` the remote branch, then integrate it
@@ -790,6 +824,7 @@ impl WritePipeline {
                 commit_sha: None,
                 diff: diff_text,
                 path: rel_str,
+                pushed: None,
             });
         }
 
@@ -999,6 +1034,7 @@ impl WritePipeline {
                 commit_sha: None,
                 diff: diff_text,
                 path: rel_str,
+                pushed: None,
             });
         }
 
@@ -1009,6 +1045,7 @@ impl WritePipeline {
                 commit_sha: None,
                 diff: diff_text,
                 path: rel_str,
+                pushed: None,
             });
         }
 
@@ -1031,10 +1068,10 @@ impl WritePipeline {
         // concurrent writes (shared read) but blocks the auto-pull rebase
         // (exclusive write) until every in-flight write has finished its
         // commit, so `git rebase` never starts against a tree that has a
-        // renamed-but-not-yet-committed file in it. Dropped at function exit,
-        // after the index update below. Uncontended (a cheap atomic) when
+        // renamed-but-not-yet-committed file in it. Dropped after the index
+        // update below, before the push. Uncontended (a cheap atomic) when
         // auto-pull is disabled.
-        let _gate = self.git_gate.read().await;
+        let gate = self.git_gate.read().await;
 
         // Steps 9+10 are blocking (filesystem writes and git commit with
         // thread-sleep retry backoff). Run them on the blocking thread pool so
@@ -1203,28 +1240,26 @@ impl WritePipeline {
         let _ = FileExt::unlock(&lock_file);
         drop(lock_file);
 
-        // Step 12 (sub-plan 09): best-effort auto_push. Spawned blocking so
-        // network latency doesn't stall the response. Errors are logged and
-        // surface only via kb_health.kb_repo_unpushed_commits.
-        //
-        // The JoinHandle is intentionally dropped: shutdown does NOT wait
-        // for in-flight pushes. SIGTERM mid-push will orphan the `git`
-        // child (still bounded by `GIT_CMD_TIMEOUT`). Acceptable because the
-        // commit is already durable on disk; the next boot re-pushes it via
-        // `kb_repo_unpushed_commits`. Holding shutdown open per write would
-        // fight `stop_grace_period` under the compose supervisor.
-        self.spawn_push();
+        // Release the gate before pushing so a waiting pull is not held up
+        // by network latency.
+        drop(gate);
+
+        // Step 12: auto_push, awaited so the caller learns whether the commit
+        // reached the remote. A failure never fails the write: the commit is
+        // durable locally and the next push retries it.
+        let pushed = self.push_now().await;
 
         Ok(WriteOutcome {
             new_blob_sha,
             commit_sha: Some(commit_oid.to_string()),
             diff: diff_text,
             path: rel_str,
+            pushed,
         })
     }
 }
 
-fn run_git_push(workdir: &Path, cfg: &AutoPushConfig) {
+fn run_git_push(workdir: &Path, cfg: &AutoPushConfig) -> bool {
     let mut cmd = std::process::Command::new("git");
     cmd.current_dir(workdir)
         .args(["push", &cfg.remote, &cfg.branch])
@@ -1238,6 +1273,7 @@ fn run_git_push(workdir: &Path, cfg: &AutoPushConfig) {
             // Success counter paired with `kbmcp_git_auto_push_failures_total`
             // so SLO math can compute a push success rate.
             metrics::counter!("kbmcp_git_auto_push_total").increment(1);
+            true
         }
         Ok(out) => {
             let stderr = String::from_utf8_lossy(&out.stderr);
@@ -1250,6 +1286,7 @@ fn run_git_push(workdir: &Path, cfg: &AutoPushConfig) {
             );
             metrics::counter!("kbmcp_git_auto_push_failures_total", "reason" => "non_zero_exit")
                 .increment(1);
+            false
         }
         Err(e) => {
             let reason = if e.kind() == std::io::ErrorKind::TimedOut {
@@ -1260,6 +1297,7 @@ fn run_git_push(workdir: &Path, cfg: &AutoPushConfig) {
             tracing::warn!(error = %e, reason, "auto_push failed");
             metrics::counter!("kbmcp_git_auto_push_failures_total", "reason" => reason)
                 .increment(1);
+            false
         }
     }
 }

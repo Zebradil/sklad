@@ -82,7 +82,10 @@ is missing an entry below.
 ## Write tools (scope: `kb:write`)
 
 All write tools accept an optional `dry_run: bool` and return `WriteResult`
-with `{path, blob_sha, commit_sha?, diff, dry_run, entity?, task?, id_marker?, next_task?}`.
+with `{path, blob_sha, commit_sha?, pushed?, diff, dry_run, entity?, task?, id_marker?, next_task?}`.
+`pushed` is present when a commit was made and auto-push is enabled: the write
+waits for its `git push`, and `false` means the commit is saved on the server
+but has not reached the remote (the write itself still succeeded).
 Common errors: `-32001` path_denied/not_found, `-32002` conflict (stale
 `expected_sha`), `-32003` policy_violation, `-32004` mutation, `-32603` internal.
 

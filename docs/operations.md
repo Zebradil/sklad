@@ -106,7 +106,8 @@ Two files matter:
 
 The KB itself (`/data/know`) is a git working tree. When `KBMCP_GIT__AUTO_PUSH=true`
 (sub-plan 09 default) every successful commit is pushed to the configured
-remote within ~1s; `kb_health.kb_repo_unpushed_commits` surfaces any
+remote before the write returns, and the write result's `pushed` field reports
+the outcome; `kb_health.kb_repo_unpushed_commits` surfaces any
 push failures (e.g. non-fast-forward when Obsidian Sync pushed in
 parallel).
 
