@@ -29,6 +29,8 @@ allow = [
     # comrak (Markdown rendering for the web surface).
     "BSD-2-Clause",
     "BSD-3-Clause",
+    # xxhash-rust, transitive via notify.
+    "BSL-1.0",
     "CDLA-Permissive-2.0",
     "CC0-1.0",
     "ISC",

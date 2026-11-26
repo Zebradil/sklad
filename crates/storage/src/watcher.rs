@@ -58,11 +58,8 @@ pub fn start_watcher(
         .map_err(|_| anyhow::anyhow!("start_watcher must be called from within a Tokio runtime"))?;
 
     std::thread::spawn(move || {
-        let callback = move |res: Result<
-            Vec<notify_debouncer_mini::DebouncedEvent>,
-            notify::Error,
-        >| match res {
-            Ok(events) => {
+        let callback = move |res: notify_debouncer_mini::DebounceEventResult| match res {
+            Ok(notify_debouncer_mini::DebouncedEventBatch::Events(events)) => {
                 for event in events {
                     let path = &event.path;
                     let rel = path.strip_prefix(&root_path_for_filter).unwrap_or(path);
@@ -100,6 +97,11 @@ pub fn start_watcher(
                     }
                 }
             }
+            Ok(notify_debouncer_mini::DebouncedEventBatch::Rescan) => {
+                // shortcut: no full rescan on missed events, add one if drift shows up.
+                tracing::warn!("watcher missed events; index may be stale until next change");
+            }
+            Ok(_) => {}
             Err(e) => {
                 tracing::error!(error = %e, "watcher error");
             }

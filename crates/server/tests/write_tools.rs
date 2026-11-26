@@ -928,13 +928,39 @@ async fn advertised_tool_schemas_have_no_ref_or_defs() {
 async fn tools_list_carries_cache_hints() {
     // Protocol 2026-07-28 clients (Claude Code) reject a tools/list result
     // without a numeric `ttlMs` and a `cacheScope` of "public"/"private".
+    // rmcp strips the hints for peers that negotiated an older version, so the
+    // request has to declare 2026-07-28 in its own `_meta`.
     let server = spawn().await;
-    let resp = server.list_tools().await;
+    let req = jsonrpc(
+        "tools/list",
+        Some(json!({ "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+        } })),
+        Some(json!(99)),
+    );
+    let resp = server
+        .client
+        .post(&server.url)
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .header("MCP-Protocol-Version", "2026-07-28")
+        .header("Mcp-Method", "tools/list")
+        .header("Authorization", format!("Bearer {}", server.token))
+        .json(&req)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let resp = parse_response(&resp);
     let result = &resp["result"];
     assert!(
         result["ttlMs"].is_u64(),
-        "ttlMs must be a number: {}",
-        result["ttlMs"]
+        "ttlMs must be a number: {} {}",
+        result["ttlMs"],
+        resp
     );
     assert!(
         matches!(result["cacheScope"].as_str(), Some("public" | "private")),
