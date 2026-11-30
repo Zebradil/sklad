@@ -60,14 +60,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Nix
-        uses: zebradil/nix-ci/.github/actions/setup-nix@1caf9bd3a378e3414e96f2ed12ad1c44ecd57aec # v4.4.1
+        uses: zebradil/nix-ci/.github/actions/setup-nix@f28e0fef23c574c570d8d65d0140e6c1ad524263 # v4.4.2
         with:
           signing-key: ${{ env.PUSH_TO_CACHE == 'true' && secrets.CACHE_SIGNING_KEY || '' }}
 
       # Only legacyPackages.<system>.public-cache is pushed: this repository is
       # private and the cache is publicly readable (see flake.nix).
       - name: Build and cache dependencies
-        uses: zebradil/nix-ci/.github/actions/build@1caf9bd3a378e3414e96f2ed12ad1c44ecd57aec # v4.4.1
+        uses: zebradil/nix-ci/.github/actions/build@f28e0fef23c574c570d8d65d0140e6c1ad524263 # v4.4.2
         with:
           attr: legacyPackages.x86_64-linux.public-cache
           cache-s3-url: ${{ env.PUSH_TO_CACHE == 'true' && vars.CACHE_S3_URL || '' }}
