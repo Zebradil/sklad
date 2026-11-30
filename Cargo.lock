@@ -1646,7 +1646,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-auth"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-cli"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1682,7 +1682,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-core"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "hex",
  "ignore",
@@ -1698,7 +1698,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-domain"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_norway",
@@ -1707,7 +1707,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-framework"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "globset",
  "ignore",
@@ -1725,7 +1725,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-migrate"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1737,7 +1737,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-retrieval"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "globset",
  "jiff",
@@ -1753,7 +1753,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-server"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1797,7 +1797,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-storage"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "fs2",
@@ -1824,7 +1824,7 @@ dependencies = [
 
 [[package]]
 name = "kbmcp-tools"
-version = "0.2.7"
+version = "0.3.0"
 dependencies = [
  "getrandom 0.4.3",
  "git2",
