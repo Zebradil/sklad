@@ -32,10 +32,9 @@
             };
           }
         );
-    in
-    {
-      packages = forAllSystems (
-        { pkgs }:
+      # The crane build, shared by `packages` and `checks`.
+      mkCrane =
+        pkgs:
         let
           craneLib = (crane.mkLib pkgs).overrideToolchain (
             p: p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml
@@ -50,6 +49,21 @@
               craneLib.filterCargoSources path type
               || builtins.match ".*/crates/server/(src/web/[^/]+\\.(css|js)|assets/fonts/[^/]+\\.woff2)" path != null;
           };
+          # The whole workspace builds and tests from this: crates embed and
+          # read non-Rust files (migrate's assets, test fixtures), and a server
+          # test checks the tool catalog in docs/.
+          checkSrc = pkgs.lib.cleanSourceWith {
+            src = ./.;
+            name = "source";
+            filter =
+              path: type:
+              craneLib.filterCargoSources path type
+              || pkgs.lib.hasPrefix (toString ./crates) path
+              || builtins.elem path [
+                (toString ./docs)
+                (toString ./docs/tool-catalog.md)
+              ];
+          };
           commonArgs = {
             inherit src;
             # Explicit, so neither derivation reads Cargo.lock from the dummy
@@ -60,7 +74,7 @@
             cargoExtraArgs = "-p kbmcp-cli";
             # git2's vendored OpenSSL is built from source by a perl script.
             nativeBuildInputs = [ pkgs.perl ];
-            # `ci.yml` runs the test suite; the image build doesn't repeat it.
+            # `checks.test` runs the test suite; the image build doesn't repeat it.
             doCheck = false;
           };
           # Dependencies build in their own derivation, so a source-only change
@@ -88,26 +102,41 @@
               workspace.package.version = "0.0.0";
             }
           );
-          kbmcp-server-deps = craneLib.buildDepsOnly (
-            commonArgs
-            // {
-              version = "0.0.0";
-              dummySrc = craneLib.mkDummySrc {
-                src = pkgs.lib.cleanSourceWith {
-                  inherit src;
-                  filter =
-                    path: _:
-                    !builtins.elem path [
-                      (toString ./Cargo.toml)
-                      (toString ./Cargo.lock)
-                    ];
-                };
-                cargoLock = pinnedCargoLock;
-                extraDummyScript = "cp ${pinnedCargoToml} $out/Cargo.toml";
+          depsArgs = commonArgs // {
+            version = "0.0.0";
+            dummySrc = craneLib.mkDummySrc {
+              src = pkgs.lib.cleanSourceWith {
+                inherit src;
+                filter =
+                  path: _:
+                  !builtins.elem path [
+                    (toString ./Cargo.toml)
+                    (toString ./Cargo.lock)
+                  ];
               };
-            }
-          );
+              cargoLock = pinnedCargoLock;
+              extraDummyScript = "cp ${pinnedCargoToml} $out/Cargo.toml";
+            };
+          };
+          kbmcp-server-deps = craneLib.buildDepsOnly depsArgs;
           kbmcp-server = craneLib.buildPackage (commonArgs // { cargoArtifacts = kbmcp-server-deps; });
+        in
+        {
+          inherit
+            craneLib
+            checkSrc
+            commonArgs
+            depsArgs
+            kbmcp-server
+            kbmcp-server-deps
+            ;
+        };
+    in
+    {
+      packages = forAllSystems (
+        { pkgs }:
+        let
+          inherit (mkCrane pkgs) kbmcp-server kbmcp-server-deps;
         in
         {
           inherit kbmcp-server kbmcp-server-deps;
@@ -186,6 +215,53 @@
         { pkgs }:
         {
           public-cache = { inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) kbmcp-server-deps; };
+        }
+      );
+
+      # CI (nix-ci's ci.yaml) builds `checks.<system>` as one set. Clippy and
+      # tests use the dev profile, as `cargo test` does: the release profile's
+      # thin LTO and single codegen unit make every test binary slow to link,
+      # and it turns debug assertions off.
+      checks = forAllSystems (
+        { pkgs }:
+        let
+          inherit (pkgs.stdenv.hostPlatform) system;
+          inherit (mkCrane pkgs) craneLib checkSrc commonArgs depsArgs;
+          devArgs = {
+            CARGO_PROFILE = "dev";
+            # Debuginfo only slows down linking the integration-test binaries.
+            CARGO_PROFILE_DEV_DEBUG = "0";
+            cargoExtraArgs = "--locked --workspace";
+            doCheck = true;
+          };
+          workspaceArgs =
+            commonArgs
+            // devArgs
+            // {
+              src = checkSrc;
+              cargoArtifacts = craneLib.buildDepsOnly (depsArgs // devArgs);
+              # Nothing builds on clippy's or the tests' target dir.
+              doInstallCargoArtifacts = false;
+            };
+        in
+        {
+          build = self.packages.${system}.default;
+          devShell = self.devShells.${system}.default;
+          fmt = craneLib.cargoFmt { inherit (commonArgs) src pname; };
+          clippy = craneLib.cargoClippy (
+            workspaceArgs // { cargoClippyExtraArgs = "--all-targets -- -D warnings"; }
+          );
+          test = craneLib.cargoTest (
+            workspaceArgs
+            // {
+              cargoTestExtraArgs = "--all-targets --no-fail-fast";
+              # Storage, migrate and CLI tests drive real git repositories.
+              nativeCheckInputs = [ pkgs.git ];
+              # reqwest's client refuses to build without CA certificates, and
+              # the Linux sandbox has none.
+              SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+            }
+          );
         }
       );
 
