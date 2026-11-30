@@ -10,7 +10,7 @@ publish.workspace = true
 description = "Bearer-token + OAuth 2.1 RS auth for kb-mcp."
 
 [dependencies]
-sqlx = { version = "=0.9.1", features = ["runtime-tokio", "sqlite"] }
+sqlx = { workspace = true }
 argon2 = "=0.6.0"
 rand = "=0.10.4"
 base64 = "=0.23.1"

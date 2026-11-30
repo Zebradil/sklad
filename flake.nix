@@ -97,9 +97,17 @@
               builtins.readFile ./Cargo.lock
             )
           );
+          # The dummy crates use no dependency and crane strips the members'
+          # inherited package fields, so cargo's manifest lints would flag
+          # every dependency and field. The real build still checks them.
           pinnedCargoToml = craneLib.writeTOML "Cargo.toml" (
             pkgs.lib.recursiveUpdate (craneLib.cleanCargoToml { cargoToml = ./Cargo.toml; }) {
               workspace.package.version = "0.0.0";
+              workspace.lints.cargo = {
+                unused_dependencies = "allow";
+                unused_workspace_dependencies = "allow";
+                unused_workspace_package_fields = "allow";
+              };
             }
           );
           depsArgs = commonArgs // {
@@ -115,7 +123,15 @@
                   ];
               };
               cargoLock = pinnedCargoLock;
-              extraDummyScript = "cp ${pinnedCargoToml} $out/Cargo.toml";
+              # crane drops each member's `[lints]`, so they inherit the
+              # workspace's from this appended table.
+              extraDummyScript = ''
+                cp ${pinnedCargoToml} $out/Cargo.toml
+                for f in $out/crates/*/Cargo.toml; do
+                  chmod +w "$f"
+                  printf '\n[lints]\nworkspace = true\n' >> "$f"
+                done
+              '';
             };
           };
           kbmcp-server-deps = craneLib.buildDepsOnly depsArgs;

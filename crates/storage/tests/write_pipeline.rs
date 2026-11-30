@@ -307,6 +307,9 @@ async fn a_racing_rebuild_never_drops_a_write() {
         std::thread::spawn(move || {
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 kb.rebuild();
+                // std's Mutex is unfair: relocking at once starves the write's
+                // own rebuild, which took 14 minutes in CI to get the lock.
+                std::thread::sleep(std::time::Duration::from_millis(1));
             }
         })
     };

@@ -1806,7 +1806,6 @@ dependencies = [
  "jiff",
  "kbmcp-auth",
  "kbmcp-core",
- "kbmcp-domain",
  "kbmcp-framework",
  "kbmcp-retrieval",
  "libc",

@@ -10,7 +10,6 @@ publish.workspace = true
 description = "Filesystem + SQLite/FTS5 + notify watcher for kb-mcp."
 
 [dependencies]
-kbmcp-domain = { workspace = true }
 kbmcp-core = { workspace = true }
 kbmcp-framework = { workspace = true }
 kbmcp-retrieval = { workspace = true }
