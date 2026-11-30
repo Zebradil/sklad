@@ -3,15 +3,25 @@ use std::sync::{Arc, Mutex};
 
 use kbmcp_auth::TokenIdentity;
 use kbmcp_auth::scope::{Scope, Scopes};
-use kbmcp_domain::policy::PolicyConfig;
 use kbmcp_storage::fs::Root;
 use kbmcp_storage::git::Repo;
-use kbmcp_storage::index::Index;
+use kbmcp_storage::kb::Kb;
 use kbmcp_storage::write::{Mutation, WriteError, WritePipeline, WriteRequest};
 use tempfile::TempDir;
 
+fn kb(root: &std::path::Path) -> Arc<Kb> {
+    std::fs::create_dir_all(root.join(".kb")).unwrap();
+    std::fs::write(
+        root.join(".kb/framework.toml"),
+        "version = 1\n[vault]\ntemplates = \"tpl\"\nexclude = [\"ext/private\"]\n[archive]\nprefix = \"archive/\"\n[policy]\ninclude = [\"projects/*.md\"]\n",
+    )
+    .unwrap();
+    Arc::new(Kb::load(root).unwrap())
+}
+
 struct Harness {
     _tmp: TempDir,
+    kb: Arc<Kb>,
     root_dir: PathBuf,
     pipeline: WritePipeline,
 }
@@ -20,7 +30,7 @@ async fn setup() -> Harness {
     let tmp = TempDir::new().unwrap();
     let root_dir = tmp.path().to_path_buf();
     std::fs::create_dir_all(root_dir.join("projects")).unwrap();
-    std::fs::create_dir_all(root_dir.join("templates")).unwrap();
+    std::fs::create_dir_all(root_dir.join("tpl")).unwrap();
     std::fs::write(
         root_dir.join("projects/test.md"),
         "---\nstatus: active\n---\n\n# Test\n\nbody\n",
@@ -38,17 +48,17 @@ async fn setup() -> Harness {
     }
     let repo = Arc::new(Mutex::new(raw_repo));
 
-    let index = Index::open_in_memory().await.unwrap();
+    let kb = kb(&root_dir);
     let pipeline = WritePipeline::new(
         root,
         repo,
-        index,
-        PolicyConfig::default(),
+        Arc::clone(&kb),
         "kb-mcp".to_owned(),
         "noreply@example.com".to_owned(),
     );
     Harness {
         _tmp: tmp,
+        kb,
         root_dir,
         pipeline,
     }
@@ -118,7 +128,7 @@ async fn dry_run_does_not_persist() {
 async fn templates_path_is_denied() {
     let h = setup().await;
     let req = WriteRequest {
-        path: PathBuf::from("templates/forbidden.md"),
+        path: PathBuf::from("tpl/forbidden.md"),
         mutation: Mutation::Create("hi\n".into()),
         expected_sha: None,
         dry_run: false,
@@ -128,6 +138,111 @@ async fn templates_path_is_denied() {
     };
     let err = h.pipeline.execute(req).await.unwrap_err();
     assert!(matches!(err, WriteError::PathDenied(_)), "got {err:?}");
+}
+
+/// A path the walk skips reads as missing, for creates too.
+#[tokio::test]
+async fn excluded_path_is_not_found() {
+    let h = setup().await;
+    std::fs::create_dir_all(h.root_dir.join("notes/.private")).unwrap();
+    let req = WriteRequest {
+        path: PathBuf::from("notes/.private/x.md"),
+        mutation: Mutation::Create("hi\n".into()),
+        expected_sha: None,
+        dry_run: false,
+        tool_name: "kb.test_write",
+        summary: "create".into(),
+        identity: identity(),
+    };
+    let err = h.pipeline.execute(req).await.unwrap_err();
+    assert!(matches!(err, WriteError::NotFound(_)), "got {err:?}");
+    assert!(!h.root_dir.join("notes/.private/x.md").exists());
+}
+
+fn create(path: &str) -> WriteRequest<'static> {
+    WriteRequest {
+        path: PathBuf::from(path),
+        mutation: Mutation::Create("hi\n".into()),
+        expected_sha: None,
+        dry_run: false,
+        tool_name: "kb.test_write",
+        summary: "create".into(),
+        identity: identity(),
+    }
+}
+
+/// The pipeline creates missing parents itself, and never through a
+/// symlink or inside an excluded directory.
+#[cfg(unix)]
+#[tokio::test]
+async fn parents_are_created_inside_the_vault_only() {
+    let h = setup().await;
+    let outside = TempDir::new().unwrap();
+    std::os::unix::fs::symlink(outside.path(), h.root_dir.join("escape")).unwrap();
+
+    h.pipeline.execute(create("deep/er/x.md")).await.unwrap();
+    assert!(h.root_dir.join("deep/er/x.md").exists());
+
+    let err = h
+        .pipeline
+        .execute(create("escape/sub/x.md"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, WriteError::NotFound(_)), "got {err:?}");
+    assert!(!outside.path().join("sub").exists());
+
+    // `[vault] exclude` without `/**` covers everything below it, as in the walk.
+    for path in ["ext/private/leak.md", "ext/private/sub/leak.md"] {
+        let err = h.pipeline.execute(create(path)).await.unwrap_err();
+        assert!(matches!(err, WriteError::NotFound(_)), "{path}: {err:?}");
+    }
+    assert!(!h.root_dir.join("ext").exists());
+
+    let err = h
+        .pipeline
+        .execute(create("notes/.private/new/x.md"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, WriteError::NotFound(_)), "got {err:?}");
+    assert!(!h.root_dir.join("notes/.private").exists());
+}
+
+/// Writes racing to create the same new directories all succeed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_creates_share_new_parents() {
+    let h = setup().await;
+    let mut set = tokio::task::JoinSet::new();
+    for i in 0..8 {
+        let pipeline = h.pipeline.clone();
+        set.spawn(async move {
+            pipeline
+                .execute(create(&format!("race/a/b/c/{i}.md")))
+                .await
+        });
+    }
+    while let Some(res) = set.join_next().await {
+        res.unwrap().unwrap();
+    }
+    for i in 0..8 {
+        assert!(h.root_dir.join(format!("race/a/b/c/{i}.md")).exists());
+    }
+}
+
+/// On a case-insensitive file system a case variant names another
+/// directory's files; it reads as missing, like a symlink.
+#[tokio::test]
+async fn a_case_variant_reads_as_missing() {
+    let h = setup().await;
+    if !h.root_dir.join("PROJECTS").exists() {
+        return; // case-sensitive file system: `PROJECTS/` is a new directory
+    }
+    let err = h
+        .pipeline
+        .execute(create("PROJECTS/x.md"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, WriteError::NotFound(_)), "got {err:?}");
+    assert!(!h.root_dir.join("projects/x.md").exists());
 }
 
 #[tokio::test]
@@ -154,6 +269,63 @@ async fn policy_blocks_openai_key() {
 
     let on_disk = std::fs::read_to_string(h.root_dir.join(&path)).unwrap();
     assert_eq!(on_disk, current, "policy hit must not reach disk");
+}
+
+/// The write path scans every file, markdown or not: `[policy] include`
+/// narrows only what `kb check` reports.
+#[tokio::test]
+async fn policy_scans_paths_outside_include() {
+    let h = setup().await;
+    for path in ["notes.md", "notes.txt"] {
+        let req = WriteRequest {
+            path: PathBuf::from(path),
+            mutation: Mutation::Create("aws AKIAABCDEFGHIJKLMNOP\n".into()),
+            expected_sha: None,
+            dry_run: false,
+            tool_name: "kb.test_write",
+            summary: "outside include".into(),
+            identity: identity(),
+        };
+        let err = h.pipeline.execute(req).await.unwrap_err();
+        assert!(
+            matches!(err, WriteError::PolicyViolation { .. }),
+            "{path}: {err:?}"
+        );
+        assert!(!h.root_dir.join(path).exists());
+    }
+}
+
+/// A rebuild racing a write never leaves the written file out of the
+/// snapshot the write returns into.
+#[tokio::test]
+async fn a_racing_rebuild_never_drops_a_write() {
+    let h = setup().await;
+    let kb = Arc::clone(&h.kb);
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let racer = {
+        let (kb, stop) = (Arc::clone(&kb), Arc::clone(&stop));
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                kb.rebuild();
+            }
+        })
+    };
+    for i in 0..5 {
+        let path = format!("projects/race-{i}.md");
+        let req = WriteRequest {
+            path: PathBuf::from(&path),
+            mutation: Mutation::Create(format!("# Race {i}\n")),
+            expected_sha: None,
+            dry_run: false,
+            tool_name: "kb.test_write",
+            summary: "race".into(),
+            identity: identity(),
+        };
+        h.pipeline.execute(req).await.unwrap();
+        assert!(kb.snapshot().doc(&path).is_some(), "{path} missing");
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    racer.join().unwrap();
 }
 
 #[tokio::test]

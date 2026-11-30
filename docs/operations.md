@@ -12,7 +12,7 @@
 | `token_id`      | string  | 8-char id from the bearer token. `anonymous` if no token.             |
 | `token_name`    | string  | Human label from token creation.                                      |
 | `scopes_granted`| string  | Space-separated scopes (e.g. `"kb:read kb:write"`).                   |
-| `tool`          | string  | Full tool name, e.g. `tasks_create`.                                  |
+| `tool`          | string  | Full tool name, e.g. `kb_edit`.                                       |
 | `args_sha`      | string  | SHA-256 of canonical-JSON args (sorted keys). Empty if no args.       |
 | `duration_ms`   | u64     | Wall-clock from dispatch to result.                                   |
 | `outcome`       | string  | `success`, `tool_error`, `conflict`, `policy_violation`, `error`, `forbidden`, `unauthorized`. |
@@ -96,11 +96,12 @@ Two files matter:
   (see [web.md](./web.md)). Small, copy nightly.
   **Losing it effectively revokes every bearer token and every share link** —
   Claude Code and scripts will start getting 401s and need to re-pair via
-  `kb-mcp token create`, and every link handed out stops resolving. Include this file in the off-site rsync (it's already an
+  `kb token create`, and every link handed out stops resolving. Include this file in the off-site rsync (it's already an
   SQLite file safe to copy while idle; for hot copies, snap via `sqlite3
   .backup` to avoid torn writes).
-- `state/index.sqlite` — search index. **Disposable.** On loss, delete it
-  and restart; the server reindexes from the KB git tree on boot.
+- The search index lives in memory and is rebuilt from the KB on boot and
+  on every change; nothing to back up. A config that still sets
+  `index_db_path` loads, with a startup warning; remove the setting.
 - `state/git-key` — SSH deploy key used by `auto_push`. Treat like any
   other private key; back it up out-of-band (e.g. password manager).
 
@@ -262,13 +263,14 @@ $EDITOR .env
 ### 5. Initialize the KB project
 
 The server refuses to boot against a directory that is not a ready KB project — it must be a
-git repo with the required directories (`journal/ projects/ inbox/ templates/`) and a
-`.gitignore` covering the `.kbmcp.lock.*` / `.kbmcp.tmp.*` sidecar files the write pipeline
-leaves behind. `kb-mcp init` is idempotent and creates whatever is missing (then commits the
+git repo with a `.gitignore` covering the `.kbmcp.lock.*` / `.kbmcp.tmp.*` sidecar files the
+write pipeline leaves behind — and it must carry a valid `.kb/framework.toml` (the kinds,
+fields and task syntax); a missing or invalid definition stops startup with an error naming
+that file. `kb init` is idempotent and creates whatever is missing (then commits the
 `.gitignore`). Run it once against the mount before bringing the stack up:
 
 ```sh
-docker compose run --rm --entrypoint kb-mcp kb-mcp init --path /data/know
+docker compose run --rm --entrypoint kb kb init --path /data/know
 ```
 
 A freshly cloned KB that predates this tooling only gains the sidecar `.gitignore` entries and
@@ -291,7 +293,7 @@ The OAuth path covers Claude.ai. Claude Code on a laptop still uses bearer
 tokens — issue one inside the container:
 
 ```sh
-docker compose run --rm kb-mcp /kb-mcp token create \
+docker compose run --rm --entrypoint kb kb token create \
   --name bootstrap --scopes kb:read,kb:write
 # kbsk_… (capture this; it's printed once)
 ```
@@ -327,13 +329,12 @@ Symptom: the `kb-mcp` server exits at startup (container crash-loops) with
 `knowledge base at <path> is not initialized:` followed by a list of unmet
 requirements.
 
-Cause: the KB directory is not a ready project — missing git repo, one of the
-required directories (`journal/ projects/ inbox/ templates/`), or the
+Cause: the KB directory is not a ready project — missing git repo or the
 `.gitignore` sidecar patterns. The server validates readiness at boot and
 refuses to `git init` silently.
 
-Fix: run `kb-mcp init` against the KB path
-(`docker compose run --rm --entrypoint kb-mcp kb-mcp init --path /data/know`). Idempotent — safe to re-run.
+Fix: run `kb init` against the KB path
+(`docker compose run --rm --entrypoint kb kb init --path /data/know`). Idempotent — safe to re-run.
 
 ### "stale index"
 
@@ -361,10 +362,10 @@ below.
 
 ### File watcher toggle (`KBMCP_WATCH`)
 
-The filesystem watcher reindexes on changes made *behind the server's
-back*. It is **on by default** (`KBMCP_WATCH=true`). The write path already
-updates the index inline after every write, and startup runs a full
-reindex, so the watcher only earns its keep when something edits the KB
+The filesystem watcher rebuilds the index (and reloads `.kb/`) on changes
+made *behind the server's back*. It is **on by default**
+(`KBMCP_WATCH=true`). The write path already rebuilds the index after every
+write, and startup builds it, so the watcher only earns its keep when something edits the KB
 files out-of-band (Obsidian Sync, a `git pull` into the volume, manual
 edits).
 
@@ -372,7 +373,7 @@ Set `KBMCP_WATCH=false` when this process has **exclusive ownership** of
 the KB directory — e.g. a single-replica container where nothing else
 writes the volume. This drops the recursive inotify watch and its
 per-event wakeups entirely. Trade-off: out-of-band edits are not picked up
-until the next write to that file or a restart (which full-reindexes).
+until the next write or a restart.
 
 > **High idle CPU with the watcher on?** Some volume types (e.g. networked
 > or attribute-noisy block storage) emit a steady stream of spurious
@@ -386,7 +387,7 @@ until the next write to that file or a restart (which full-reindexes).
 
 Symptom: client gets HTTP 401 with `WWW-Authenticate: Bearer`.
 
-Fix: issue a fresh token via `kb-mcp token create` and update the client.
+Fix: issue a fresh token via `kb token create` and update the client.
 
 ### "Caddy stuck on ACME"
 

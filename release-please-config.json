@@ -16,7 +16,7 @@
     ".": {
       "extra-files": [
         { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version" },
-        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'kbmcp-server' || @.name.value == 'kbmcp-domain' || @.name.value == 'kbmcp-storage' || @.name.value == 'kbmcp-auth' || @.name.value == 'kbmcp-tools')].version" }
+        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'kbmcp-server' || @.name.value == 'kbmcp-domain' || @.name.value == 'kbmcp-storage' || @.name.value == 'kbmcp-auth' || @.name.value == 'kbmcp-tools' || @.name.value == 'kbmcp-core' || @.name.value == 'kbmcp-framework' || @.name.value == 'kbmcp-retrieval' || @.name.value == 'kbmcp-cli')].version" }
       ]
     }
   }

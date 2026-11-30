@@ -1,13 +1,12 @@
+use kbmcp_framework::Violation;
 use kbmcp_storage::write::{WriteError, WriteOutcome};
 use rmcp::ErrorData;
 use rmcp::model::ErrorCode;
-use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::json;
 
-/// Standard payload returned by mutating tools. `entity` (or `task`) is
-/// carried as a `serde_json::Value` so each tool can plug in its own view.
-#[derive(Debug, Serialize, JsonSchema)]
+/// Standard payload returned by mutating tools.
+#[derive(Debug, Serialize)]
 pub struct WriteResult {
     pub path: String,
     pub blob_sha: String,
@@ -20,35 +19,16 @@ pub struct WriteResult {
     pub pushed: Option<bool>,
     pub diff: String,
     pub dry_run: bool,
+    /// Tool-specific detail, such as where `archive_move` put the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entity: Option<serde_json::Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub task: Option<serde_json::Value>,
-    /// Set by `tasks_update` and `tasks_create` so callers see the marker
-    /// without parsing the diff.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id_marker: Option<String>,
-    /// `tasks_complete` populates this with the recurrence continuation.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next_task: Option<serde_json::Value>,
+    /// `kb check` findings for the file as written (or as it would be,
+    /// under `dry_run`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub violations: Vec<Violation>,
 }
 
 impl WriteResult {
-    pub fn from_read(path: String, blob_sha: String, dry_run: bool) -> Self {
-        Self {
-            path,
-            blob_sha,
-            commit_sha: None,
-            pushed: None,
-            diff: String::new(),
-            dry_run,
-            entity: None,
-            task: None,
-            id_marker: None,
-            next_task: None,
-        }
-    }
-
     pub fn from_outcome(out: &WriteOutcome, dry_run: bool) -> Self {
         Self {
             path: out.path.clone(),
@@ -58,10 +38,13 @@ impl WriteResult {
             diff: out.diff.clone(),
             dry_run,
             entity: None,
-            task: None,
-            id_marker: None,
-            next_task: None,
+            violations: Vec::new(),
         }
+    }
+
+    pub fn into_tool_result(self) -> Result<rmcp::model::CallToolResult, ErrorData> {
+        let value = serde_json::to_value(&self).map_err(crate::error::internal)?;
+        Ok(rmcp::model::CallToolResult::structured(value))
     }
 }
 
@@ -121,17 +104,4 @@ pub fn map_write_error(err: WriteError) -> ErrorData {
             None::<serde_json::Value>,
         ),
     }
-}
-
-/// Stub-style structured error for tools registered but not implemented yet.
-pub fn not_implemented(tool: &str, planned_phase: &str) -> ErrorData {
-    ErrorData::new(
-        ErrorCode(-32000),
-        format!("not_implemented: {tool}"),
-        Some(json!({
-            "reason": "not_implemented",
-            "tool": tool,
-            "planned_phase": planned_phase,
-        })),
-    )
 }

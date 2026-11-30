@@ -30,7 +30,7 @@ These are the facts the design must change, established from the code:
   user→repo mapping.** Auth gates *what* (`kb:read` / `kb:write` / `kb:admin`),
   never *whose* KB.
 - Two parallel auth paths already exist:
-  - **Bearer** (`kbsk_…`) — minted by `kb-mcp token create`, no IdP. Used by
+  - **Bearer** (`kbsk_…`) — minted by `kb token create`, no IdP. Used by
     Claude Code / curl.
   - **OAuth/JWT** — kb-mcp is only a *Resource Server* (RFC 9728): it
     validates JWTs against a JWKS, never mints them. Required because
@@ -105,7 +105,7 @@ own* git repository means the service must, per tenant:
      start GitHub-only.
    - **User-supplied deploy key / PAT:** simpler to build, worse security
      (long-lived secret custody), and a poor multi-host story.
-3. **Validate + initialize** the repo (`kb-mcp init` equivalent: required
+3. **Validate + initialize** the repo (`kb init` equivalent: required
    dirs, `.gitignore` sidecars) before first serve.
 4. **Store** the mapping {user → repo(s) → credential → audience/instance}.
 

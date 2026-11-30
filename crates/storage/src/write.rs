@@ -8,13 +8,12 @@ use tokio::sync::RwLock as AsyncRwLock;
 use fs2::FileExt;
 use git2::Signature;
 use kbmcp_auth::TokenIdentity;
-use kbmcp_domain::policy::{self, Category, PolicyConfig, Regex, Severity};
+use kbmcp_framework::PolicySeverity;
 
 use crate::diff;
 use crate::fs::{PathError, Root};
 use crate::git::{GitError, Repo};
-use crate::index::Index;
-use crate::parse_file;
+use crate::kb::Kb;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WriteError {
@@ -111,8 +110,9 @@ pub struct WriteOutcome {
     pub pushed: Option<bool>,
 }
 
-/// Subpaths under the root that the pipeline refuses to mutate.
-pub const DENY_PREFIXES: &[&str] = &["templates", "archive", ".git", ".obsidian", ".trash"];
+/// Subpaths under the root that the pipeline always refuses to mutate. The
+/// templates directory and the archive prefix come from the definition.
+pub const DENY_PREFIXES: &[&str] = &[".git", ".kb", ".obsidian", ".trash"];
 
 /// Auto-push hook: shells out to `git push <remote> <branch>` after each
 /// successful commit. Failures are logged at WARN, increment the
@@ -236,9 +236,7 @@ impl PreflightOutcome {
 pub struct WritePipeline {
     root: Root,
     repo: Arc<Mutex<Repo>>,
-    index: Index,
-    policy: PolicyConfig,
-    policy_allowlist: Arc<Vec<Regex>>,
+    kb: Arc<Kb>,
     author_name: String,
     author_email: String,
     auto_push: Option<AutoPushConfig>,
@@ -273,18 +271,14 @@ impl WritePipeline {
     pub fn new(
         root: Root,
         repo: Arc<Mutex<Repo>>,
-        index: Index,
-        policy: PolicyConfig,
+        kb: Arc<Kb>,
         author_name: String,
         author_email: String,
     ) -> Self {
-        let policy_allowlist = Arc::new(policy.compile_allowlist());
         Self {
             root,
             repo,
-            index,
-            policy,
-            policy_allowlist,
+            kb,
             author_name,
             author_email,
             auto_push: None,
@@ -468,9 +462,7 @@ impl WritePipeline {
         // StuckState is deliberately excluded: the tree may carry conflict
         // markers and must not reach the index.
         if outcome == PullOutcome::Updated {
-            if let Err(e) = crate::reindex::full_reindex(&self.root, &self.index).await {
-                tracing::error!(error = %e, "reindex after pull failed; watcher will reconcile");
-            }
+            self.kb.rebuild_async().await;
             // Rebase rewrote local commits onto the remote tip, leaving this
             // replica ahead of the remote. Push them back (no-op when
             // auto-push is disabled).
@@ -532,31 +524,65 @@ impl WritePipeline {
         }
     }
 
-    #[cfg(test)]
-    fn path_denied(rel: &Path) -> Option<String> {
-        Self::path_denied_with(rel, &[])
+    /// The definition's `[policy]` scan over the lines a write adds, on every
+    /// path (`[policy] include` narrows only `kb check`): a blocking hit
+    /// refuses the write, a warning is logged. No added lines, no scan, so
+    /// deleting a secret always works.
+    fn policy_check(&self, rel: &str, content: &str, changed: &[usize]) -> Result<(), WriteError> {
+        if changed.is_empty() {
+            return Ok(());
+        }
+        let hits = self.kb.snapshot().framework.policy_scan_any(content);
+        let added: Vec<_> = hits.iter().filter(|h| changed.contains(&h.line)).collect();
+        if let Some(hit) = added.iter().find(|h| h.severity == PolicySeverity::Block) {
+            return Err(WriteError::PolicyViolation {
+                category: hit.category.as_str().to_owned(),
+                rule: hit.rule.to_owned(),
+                line_no: hit.line,
+                redacted_match: hit.redacted.clone(),
+                // The framework's scan redacts the match only.
+                redacted_excerpt: hit.redacted.clone(),
+            });
+        }
+        for hit in added {
+            tracing::warn!(
+                category = %hit.category.as_str(),
+                line_no = hit.line,
+                path = %rel,
+                "policy warning"
+            );
+        }
+        Ok(())
     }
 
-    fn path_denied_with(rel: &Path, exempt: &[&str]) -> Option<String> {
-        let s = rel.to_string_lossy().replace('\\', "/");
-        for deny in DENY_PREFIXES {
-            if exempt.contains(deny) {
-                continue;
-            }
-            if s == *deny || s.starts_with(&format!("{deny}/")) {
-                return Some((*deny).to_owned());
-            }
+    /// The archive prefix, without its trailing `/`.
+    fn archive_dir(&self) -> Result<String, WriteError> {
+        self.kb
+            .snapshot()
+            .settings
+            .archive
+            .clone()
+            .ok_or_else(|| WriteError::PathDenied("the definition has no [archive] prefix".into()))
+    }
+
+    /// The denied prefix `rel` falls under; the archive counts unless
+    /// `allow_archive`.
+    fn path_denied_with(&self, rel: &Path, allow_archive: bool) -> Option<String> {
+        let settings = self.kb.snapshot().settings.clone();
+        let mut deny: Vec<String> = DENY_PREFIXES.iter().map(|d| (*d).to_owned()).collect();
+        deny.push(settings.templates.trim_end_matches('/').to_owned());
+        if !allow_archive {
+            deny.extend(settings.archive);
         }
-        None
+        denied_prefix(rel, &deny)
     }
 
     /// Execute the request. Returns either a successful outcome or a typed
     /// error. On success a git commit is created unless `dry_run` is set or
     /// the request is a no-op (content is already identical to the new value).
     /// Variant of [`Self::execute`] that allows writes under `archive/**`.
-    /// Used by `projects_update_status` (when archiving a done project) and
-    /// future `archive_move` / `archive_restore` tools. All other deny
-    /// prefixes (`templates/`, `.git/`, …) still apply.
+    /// Used by `archive_move`. All other deny prefixes (`templates/`,
+    /// `.git/`, …) still apply.
     pub async fn execute_archive_create(
         &self,
         req: WriteRequest<'_>,
@@ -577,9 +603,10 @@ impl WritePipeline {
                 .map(|c| if c.is_control() { '\u{FFFD}' } else { c })
                 .collect::<String>()
         };
-        if !rel_str.starts_with("archive/") && rel_str != "archive" {
+        let archive = self.archive_dir()?;
+        if !rel_str.starts_with(&format!("{archive}/")) {
             return Err(WriteError::PathDenied(format!(
-                "execute_archive_create requires a path under archive/, got: {rel_str}"
+                "execute_archive_create requires a path under {archive}/, got: {rel_str}"
             )));
         }
         if !matches!(&req.mutation, Mutation::Create(_)) {
@@ -588,7 +615,7 @@ impl WritePipeline {
                 req.mutation
             )));
         }
-        let res = self.execute_inner_with(req, &["archive"]).await;
+        let res = self.execute_inner_with(req, true).await;
         match &res {
             Ok(out) => {
                 tracing::info!(
@@ -652,9 +679,10 @@ impl WritePipeline {
                 .map(|c| if c.is_control() { '\u{FFFD}' } else { c })
                 .collect::<String>()
         };
-        if !rel_str.starts_with("archive/") && rel_str != "archive" {
+        let archive = self.archive_dir()?;
+        if !rel_str.starts_with(&format!("{archive}/")) {
             return Err(WriteError::PathDenied(format!(
-                "execute_archive_delete requires a path under archive/, got: {rel_str}"
+                "execute_archive_delete requires a path under {archive}/, got: {rel_str}"
             )));
         }
         if !matches!(&req.mutation, Mutation::Delete) {
@@ -663,7 +691,7 @@ impl WritePipeline {
                 req.mutation
             )));
         }
-        let res = self.execute_inner_with(req, &["archive"]).await;
+        let res = self.execute_inner_with(req, true).await;
         match &res {
             Ok(out) => {
                 tracing::info!(
@@ -710,7 +738,7 @@ impl WritePipeline {
         };
         let tool_name = req.tool_name;
         let dry_run = req.dry_run;
-        let res = self.execute_inner_with(req, &[]).await;
+        let res = self.execute_inner_with(req, false).await;
         match &res {
             Ok(out) => {
                 tracing::info!(
@@ -753,7 +781,7 @@ impl WritePipeline {
     async fn execute_inner_with(
         &self,
         req: WriteRequest<'_>,
-        deny_exempt: &[&str],
+        allow_archive: bool,
     ) -> Result<WriteOutcome, WriteError> {
         // Step 1: path policy.
         // Strip `.` (CurDir) components before the deny-prefix check so that
@@ -770,10 +798,14 @@ impl WritePipeline {
                 "path contains control characters".into(),
             ));
         }
-        if let Some(deny) = Self::path_denied_with(&normalized, deny_exempt) {
+        if let Some(deny) = self.path_denied_with(&normalized, allow_archive) {
             return Err(WriteError::PathDenied(format!(
                 "writes to {deny}/** are not allowed"
             )));
+        }
+        // Answered like a missing file, so a caller cannot probe for one.
+        if self.kb.snapshot().is_excluded(&rel_str) {
+            return Err(WriteError::NotFound(rel_str));
         }
 
         let is_create = matches!(&req.mutation, Mutation::Create(_));
@@ -795,27 +827,7 @@ impl WritePipeline {
                 _ => unreachable!(),
             };
             let changed = diff::changed_line_nos("", &new_content);
-            if !changed.is_empty() {
-                let hits = policy::scan_with_allowlist(
-                    &new_content,
-                    &changed,
-                    &self.policy,
-                    &self.policy_allowlist,
-                );
-                if let Some(blocking) = hits
-                    .iter()
-                    .find(|h| matches!(h.severity, Severity::Block))
-                    .cloned()
-                {
-                    return Err(WriteError::PolicyViolation {
-                        category: category_name(blocking.category).to_owned(),
-                        rule: blocking.rule.to_owned(),
-                        line_no: blocking.line_no,
-                        redacted_match: blocking.redacted_match,
-                        redacted_excerpt: blocking.redacted_excerpt,
-                    });
-                }
-            }
+            self.policy_check(&rel_str, &new_content, &changed)?;
             let diff_text = diff::unified(
                 "",
                 &new_content,
@@ -831,6 +843,13 @@ impl WritePipeline {
                 path: rel_str,
                 pushed: None,
             });
+        }
+
+        if is_create {
+            create_parents(self.root.path(), &normalized).map_err(|e| match e {
+                Some(io) => WriteError::Internal(format!("create parent directory: {io}")),
+                None => WriteError::NotFound(rel_str.clone()),
+            })?;
         }
 
         let abs_path = if is_create {
@@ -877,15 +896,17 @@ impl WritePipeline {
         // path differs from what the caller supplied, disk mutations would
         // target a different file than what gets staged/committed in git.
         if let Some(canonical_rel) = self.root.relative(&abs_path) {
-            if let Some(deny) = Self::path_denied_with(&canonical_rel, deny_exempt) {
+            if let Some(deny) = self.path_denied_with(&canonical_rel, allow_archive) {
                 return Err(WriteError::PathDenied(format!(
                     "writes to {deny}/** are not allowed"
                 )));
             }
+            // A symlink, or a case variant on a case-insensitive file
+            // system: disk mutations would target a different file than git
+            // stages. Answered like a missing file, so it cannot probe an
+            // excluded directory either.
             if canonical_rel != normalized {
-                return Err(WriteError::PathDenied(
-                    "path traverses a symlink; use the canonical path instead".into(),
-                ));
+                return Err(WriteError::NotFound(rel_str));
             }
         }
 
@@ -988,35 +1009,7 @@ impl WritePipeline {
         // Step 6: policy scan on changed lines.
         if let Some(ref nc) = new_content {
             let changed = diff::changed_line_nos(&old_for_diff, nc);
-            // Skip the scan when no new lines are introduced (e.g. pure
-            // deletions or a no-op): an empty `changed` would otherwise cause
-            // scan_with_allowlist to scan the entire file, which can block
-            // edits that only remove content (e.g. deleting a secret).
-            if !changed.is_empty() {
-                let hits =
-                    policy::scan_with_allowlist(nc, &changed, &self.policy, &self.policy_allowlist);
-                if let Some(blocking) = hits
-                    .iter()
-                    .find(|h| matches!(h.severity, Severity::Block))
-                    .cloned()
-                {
-                    return Err(WriteError::PolicyViolation {
-                        category: category_name(blocking.category).to_owned(),
-                        rule: blocking.rule.to_owned(),
-                        line_no: blocking.line_no,
-                        redacted_match: blocking.redacted_match,
-                        redacted_excerpt: blocking.redacted_excerpt,
-                    });
-                }
-                for warn in hits.iter().filter(|h| matches!(h.severity, Severity::Warn)) {
-                    tracing::warn!(
-                        category = %category_name(warn.category),
-                        line_no = warn.line_no,
-                        path = %rel_str,
-                        "policy warning"
-                    );
-                }
-            }
+            self.policy_check(&rel_str, nc, &changed)?;
         }
 
         // Step 7: compute diff.
@@ -1092,7 +1085,6 @@ impl WritePipeline {
         let author_name = self.author_name.clone();
         let author_email = self.author_email.clone();
         let rel_str_for_commit = rel_str.clone();
-        let abs_path_for_index = abs_path.clone();
 
         let (commit_oid, lock_file) = tokio::task::spawn_blocking(
             move || -> Result<(git2::Oid, std::fs::File), WriteError> {
@@ -1224,24 +1216,9 @@ impl WritePipeline {
         .await
         .map_err(|e| WriteError::Internal(format!("blocking task panicked: {e}")))??;
 
-        // Step 11: index update (best-effort; watcher reconciles on failure).
-        // The flock (lock_file) is still held here — released after the update.
-        if is_delete {
-            if let Err(e) = self.index.delete_entity(&rel_str).await {
-                tracing::warn!(path = %rel_str, error = %e, "index delete failed; watcher will reconcile");
-            }
-        } else {
-            match parse_file(&self.root, &abs_path_for_index, Path::new(&rel_str)) {
-                Ok((entity, tasks)) => {
-                    if let Err(e) = self.index.upsert_entity(&entity, &tasks).await {
-                        tracing::warn!(path = %rel_str, error = %e, "index upsert failed; watcher will reconcile");
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!(path = %rel_str, error = %e, "post-commit parse failed; watcher will reconcile");
-                }
-            }
-        }
+        // Step 11: rebuild the index, so the caller's next read sees the
+        // write. The flock (lock_file) is still held here.
+        self.kb.rebuild_async().await;
 
         // Release the flock now that step 11 is complete.
         let _ = FileExt::unlock(&lock_file);
@@ -1601,13 +1578,45 @@ fn write_no_follow(
     }
 }
 
-fn category_name(c: Category) -> &'static str {
-    c.as_str()
+fn denied_prefix(rel: &Path, deny: &[String]) -> Option<String> {
+    let s = rel.to_string_lossy().replace('\\', "/");
+    deny.iter()
+        .find(|d| !d.is_empty() && (s == **d || s.starts_with(&format!("{d}/"))))
+        .cloned()
 }
 
 /// Longest commit subject we write, in chars. Summaries can carry a whole
 /// task body; the full text is already in the committed file.
 const MAX_SUBJECT_CHARS: usize = 100;
+
+/// Creates the missing parent directories of `rel` under `root` (canonical),
+/// one level at a time. Every existing level must canonicalize to itself, so
+/// no directory is created through a symlink or a case variant of another
+/// name; `Err(None)` refuses the path, `Err(Some)` is an I/O failure.
+fn create_parents(root: &Path, rel: &Path) -> Result<(), Option<std::io::Error>> {
+    let mut dir = root.to_path_buf();
+    let Some(parent) = rel.parent() else {
+        return Ok(());
+    };
+    for c in parent.components() {
+        let std::path::Component::Normal(name) = c else {
+            return Err(None);
+        };
+        dir.push(name);
+        match std::fs::create_dir(&dir) {
+            // Present already, possibly created by a concurrent write: the
+            // checks below decide.
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(Some(e)),
+        }
+        let meta = std::fs::symlink_metadata(&dir).map_err(Some)?;
+        if !meta.is_dir() || dir.canonicalize().map_err(Some)? != dir {
+            return Err(None);
+        }
+    }
+    Ok(())
+}
 
 fn commit_subject(tool: &str, summary: &str) -> String {
     let subject = format!("mcp: {tool} {}", summary.trim());
@@ -1625,28 +1634,30 @@ mod tests {
     #[test]
     fn commit_subject_is_capped() {
         assert_eq!(commit_subject("t", " short "), "mcp: t short");
-        let long = commit_subject("tasks_create", &format!("create task: {}", "ж".repeat(300)));
+        let long = commit_subject("kb_create", &format!("create note: {}", "ж".repeat(300)));
         assert_eq!(long.chars().count(), MAX_SUBJECT_CHARS);
         assert!(long.ends_with('…'));
     }
 
     #[test]
     fn deny_prefix_matches_subpath() {
-        assert!(WritePipeline::path_denied(Path::new("templates/foo.md")).is_some());
-        assert!(WritePipeline::path_denied(Path::new("archive/2024/x.md")).is_some());
-        assert!(WritePipeline::path_denied(Path::new("projects/foo.md")).is_none());
+        let deny = ["tpl".to_owned(), "archive".to_owned()];
+        assert!(denied_prefix(Path::new("tpl/foo.md"), &deny).is_some());
+        assert!(denied_prefix(Path::new("archive/2024/x.md"), &deny).is_some());
+        assert!(denied_prefix(Path::new("archived/x.md"), &deny).is_none());
+        assert!(denied_prefix(Path::new("projects/foo.md"), &deny).is_none());
     }
 
     #[test]
     fn dot_component_normalization_blocks_deny_bypass() {
-        // execute_inner strips CurDir components before calling path_denied so
-        // that `./templates/x.md` cannot bypass the deny list.
-        let raw = PathBuf::from("./templates/x.md");
+        // execute_inner strips CurDir components before checking the deny
+        // list so that `./tpl/x.md` cannot bypass it.
+        let raw = PathBuf::from("./tpl/x.md");
         let normalized: PathBuf = raw
             .components()
             .filter(|c| !matches!(c, std::path::Component::CurDir))
             .collect();
-        assert_eq!(normalized, PathBuf::from("templates/x.md"));
-        assert!(WritePipeline::path_denied(&normalized).is_some());
+        assert_eq!(normalized, PathBuf::from("tpl/x.md"));
+        assert!(denied_prefix(&normalized, &["tpl".to_owned()]).is_some());
     }
 }

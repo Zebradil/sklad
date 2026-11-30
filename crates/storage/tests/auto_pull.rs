@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use kbmcp_storage::fs::Root;
 use kbmcp_storage::git::Repo;
-use kbmcp_storage::index::Index;
+use kbmcp_storage::kb::Kb;
 use kbmcp_storage::write::{AutoPullConfig, PullOutcome, PullStrategy, WritePipeline};
 use tempfile::TempDir;
 
@@ -36,6 +36,16 @@ fn write(dir: &Path, rel: &str, content: &str) {
     std::fs::write(path, content).unwrap();
 }
 
+fn kb(root: &std::path::Path) -> Arc<Kb> {
+    std::fs::create_dir_all(root.join(".kb")).unwrap();
+    std::fs::write(
+        root.join(".kb/framework.toml"),
+        "version = 1\n[vault]\ntemplates = \"tpl\"\n[archive]\nprefix = \"archive/\"\n[policy]\ninclude = [\"projects/*.md\"]\n",
+    )
+    .unwrap();
+    Arc::new(Kb::load(root).unwrap())
+}
+
 fn entity_doc(body: &str) -> String {
     format!("---\nstatus: active\n---\n\n# Doc\n\n{body}\n")
 }
@@ -46,7 +56,7 @@ struct Fixture {
     _tmp: TempDir,
     work: std::path::PathBuf,
     external: std::path::PathBuf,
-    index: Index,
+    kb: Arc<Kb>,
     pipeline: WritePipeline,
 }
 
@@ -70,6 +80,7 @@ async fn setup(strategy: PullStrategy) -> Fixture {
     git(&work, &["config", "user.name", "pipeline"]);
     git(&work, &["config", "user.email", "pipeline@example.com"]);
     write(&work, "projects/seed.md", &entity_doc("seed"));
+    let kb = kb(&work);
     git(&work, &["add", "."]);
     git(&work, &["commit", "-m", "seed"]);
     git(&work, &["push", "origin", "main"]);
@@ -84,16 +95,11 @@ async fn setup(strategy: PullStrategy) -> Fixture {
 
     let root = Root::new(work.clone()).unwrap();
     let repo = Arc::new(Mutex::new(Repo::open(root.path()).unwrap()));
-    let index = Index::open_in_memory().await.unwrap();
-    kbmcp_storage::reindex::full_reindex(&root, &index)
-        .await
-        .unwrap();
 
     let pipeline = WritePipeline::new(
         root,
         repo,
-        index.clone(),
-        kbmcp_domain::policy::PolicyConfig::default(),
+        Arc::clone(&kb),
         "kb-mcp".to_owned(),
         "noreply@example.com".to_owned(),
     )
@@ -108,7 +114,7 @@ async fn setup(strategy: PullStrategy) -> Fixture {
         _tmp: tmp,
         work,
         external,
-        index,
+        kb,
         pipeline,
     }
 }
@@ -135,8 +141,10 @@ async fn rebase_fast_forwards_remote_update() {
         fx.work.join("projects/remote.md").exists(),
         "remote file should be checked out into the working copy"
     );
-    let entity = fx.index.get_entity("projects/remote.md").await.unwrap();
-    assert!(entity.is_some(), "pulled file should be reindexed");
+    assert!(
+        fx.kb.snapshot().doc("projects/remote.md").is_some(),
+        "pulled file should be reindexed"
+    );
 }
 
 /// Already at the remote tip → no HEAD move, no error.

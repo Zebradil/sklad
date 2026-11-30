@@ -46,7 +46,6 @@ services:
       - KBMCP_LISTEN=0.0.0.0:8080
       - KBMCP_KB_PATH=/data/know
       - KBMCP_AUTH_DB_PATH=/data/state/auth.sqlite
-      - KBMCP_INDEX_DB_PATH=/data/state/index.sqlite
       - KBMCP_LOG_FORMAT=json
       # Git auto_push (sub-plan 09). Defaults match the runbook; override
       # any of these in the deploy `.env` (e.g. AUTO_PUSH=false to disable

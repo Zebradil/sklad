@@ -1,22 +1,21 @@
+//! The server's subcommands as a library, so a binary can add them to its
+//! own command line (plan 11 D4: `kb serve`, `kb token`, …).
+
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::Subcommand;
 use kbmcp_auth::{Scope, Scopes, ShareStore, TokenStore};
-use kbmcp_server::config::Config;
 use kbmcp_storage::bootstrap;
 use kbmcp_storage::fs::Root;
 
-#[derive(Parser)]
-#[command(name = "kb-mcp", about = "Knowledge-base MCP server CLI")]
-struct Cli {
-    #[command(subcommand)]
-    command: Commands,
-}
+use crate::config::Config;
 
-#[derive(Subcommand)]
-enum Commands {
-    /// Initialize a knowledge-base project directory (git repo, required
-    /// directories, and .gitignore). Idempotent.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Run the web and MCP server
+    Serve,
+    /// Initialize a knowledge-base project directory (git repo and
+    /// .gitignore). Idempotent.
     Init {
         /// KB directory to initialize. Defaults to the configured `kb_path`.
         #[arg(long)]
@@ -35,8 +34,8 @@ enum Commands {
     },
 }
 
-#[derive(Subcommand)]
-enum TokenAction {
+#[derive(Debug, Subcommand)]
+pub enum TokenAction {
     /// Create a new bearer token
     Create {
         /// Human-readable label for the token
@@ -55,8 +54,8 @@ enum TokenAction {
     },
 }
 
-#[derive(Subcommand)]
-enum ShareAction {
+#[derive(Debug, Subcommand)]
+pub enum ShareAction {
     /// Mint a share link for one page
     Create {
         /// Vault path of the page, with or without `.md`. Omit to pick the
@@ -79,14 +78,15 @@ enum ShareAction {
     },
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
+/// Runs one subcommand with the configuration from `kb-mcp.toml` and the
+/// `KBMCP_*` environment.
+pub async fn run(command: Command) -> anyhow::Result<()> {
     let config = Config::load()?;
 
-    match cli.command {
-        Commands::Init { path } => cmd_init(path.unwrap_or(config.kb_path))?,
-        Commands::Token { action } => {
+    match command {
+        Command::Serve => crate::serve::run(config).await?,
+        Command::Init { path } => cmd_init(path.unwrap_or(config.kb_path))?,
+        Command::Token { action } => {
             // Only token operations need the auth database.
             let store = TokenStore::open(&config.auth_db_path)
                 .await
@@ -98,7 +98,7 @@ async fn main() -> anyhow::Result<()> {
                 TokenAction::Revoke { id } => cmd_revoke(&store, &id).await?,
             }
         }
-        Commands::Share { action } => {
+        Command::Share { action } => {
             let store = ShareStore::open(&config.auth_db_path)
                 .await
                 .map_err(anyhow::Error::from)?;
@@ -230,12 +230,15 @@ async fn cmd_share_create(
     label: Option<&str>,
     base_url: &str,
 ) -> anyhow::Result<()> {
-    let vault_path = root.resolve_markdown(path).ok_or_else(|| {
-        anyhow::anyhow!(
-            "no Markdown page at `{path}` inside {}",
-            root.path().display()
-        )
-    })?;
+    let vault_path = root
+        .resolve_markdown(path)
+        .filter(|p| pages(root.path()).is_ok_and(|all| all.contains(p)))
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "no shareable Markdown page at `{path}` inside {}",
+                root.path().display()
+            )
+        })?;
 
     let record = store
         .issue(&vault_path, label)
@@ -262,7 +265,7 @@ fn pick_page(root: &Root) -> anyhow::Result<String> {
             "no page path given and no terminal to pick one; pass the path as an argument"
         );
     }
-    let pages = kbmcp_storage::reindex::markdown_pages(root.path());
+    let pages = pages(root.path())?;
     if pages.is_empty() {
         anyhow::bail!("no Markdown pages inside {}", root.path().display());
     }
@@ -273,6 +276,19 @@ fn pick_page(root: &Root) -> anyhow::Result<String> {
         .interact_opt()?
         .ok_or_else(|| anyhow::anyhow!("no page selected"))?;
     Ok(pages[chosen].clone())
+}
+
+/// The vault's markdown pages the definition lets every component read:
+/// its excludes keep private files out of share links (ADR 0002 §9).
+fn pages(root: &std::path::Path) -> anyhow::Result<Vec<String>> {
+    let framework = kbmcp_framework::Framework::load(root)?;
+    let exclude = framework.exclude();
+    let exclude: Vec<&str> = exclude.iter().map(String::as_str).collect();
+    Ok(kbmcp_core::Vault::walk(root, &exclude)
+        .documents
+        .into_iter()
+        .map(|d| d.path)
+        .collect())
 }
 
 async fn cmd_share_list(
@@ -416,5 +432,55 @@ fn truncate(s: &str, max: usize) -> String {
             .map(|(i, _)| i)
             .unwrap_or(s.len());
         format!("{}…", &s[..end])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn excluded_pages_are_not_shareable() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join(".kb")).unwrap();
+        std::fs::create_dir_all(root.join("private")).unwrap();
+        std::fs::write(
+            root.join(".kb/framework.toml"),
+            "version = 1\n[vault]\nexclude = [\"private/**\"]\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("note.md"), "# Note\n").unwrap();
+        std::fs::write(root.join("private/secret.md"), "# Private\n").unwrap();
+        assert_eq!(pages(root).unwrap(), ["note.md"]);
+    }
+
+    #[tokio::test]
+    async fn share_create_refuses_an_excluded_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let kb = dir.path().join("kb");
+        std::fs::create_dir_all(kb.join(".kb")).unwrap();
+        std::fs::create_dir_all(kb.join("private")).unwrap();
+        std::fs::write(
+            kb.join(".kb/framework.toml"),
+            "version = 1\n[vault]\nexclude = [\"private/**\"]\n",
+        )
+        .unwrap();
+        std::fs::write(kb.join("note.md"), "# Note\n").unwrap();
+        std::fs::write(kb.join("private/secret.md"), "# Private\n").unwrap();
+        let store = ShareStore::open(&dir.path().join("auth.sqlite"))
+            .await
+            .unwrap();
+        store.migrate().await.unwrap();
+        let root = Root::new(kb).unwrap();
+        let base = "https://kb.example.com";
+        assert!(
+            cmd_share_create(&store, &root, "private/secret.md", None, base)
+                .await
+                .is_err()
+        );
+        cmd_share_create(&store, &root, "note.md", None, base)
+            .await
+            .unwrap();
     }
 }

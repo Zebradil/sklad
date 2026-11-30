@@ -4,53 +4,57 @@
 
 use std::collections::BTreeMap;
 
-use kbmcp_storage::index::EntityRow;
+use kbmcp_core::Document;
+use kbmcp_framework::{Framework, Group};
 use maud::{Markup, PreEscaped, html};
 
-use super::render::{first_heading, url_path_of};
+use super::render::url_path_of;
 
-/// Top-level directories shown in the sidebar, in display order. Anything
-/// else the index holds (templates) stays out of the tree.
-const SECTIONS: [(&str, &str); 6] = [
-    ("projects", "Projects"),
-    ("areas", "Areas"),
-    ("reference", "Reference"),
-    ("people", "People"),
-    ("journal", "Journal"),
-    ("inbox", "Inbox"),
-];
-
-/// Sections expanded even when the current page lives elsewhere.
-const OPEN_BY_DEFAULT: [&str; 2] = ["projects", "areas"];
-
-/// One indexed note, reduced to what the web pages show.
+/// One note, reduced to what the web pages show.
 pub struct Entry {
     pub path: String,
+    /// Empty for a note no kind claims.
     pub kind: String,
-    pub status: Option<String>,
+    /// Its state is in the kind's active group.
+    pub active: bool,
+    pub archived: bool,
     pub tags: Vec<String>,
     pub title: String,
     /// File modification time, epoch seconds.
     pub mtime: i64,
 }
 
-impl From<EntityRow> for Entry {
-    fn from(row: EntityRow) -> Self {
-        let title = first_heading(&row.body_text).unwrap_or_else(|| file_stem(&row.path));
+impl Entry {
+    pub fn new(fw: &Framework, doc: &Document, mtime: i64) -> Self {
+        let class = fw.classify(&doc.path);
+        let active = class.as_ref().is_some_and(|c| {
+            fw.kind(&c.kind)
+                .and_then(|k| k.state.as_ref())
+                .and_then(|st| {
+                    doc.frontmatter
+                        .get(&st.field)?
+                        .as_str()
+                        .and_then(|v| st.group(v))
+                })
+                == Some(Group::Active)
+        });
+        let tags = match doc.frontmatter.get("tags") {
+            Some(serde_json::Value::Array(a)) => a
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect(),
+            _ => Vec::new(),
+        };
         Self {
-            tags: serde_json::from_str(&row.tags_json).unwrap_or_default(),
-            path: row.path,
-            kind: row.kind,
-            status: row.status,
-            title,
-            mtime: row.mtime,
+            path: doc.path.clone(),
+            kind: class.as_ref().map(|c| c.kind.clone()).unwrap_or_default(),
+            active,
+            archived: class.is_some_and(|c| c.archived),
+            tags,
+            title: doc.title.clone(),
+            mtime,
         }
     }
-}
-
-fn file_stem(path: &str) -> String {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    name.strip_suffix(".md").unwrap_or(name).to_owned()
 }
 
 /// A directory or a note. A folder project is one node: its `index.md`
@@ -106,19 +110,12 @@ impl Node<'_> {
     }
 }
 
-/// Display label of a top-level directory, if the sidebar shows it.
-pub fn section_label(dir: &str) -> Option<&'static str> {
-    SECTIONS.iter().find(|(d, _)| *d == dir).map(|(_, l)| *l)
-}
-
-/// A directory name as a label: `home-lab` → `Home lab`, and a journal month
-/// directory (`09` under a year) → `September`.
-pub fn folder_label(key: &str) -> String {
-    let mut parts = key.rsplit('/');
-    let name = parts.next().unwrap_or(key);
-    if key.starts_with("journal/")
+/// A directory name as a label: `home-lab` → `Home lab`, and a directory
+/// bound to a month placeholder (`{mm}`) → `September`.
+pub fn folder_label(fw: &Framework, key: &str) -> String {
+    let name = key.rsplit('/').next().unwrap_or(key);
+    if fw.segment_placeholder(key) == Some("mm")
         && let Ok(month @ 1..=12) = name.parse::<usize>()
-        && parts.next().is_some_and(|y| y.len() == 4)
     {
         return MONTHS[month - 1].to_owned();
     }
@@ -127,6 +124,15 @@ pub fn folder_label(key: &str) -> String {
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()
     })
+}
+
+/// Whether the folders under `node` are dates, so newest goes first.
+fn dated(fw: &Framework, node: &Node) -> bool {
+    node.children
+        .values()
+        .next()
+        .and_then(|kid| fw.segment_placeholder(&kid.key))
+        .is_some_and(|p| matches!(p, "yyyy" | "mm" | "dd"))
 }
 
 pub const MONTHS: [&str; 12] = [
@@ -180,14 +186,24 @@ pub fn brand() -> Markup {
 }
 
 /// The sidebar for a page at `current` (a vault path, or `""` on pages that
-/// are not notes).
-pub fn sidebar(entries: &[Entry], current: &str) -> Markup {
-    let mut root = Node::default();
-    for entry in entries {
-        root.insert(entry);
-    }
+/// are not notes): one section per kind, in definition order.
+pub fn sidebar(fw: &Framework, entries: &[Entry], current: &str) -> Markup {
     let current = current.strip_suffix(".md").unwrap_or(current);
     let current = current.strip_suffix("/index").unwrap_or(current);
+    let sections: Vec<(&str, bool, Node)> = fw
+        .kinds()
+        .iter()
+        .map(|kind| {
+            let mut root = Node::default();
+            for entry in entries
+                .iter()
+                .filter(|e| e.kind == kind.name && !e.archived)
+            {
+                root.insert(entry);
+            }
+            (kind.label.as_str(), kind.nav.open, root)
+        })
+        .collect();
 
     html! {
         nav #nav ."sidebar" aria-label="Knowledge base" {
@@ -197,11 +213,11 @@ pub fn sidebar(entries: &[Entry], current: &str) -> Markup {
             a ."close" href="#_" aria-label="Close menu" { (ICON_CLOSE) }
             (brand())
             (search_form("", true))
-            @for (dir, label) in SECTIONS {
-                @if let Some(section) = root.children.get(dir) {
-                    details ."section" open[OPEN_BY_DEFAULT.contains(&dir) || section.contains(current)] {
+            @for (label, open, root) in &sections {
+                @for section in root.children.values() {
+                    details ."section" open[*open || section.contains(current)] {
                         summary { span { (label) } span ."n" { (section.count()) } }
-                        (children(section, current, dir == "journal", "tree"))
+                        (children(fw, section, current, dated(fw, section), "tree"))
                     }
                 }
             }
@@ -237,8 +253,8 @@ pub fn search_form(query: &str, shortcut: bool) -> Markup {
     }
 }
 
-/// Journal days are listed newest first; everything else alphabetically.
-fn children(node: &Node, current: &str, newest_first: bool, class: &str) -> Markup {
+/// Dated folders are listed newest first; everything else alphabetically.
+fn children(fw: &Framework, node: &Node, current: &str, newest_first: bool, class: &str) -> Markup {
     let mut kids: Vec<&Node> = node.children.values().collect();
     if newest_first {
         kids.reverse();
@@ -246,13 +262,13 @@ fn children(node: &Node, current: &str, newest_first: bool, class: &str) -> Mark
     html! {
         ul class=[(!class.is_empty()).then_some(class)] {
             @for kid in kids {
-                li { (item(kid, current, newest_first)) }
+                li { (item(fw, kid, current, newest_first)) }
             }
         }
     }
 }
 
-fn item(node: &Node, current: &str, newest_first: bool) -> Markup {
+fn item(fw: &Framework, node: &Node, current: &str, newest_first: bool) -> Markup {
     let label = html! {
         @match node.link {
             Some(entry) => a href=(url_path_of(&entry.path)) title=(entry.title)
@@ -261,7 +277,7 @@ fn item(node: &Node, current: &str, newest_first: bool) -> Markup {
                 @if !node.children.is_empty() { span ."n" { (node.count()) } }
             },
             None => span ."leaf" {
-                span ."label" { (folder_label(&node.key)) }
+                span ."label" { (folder_label(fw, &node.key)) }
                 span ."n" { (node.count()) }
             },
         }
@@ -272,7 +288,7 @@ fn item(node: &Node, current: &str, newest_first: bool) -> Markup {
         } @else {
             details open[node.contains(current)] {
                 summary { (ICON_CHEVRON) (label) }
-                (children(node, current, newest_first, ""))
+                (children(fw, node, current, newest_first, ""))
             }
         }
     }
@@ -281,12 +297,15 @@ fn item(node: &Node, current: &str, newest_first: bool) -> Markup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::web::test_framework;
 
     fn entry(path: &str, title: &str) -> Entry {
+        let fw = test_framework();
         Entry {
             path: path.to_owned(),
-            kind: String::new(),
-            status: None,
+            kind: fw.classify(path).map(|c| c.kind).unwrap_or_default(),
+            active: false,
+            archived: false,
             tags: vec![],
             title: title.to_owned(),
             mtime: 0,
@@ -301,7 +320,7 @@ mod tests {
             entry("projects/small.md", "Small"),
             entry("projects/big/more.md", "More"),
         ];
-        let html = sidebar(&entries, "projects/big/notes.md").into_string();
+        let html = sidebar(&test_framework(), &entries, "projects/big/notes.md").into_string();
         assert!(
             html.contains(
                 r#"<a href="/projects/big" title="Big"><span class="label">Big</span><span class="n">2</span></a></summary>"#
@@ -317,7 +336,7 @@ mod tests {
             "{html}"
         );
         assert!(
-            html.contains(r#"<summary><span>Projects</span><span class="n">2</span></summary>"#),
+            html.contains(r#"<details class="section" open><summary><span>Projects</span><span class="n">2</span></summary>"#),
             "{html}"
         );
     }
@@ -328,7 +347,8 @@ mod tests {
             entry("journal/2026/05/2026-05-14.md", "May"),
             entry("journal/2026/06/2026-06-01.md", "June"),
         ];
-        let html = sidebar(&entries, "journal/2026/06/2026-06-01.md").into_string();
+        let fw = test_framework();
+        let html = sidebar(&fw, &entries, "journal/2026/06/2026-06-01.md").into_string();
         assert!(
             html.contains(r#"<details class="section" open><summary><span>Journal</span>"#),
             "{html}"
@@ -350,6 +370,12 @@ mod tests {
             html.find("June").unwrap() < html.find("May").unwrap(),
             "{html}"
         );
+        // A closed section stays closed away from its pages.
+        let html = sidebar(&fw, &entries, "").into_string();
+        assert!(
+            html.contains(r#"<details class="section"><summary><span>Journal</span>"#),
+            "{html}"
+        );
     }
 
     #[test]
@@ -365,16 +391,21 @@ mod tests {
 
     #[test]
     fn folder_labels_read_as_words() {
-        assert_eq!(folder_label("reference/home-lab"), "Home lab");
-        assert_eq!(folder_label("reference/coffee"), "Coffee");
-        assert_eq!(folder_label("journal/2026/09"), "September");
-        assert_eq!(folder_label("journal/2026"), "2026");
-        assert_eq!(folder_label("reference/09"), "09");
+        let fw = test_framework();
+        assert_eq!(folder_label(&fw, "reference/home-lab"), "Home lab");
+        assert_eq!(folder_label(&fw, "reference/coffee"), "Coffee");
+        assert_eq!(folder_label(&fw, "journal/2026/09"), "September");
+        assert_eq!(folder_label(&fw, "journal/2026"), "2026");
+        assert_eq!(folder_label(&fw, "reference/09"), "09");
     }
 
     #[test]
-    fn templates_stay_out_of_the_tree() {
-        let entries = [entry("templates/daily.md", "Daily")];
-        assert!(!sidebar(&entries, "").into_string().contains("Daily"));
+    fn unclassified_and_archived_notes_stay_out_of_the_tree() {
+        let mut archived = entry("archive/projects/old.md", "Old");
+        archived.archived = true;
+        let entries = [entry("README.md", "Readme"), archived];
+        let html = sidebar(&test_framework(), &entries, "").into_string();
+        assert!(!html.contains("Readme"), "{html}");
+        assert!(!html.contains("Old"), "{html}");
     }
 }

@@ -8,12 +8,13 @@ use std::sync::LazyLock;
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use kbmcp_storage::index::TaskRow;
+use kbmcp_core::VaultIndex;
+use kbmcp_framework::{Framework, Role};
 use maud::{Markup, PreEscaped, html};
 use regex::Regex;
 
-use super::nav::{Entry, section_label};
-use super::render::{LinkMap, render_inline, url_path_of};
+use super::nav::Entry;
+use super::render::{render_inline, url_path_of};
 
 /// Days ahead the "Next 7 days" list looks.
 pub const UPCOMING_DAYS: i64 = 7;
@@ -34,17 +35,28 @@ const ICON_CHEVRON: PreEscaped<&str> = PreEscaped(
     r#"<svg class="chev" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>"#,
 );
 
+/// A task in an open state, as the home page needs it.
+pub struct OpenTask {
+    pub file_path: String,
+    pub line_no: usize,
+    pub text: String,
+    pub due: Option<Date>,
+    pub recurrence: Option<String>,
+    /// Rank of its priority, highest first; `usize::MAX` without one.
+    pub priority: usize,
+}
+
 pub struct Home<'a> {
+    pub fw: &'a Framework,
     pub entries: &'a [Entry],
-    /// Open (not done, not cancelled) tasks, from [`kbmcp_storage::index::Index::open_tasks`].
-    pub open: &'a [TaskRow],
+    pub open: &'a [OpenTask],
     pub today: Date,
     pub tz: &'a TimeZone,
-    pub links: &'a LinkMap,
+    pub links: &'a VaultIndex,
 }
 
 struct Dated<'a> {
-    task: &'a TaskRow,
+    task: &'a OpenTask,
     due: Date,
 }
 
@@ -65,7 +77,7 @@ impl Home<'_> {
             .filter_map(|task| {
                 Some(Dated {
                     task,
-                    due: task.due.as_deref()?.parse().ok()?,
+                    due: task.due?,
                 })
             })
             .collect();
@@ -81,6 +93,7 @@ impl Home<'_> {
         }
         let groups = self.overdue_groups(overdue);
         let projects = self.projects(&dated);
+        let label = self.home_label();
         let upcoming_count: usize = upcoming.values().map(Vec::len).sum();
         let overdue_count: usize = groups.iter().map(|g| g.tasks.len()).sum();
 
@@ -91,7 +104,7 @@ impl Home<'_> {
                 p {
                     (upcoming_count) " due in the next 7 days, "
                     span class=[(overdue_count > 0).then_some("warn")] { (overdue_count) " overdue" }
-                    ", " (projects.len()) " active " (plural(projects.len(), "project", "projects")) "."
+                    ", " (projects.len()) " active " (label) "."
                 }
             }
             div ."columns" {
@@ -159,7 +172,7 @@ impl Home<'_> {
                 }
                 div {
                     section aria-labelledby="h-projects" {
-                        h2 #h-projects ."eyebrow" { "Active projects" }
+                        h2 #h-projects ."eyebrow" { "Active " (label) }
                         @if projects.is_empty() {
                             p ."empty" { "None." }
                         } @else {
@@ -198,12 +211,8 @@ impl Home<'_> {
         }
     }
 
-    fn task_text(&self, task: &TaskRow) -> Markup {
-        PreEscaped(render_inline(
-            &task.text_normalized,
-            self.links,
-            &task.file_path,
-        ))
+    fn task_text(&self, task: &OpenTask) -> Markup {
+        PreEscaped(render_inline(&task.text, self.links, &task.file_path))
     }
 
     fn overdue_task(&self, d: &Dated) -> Markup {
@@ -253,13 +262,18 @@ impl Home<'_> {
         let mut projects: Vec<Project> = self
             .entries
             .iter()
-            .filter(|e| e.kind == "project" && e.status.as_deref() == Some("active"))
+            .filter(|e| {
+                e.active
+                    && !e.archived
+                    && self.fw.kind(&e.kind).is_some_and(|k| k.nav.home)
+                    && self
+                        .fw
+                        .classify(&e.path)
+                        .is_some_and(|c| c.role == Role::Entry)
+            })
             .map(|entry| {
-                // A folder project owns every note under its directory.
-                let scope = |path: &str| match entry.path.strip_suffix("index.md") {
-                    Some(dir) => path.starts_with(dir),
-                    None => path == entry.path,
-                };
+                // A directory unit owns every note inside it.
+                let scope = |path: &str| self.fw.owner(path).is_some_and(|o| o.entry == entry.path);
                 let open = self.open.iter().filter(|t| scope(&t.file_path)).count();
                 let mtime = self
                     .entries
@@ -276,12 +290,12 @@ impl Home<'_> {
                     .min_by_key(|d| (d.due, d.task.line_no));
                 let (next, next_overdue) = match next_due {
                     Some(d) if d.due < self.today => {
-                        (format!("Overdue: {}", plain(&d.task.text_normalized)), true)
+                        (format!("Overdue: {}", plain(&d.task.text)), true)
                     }
                     Some(d) => (
                         format!(
                             "Next: {} · {}",
-                            plain(&d.task.text_normalized),
+                            plain(&d.task.text),
                             d.due.strftime("%a %-d %b")
                         ),
                         false,
@@ -290,14 +304,9 @@ impl Home<'_> {
                         .open
                         .iter()
                         .filter(|t| scope(&t.file_path))
-                        .min_by_key(|t| {
-                            (
-                                t.priority.unwrap_or(i32::MAX),
-                                t.file_path.as_str(),
-                                t.line_no,
-                            )
-                        }) {
-                        Some(t) => (plain(&t.text_normalized), false),
+                        .min_by_key(|t| (t.priority, t.file_path.as_str(), t.line_no))
+                    {
+                        Some(t) => (plain(&t.text), false),
                         None => ("No open tasks".to_owned(), false),
                     },
                 };
@@ -325,7 +334,7 @@ impl Home<'_> {
         let mut entries: Vec<&Entry> = self
             .entries
             .iter()
-            .filter(|e| e.path.split('/').next().and_then(section_label).is_some())
+            .filter(|e| !e.kind.is_empty() && !e.archived)
             .collect();
         entries.sort_by(|a, b| b.mtime.cmp(&a.mtime).then_with(|| a.path.cmp(&b.path)));
         entries
@@ -335,20 +344,28 @@ impl Home<'_> {
             .collect()
     }
 
-    /// Where a note lives, in words: its folder project, else its section.
+    /// Where a note lives, in words: the unit it belongs to, else its kind.
     fn whereabouts(&self, path: &str, title: &dyn Fn(&str) -> String) -> String {
-        let mut parts = path.split('/');
-        let section = parts.next().unwrap_or_default();
-        if section == "projects"
-            && let Some(project) = parts.next()
-            && !path.ends_with("/index.md")
-        {
-            let index = format!("projects/{project}/index.md");
-            if self.entries.iter().any(|e| e.path == index) {
-                return title(&index);
-            }
+        let Some(owner) = self.fw.owner(path) else {
+            return String::new();
+        };
+        if owner.entry != path && self.entries.iter().any(|e| e.path == owner.entry) {
+            return title(&owner.entry);
         }
-        section_label(section).unwrap_or(section).to_owned()
+        self.fw
+            .kind(&owner.kind)
+            .map_or_else(String::new, |k| k.label.clone())
+    }
+
+    /// The labels of the kinds the home page lists, lowercased.
+    fn home_label(&self) -> String {
+        self.fw
+            .kinds()
+            .iter()
+            .filter(|k| k.nav.home)
+            .map(|k| k.label.to_lowercase())
+            .collect::<Vec<_>>()
+            .join(" and ")
     }
 }
 
@@ -435,12 +452,14 @@ fn plain(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::web::test_framework;
 
     fn entry(path: &str, kind: &str, status: Option<&str>, title: &str, mtime: i64) -> Entry {
         Entry {
             path: path.to_owned(),
             kind: kind.to_owned(),
-            status: status.map(str::to_owned),
+            active: status == Some("active"),
+            archived: false,
             tags: vec![],
             title: title.to_owned(),
             mtime,
@@ -449,37 +468,33 @@ mod tests {
 
     fn task(
         file: &str,
-        line: i64,
+        line: usize,
         text: &str,
         due: Option<&str>,
         recurrence: Option<&str>,
-    ) -> TaskRow {
-        TaskRow {
-            id: line,
+    ) -> OpenTask {
+        OpenTask {
             file_path: file.to_owned(),
             line_no: line,
-            text_normalized: text.to_owned(),
-            text_raw: String::new(),
-            id_marker: None,
-            due: due.map(str::to_owned),
-            scheduled: None,
-            start: None,
-            done_date: None,
-            priority: None,
+            text: text.to_owned(),
+            due: due.map(|d| d.parse().unwrap()),
             recurrence: recurrence.map(str::to_owned),
-            done: false,
-            in_progress: false,
-            cancelled: false,
-            tags_json: "[]".to_owned(),
+            priority: usize::MAX,
         }
     }
 
     /// 2026-10-10T12:00:00Z
     const NOW: i64 = 1_791_633_600;
 
-    fn render(entries: &[Entry], open: &[TaskRow]) -> String {
-        let links = LinkMap::new();
+    fn render(entries: &[Entry], open: &[OpenTask]) -> String {
+        let links = VaultIndex::new(
+            entries
+                .iter()
+                .map(|e| e.path.clone())
+                .chain(["projects/sd/log.md".to_owned()]),
+        );
         Home {
+            fw: &test_framework(),
             entries,
             open,
             today: "2026-10-10".parse().unwrap(),
@@ -622,7 +637,7 @@ mod tests {
             entry("projects/done.md", "project", Some("done"), "Done", NOW),
         ];
         let mut high = task("projects/old.md", 2, "Important **thing**", None, None);
-        high.priority = Some(1);
+        high.priority = 1;
         let html = render(
             &entries,
             &[
@@ -668,7 +683,7 @@ mod tests {
                 NOW - 86_400,
             ),
             entry("projects/big/notes.md", "note", None, "Notes", NOW),
-            entry("templates/daily.md", "template", None, "Daily", NOW + 1),
+            entry("README.md", "", None, "Daily", NOW + 1),
         ];
         let html = render(&entries, &[]);
         assert!(

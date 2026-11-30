@@ -11,7 +11,7 @@ use kbmcp_server::auth_layer::AuthLayer;
 use kbmcp_server::router::RouterParts;
 use kbmcp_server::web::WebState;
 use kbmcp_storage::fs::Root;
-use kbmcp_storage::index::Index;
+use kbmcp_storage::kb::Kb;
 use reqwest::{Client, Response, StatusCode};
 use tower::Layer;
 
@@ -23,12 +23,7 @@ struct TestServer {
 }
 
 fn fixture_path() -> std::path::PathBuf {
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("storage")
-        .join("tests")
-        .join("fixtures")
-        .join("know-mini")
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/know-mini")
 }
 
 /// Copy `from` into `to`, stamping every file with one fixed mtime: the home
@@ -66,10 +61,7 @@ async fn spawn() -> TestServer {
     shares.migrate().await.unwrap();
 
     let root = Arc::new(Root::new(kb).unwrap());
-    let index = Arc::new(Index::open_in_memory().await.unwrap());
-    kbmcp_storage::reindex::full_reindex(&root, &index)
-        .await
-        .unwrap();
+    let index = Arc::new(Kb::load(root.path()).unwrap());
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -98,7 +90,7 @@ async fn spawn() -> TestServer {
         auth.layer(mcp_service),
         RouterParts {
             web: Some(WebState {
-                index: Arc::clone(&index),
+                kb: Arc::clone(&index),
                 root: Arc::clone(&root),
                 shares: shares.clone(),
                 public_base_url: "https://kb.example.com".to_owned(),
@@ -121,6 +113,10 @@ async fn spawn() -> TestServer {
 }
 
 impl TestServer {
+    fn dir(&self) -> std::path::PathBuf {
+        self._dir.path().join("kb")
+    }
+
     async fn get(&self, path: &str) -> Response {
         self.client
             .get(format!("{}{path}", self.base))
@@ -257,11 +253,54 @@ async fn search_lists_matching_notes_with_escaped_snippets() {
         body.contains(r#"href="/reference/books/rust-book""#),
         "{body}"
     );
-    assert!(body.contains("<mark>"), "{body}");
+    // Section hits name their file and line range.
+    assert!(body.contains("reference/books/rust-book.md:"), "{body}");
     assert!(body.contains(r#"value="rust""#), "{body}");
 
     let empty = server.get("/search").await.text().await.unwrap();
     assert!(!empty.contains("No matches."), "{empty}");
+}
+
+#[tokio::test]
+async fn search_leaves_archived_notes_out() {
+    let server = spawn().await;
+    let body = server.get("/search?q=zeppelin").await.text().await.unwrap();
+    assert!(body.contains("No matches."), "{body}");
+    // The page itself still renders.
+    let resp = server.get("/archive/projects/retired-effort").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_page_lists_the_notes_linking_to_it() {
+    let server = spawn().await;
+    let body = server.get("/people/jane-doe").await.text().await.unwrap();
+    assert!(body.contains("Linked from"), "{body}");
+    assert!(
+        body.contains(r#"<a href="/reference/rendering-showcase">Rendering Showcase</a>"#),
+        "{body}"
+    );
+    assert!(body.contains(" · embedded"), "{body}");
+}
+
+#[tokio::test]
+async fn excluded_files_are_not_served() {
+    let server = spawn().await;
+    assert!(server.dir().join("private/excluded-note.md").exists());
+    for path in ["/private/excluded-note.md", "/private/excluded-note"] {
+        assert_eq!(
+            server.get(path).await.status(),
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+    let record = server
+        .shares
+        .issue("private/excluded-note.md", None)
+        .await
+        .unwrap();
+    let resp = server.get(&format!("/s/{}", record.id)).await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -352,7 +391,7 @@ async fn traversal_and_non_markdown_paths_are_rejected() {
 }
 
 /// The `.md` suffix is accepted as well as stripped, so a path copied out of
-/// `kb_get` or a shell resolves to the same page as the extension-less form.
+/// `kb_read` or a shell resolves to the same page as the extension-less form.
 #[tokio::test]
 async fn explicit_md_suffix_resolves_to_the_same_page() {
     let server = spawn().await;

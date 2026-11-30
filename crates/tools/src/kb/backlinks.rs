@@ -1,10 +1,11 @@
-//! `kb_backlinks` — find entities whose body references a target entity, via
-//! Obsidian wikilinks (`[[X]]`, `[[X|alias]]`, `[[X#section]]`) or markdown
-//! links pointing at the target's path. Read-only; scans every entity body.
+//! `kb_backlinks` — the documents whose links resolve to a target, in any of
+//! the three link styles, from the index's link graph (plan 13 §9).
 
 use std::sync::Arc;
 
-use kbmcp_storage::index::Index;
+use kbmcp_core::{Link, resolve};
+use kbmcp_retrieval::Direction;
+use kbmcp_storage::kb::Kb;
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
@@ -18,9 +19,9 @@ const MAX_LIMIT: u32 = 200;
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Args {
-    /// What to find references to: an entity path (`projects/foo.md`), a slug
-    /// (`foo`), or a note title. Matched case-insensitively against wikilink
-    /// targets and link paths.
+    /// What to find references to: a vault path (`projects/foo.md`, `.md`
+    /// optional), a unique file name (`foo`), or a unique note title,
+    /// matched case-insensitively.
     pub target: String,
     #[serde(default)]
     pub limit: Option<u32>,
@@ -31,106 +32,97 @@ pub struct BacklinkHit {
     pub path: String,
     pub kind: String,
     pub slug: String,
-    /// The matched link text(s) found in the body (deduplicated, capped).
-    pub matches: Vec<String>,
+    pub title: String,
+    /// Each link from this document to the target.
+    pub links: Vec<LinkRef>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LinkRef {
+    pub line: usize,
+    /// Heading trail of the section holding the link.
+    pub heading: Vec<String>,
+    /// The anchor the link points at in the target.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<String>,
+    /// An image or `![[embed]]`.
+    pub embed: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct BacklinksResult {
+    pub target: Option<String>,
     pub items: Vec<BacklinkHit>,
 }
 
-pub async fn run(index: &Arc<Index>, args: Args) -> Result<CallToolResult, ErrorData> {
-    let target_raw = args.target.trim();
-    if target_raw.is_empty() {
+pub async fn run(kb: &Arc<Kb>, args: Args) -> Result<CallToolResult, ErrorData> {
+    let target = args.target.trim();
+    if target.is_empty() {
         return Err(error::invalid_args("target", "must not be empty"));
     }
     let limit = args.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
+    let s = kb.snapshot();
 
-    // The set of names a wikilink could use to reference the target: the raw
-    // target, its `.md`-stripped form, and its basename.
-    let stripped = target_raw.strip_suffix(".md").unwrap_or(target_raw);
-    let basename = stripped.rsplit('/').next().unwrap_or(stripped);
-    let candidates: Vec<String> = {
-        let mut v = vec![
-            target_raw.to_ascii_lowercase(),
-            stripped.to_ascii_lowercase(),
-            basename.to_ascii_lowercase(),
-        ];
-        v.sort();
-        v.dedup();
-        v
+    // Resolved as a wikilink (by path, then by unique file name), else as a
+    // unique note title.
+    let by_title = || {
+        let mut hits = s
+            .docs()
+            .iter()
+            .filter(|d| d.title.eq_ignore_ascii_case(target));
+        match (hits.next(), hits.next()) {
+            (Some(d), None) => Some(d.path.clone()),
+            _ => None,
+        }
+    };
+    let Some(resolved) = resolve("", &Link::wiki(target), &s.vault)
+        .ok()
+        .map(|r| r.path)
+        .or_else(by_title)
+    else {
+        let empty = BacklinksResult {
+            target: None,
+            items: Vec::new(),
+        };
+        return Ok(CallToolResult::structured(
+            serde_json::to_value(&empty).map_err(error::internal)?,
+        ));
     };
 
-    let entities = crate::kb::collect_all_entities(index)
-        .await
-        .map_err(error::internal)?;
-
-    let mut items = Vec::new();
-    for row in entities {
-        // Don't report the target file as its own backlink.
-        if row.path.eq_ignore_ascii_case(target_raw)
-            || row.path.eq_ignore_ascii_case(&format!("{stripped}.md"))
-        {
-            continue;
-        }
-        let matches = find_references(&row.body_text, &candidates, target_raw, stripped);
-        if !matches.is_empty() {
-            items.push(BacklinkHit {
-                path: row.path,
-                kind: row.kind,
-                slug: row.slug,
-                matches,
-            });
-            if items.len() >= limit {
-                break;
+    let mut items: Vec<BacklinkHit> = Vec::new();
+    if s.doc(&resolved).is_some() {
+        let graph = s
+            .index
+            .links(&resolved, Direction::In, 1)
+            .map_err(error::internal)?;
+        for l in graph.inbound {
+            let r = LinkRef {
+                line: l.line,
+                heading: l.heading,
+                anchor: l.anchor,
+                embed: l.embed,
+            };
+            match items.iter().position(|i| i.path == l.path) {
+                Some(i) => items[i].links.push(r),
+                None if items.len() < limit => {
+                    let (kind, slug) = crate::kb::kind_slug(&s, &l.path);
+                    items.push(BacklinkHit {
+                        path: l.path,
+                        kind,
+                        slug,
+                        title: l.title,
+                        links: vec![r],
+                    });
+                }
+                None => {}
             }
         }
     }
 
-    let value = serde_json::to_value(&BacklinksResult { items }).map_err(error::internal)?;
-    Ok(CallToolResult::structured(value))
-}
-
-/// Scan `body` for references to the target. Returns the distinct matched
-/// strings (wikilink targets or link paths), capped at a small number.
-fn find_references(
-    body: &str,
-    candidates: &[String],
-    target_raw: &str,
-    stripped: &str,
-) -> Vec<String> {
-    let mut hits: Vec<String> = Vec::new();
-    let mut push = |s: String| {
-        if !hits.iter().any(|h| h == &s) {
-            hits.push(s);
-        }
+    let result = BacklinksResult {
+        target: Some(resolved),
+        items,
     };
-
-    // Wikilinks: [[ ... ]]. Extract the target portion (before `|` or `#`).
-    for (start, _) in body.match_indices("[[") {
-        let rest = &body[start + 2..];
-        let Some(end) = rest.find("]]") else { continue };
-        let inner = &rest[..end];
-        let link_target = inner.split(['|', '#']).next().unwrap_or(inner).trim();
-        let lc = link_target.to_ascii_lowercase();
-        let lc_base = lc.rsplit('/').next().unwrap_or(&lc);
-        if candidates.iter().any(|c| c == &lc || c == lc_base) {
-            push(format!("[[{inner}]]"));
-        }
-    }
-
-    // Markdown links pointing at the path: ](target) or ](target.md).
-    for needle in [
-        format!("]({target_raw})"),
-        format!("]({stripped})"),
-        format!("]({stripped}.md)"),
-    ] {
-        if body.contains(&needle) {
-            push(needle);
-        }
-    }
-
-    hits.truncate(8);
-    hits
+    let value = serde_json::to_value(&result).map_err(error::internal)?;
+    Ok(CallToolResult::structured(value))
 }

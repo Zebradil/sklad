@@ -96,12 +96,12 @@ jobs:
           docker run --rm -v "$data:/data" --entrypoint /bin/sh "$LOCAL_IMAGE" -c '
             set -eu
             mkdir -p /data/state && touch /data/state/key && chmod 600 /data/state/key
-            kb-mcp init --path /data/kb'
+            kb init --path /data/kb
+            mkdir -p /data/kb/.kb && echo "version = 1" > /data/kb/.kb/framework.toml'
           docker run -d --name kb-mcp -v "$data:/data" \
             -e KBMCP_LISTEN=0.0.0.0:8080 \
             -e KBMCP_KB_PATH=/data/kb \
             -e KBMCP_AUTH_DB_PATH=/data/auth.sqlite \
-            -e KBMCP_INDEX_DB_PATH=/data/index.sqlite \
             "$LOCAL_IMAGE"
           for _ in $(seq 20); do
             docker exec kb-mcp wget --quiet --tries=1 --spider http://127.0.0.1:8080/healthz && break

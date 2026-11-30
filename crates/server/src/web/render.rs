@@ -1,18 +1,20 @@
 //! Markdown → HTML for the two web tiers.
 //!
-//! Vault Markdown is CommonMark + GFM plus two Obsidian-isms comrak knows
-//! nothing about: `[[wikilinks]]` and ```dataview blocks. Both are handled in
-//! a pre-parse pass over the source, then comrak does the rest with raw HTML
+//! Vault Markdown is CommonMark + GFM plus two forms comrak knows nothing
+//! about: `[[wikilinks]]` and ```dataview blocks. Both are handled in a
+//! pre-parse pass over the source, then comrak does the rest with raw HTML
 //! escaped (`render.unsafe_` stays off), so note content can never inject
-//! markup into the page.
+//! markup into the page. Every link resolves through core, the same way the
+//! index's link graph does (plan 13 §9).
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::LazyLock;
 
 use comrak::adapters::{SyntaxHighlightMeta, SyntaxHighlighterAdapter};
 use comrak::nodes::{AstNode, NodeValue};
+use kbmcp_core::{Link, VaultIndex, resolve, resolve_href};
 use regex::Regex;
 use syntect::html::{ClassStyle, ClassedHTMLGenerator, css_for_theme_with_class_style};
 use syntect::parsing::SyntaxSet;
@@ -35,27 +37,6 @@ impl Tier {
             Tier::Share => "share",
         }
     }
-}
-
-/// Wikilink target → owner-tier URL. Keyed by both the full extension-less
-/// vault path and the bare file stem, both lowercased, because notes link to
-/// each other by name (`[[rust-book]]`) as often as by path.
-pub type LinkMap = HashMap<String, String>;
-
-/// Build a [`LinkMap`] from the index's vault paths. A stem claimed by two
-/// notes resolves to the first in the supplied order; the full-path key is
-/// always unambiguous.
-pub fn link_map(vault_paths: &[String]) -> LinkMap {
-    let mut map = LinkMap::new();
-    for path in vault_paths {
-        let url = url_path_of(path);
-        let key = url.trim_start_matches('/').to_lowercase();
-        if let Some(stem) = key.rsplit('/').next() {
-            map.entry(stem.to_owned()).or_insert_with(|| url.clone());
-        }
-        map.insert(key, url);
-    }
-    map
 }
 
 /// Owner-tier URL for a vault path: `reference/books/rust-book.md` →
@@ -88,20 +69,20 @@ const XREF_OPEN: char = '\u{E000}';
 const XREF_CLOSE: char = '\u{E001}';
 const XREF_SPAN: &str = r#"<span class="xref" title="Not included in this share">"#;
 
-pub fn markdown_to_html(source: &str, tier: Tier, links: &LinkMap) -> String {
+#[cfg(test)]
+fn markdown_to_html(source: &str, tier: Tier, links: &VaultIndex) -> String {
     render(source, tier, links, "").html
 }
 
-/// Render a note. `base` is its vault path (`projects/big/index.md`), against
-/// which relative Markdown links resolve on the owner tier; `""` leaves them
-/// as written.
-pub fn render(source: &str, tier: Tier, links: &LinkMap, base: &str) -> Rendered {
+/// Render a note. `base` is its vault path (`projects/big/index.md`), from
+/// which links resolve on the owner tier; `links` lists the vault's files.
+pub fn render(source: &str, tier: Tier, links: &VaultIndex, base: &str) -> Rendered {
     let source = match tier {
         Tier::Share => Cow::Owned(source.replace([XREF_OPEN, XREF_CLOSE], "")),
         Tier::Owner => Cow::Borrowed(source),
     };
     let source = strip_dataview(&source);
-    let source = rewrite_wikilinks(&source, tier, links);
+    let source = rewrite_wikilinks(&source, tier, links, base);
 
     let mut options = comrak::Options::default();
     options.extension.table = true;
@@ -119,8 +100,7 @@ pub fn render(source: &str, tier: Tier, links: &LinkMap, base: &str) -> Rendered
     let root = comrak::parse_document(&arena, &source, &options);
     match tier {
         Tier::Share => flatten_internal_links(&arena, root),
-        Tier::Owner if !base.is_empty() => resolve_relative_links(root, base),
-        Tier::Owner => {}
+        Tier::Owner => resolve_links(root, links, base),
     }
     let outline = outline(root);
 
@@ -143,7 +123,7 @@ pub fn render(source: &str, tier: Tier, links: &LinkMap, base: &str) -> Rendered
 
 /// A one-line snippet of Markdown (a task's text) as inline HTML, its
 /// relative links resolved against `base`.
-pub fn render_inline(source: &str, links: &LinkMap, base: &str) -> String {
+pub fn render_inline(source: &str, links: &VaultIndex, base: &str) -> String {
     let html = render(source, Tier::Owner, links, base).html;
     let html = html.trim();
     html.strip_prefix("<p>")
@@ -172,54 +152,28 @@ fn outline<'a>(root: &'a AstNode<'a>) -> Vec<Heading> {
     headings
 }
 
-/// Owner tier: a relative link in a note (`[log](log.md)`) is relative to the
-/// note's file, but the page's URL drops `.md` and `/index`, so a browser
-/// would resolve it against the wrong directory. Rewrite each to the
-/// absolute URL of its target.
-fn resolve_relative_links<'a>(root: &'a AstNode<'a>, base: &str) {
-    let dir = base.rsplit_once('/').map_or("", |(dir, _)| dir);
+/// Owner tier: a link in a note is relative to the note's file or the vault
+/// root, but the page's URL drops `.md` and `/index`, so a browser would
+/// resolve it wrongly. Rewrite each that resolves to the URL of its target;
+/// leave the rest as written.
+fn resolve_links<'a>(root: &'a AstNode<'a>, links: &VaultIndex, base: &str) {
     for node in root.descendants() {
         if let NodeValue::Link(link) = &mut node.data.borrow_mut().value
             && !keeps_its_anchor(&link.url)
-            && !link.url.starts_with('/')
+            && let Ok(target) = resolve_href(base, &link.url, links)
         {
-            link.url = resolve_against(dir, &link.url);
-        }
-    }
-}
-
-/// `dir` + relative `target` → an owner-tier URL. `..` past the vault root is
-/// clamped at the root; the page route rejects anything that escapes anyway.
-fn resolve_against(dir: &str, target: &str) -> String {
-    let (path, fragment) = match target.split_once('#') {
-        Some((path, fragment)) => (path, Some(fragment)),
-        None => (target, None),
-    };
-    let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
+            let mut url = url_path_of(&target.path);
+            if let Some((_, fragment)) = link.url.split_once('#') {
+                url.push('#');
+                url.push_str(fragment);
             }
-            part => parts.push(part),
+            link.url = url;
         }
     }
-    let joined = parts.join("/");
-    let mut url = if joined.ends_with(".md") {
-        url_path_of(&joined)
-    } else {
-        format!("/{joined}")
-    };
-    if let Some(fragment) = fragment {
-        url.push('#');
-        url.push_str(fragment);
-    }
-    url
 }
 
-/// Obsidian Tasks metadata on task lines — priority emoji, dates, recurrence,
-/// `🆔` ids — turned into small labels, ids dropped. Runs on rendered HTML,
+/// Task metadata tokens on task lines (`@due(2026-06-01)`, plan 12 §2)
+/// turned into small labels, `@id(…)` dropped. Runs on rendered HTML,
 /// limited to each task item's own text, so the captured text is already
 /// escaped.
 fn decorate_tasks(html: &str) -> String {
@@ -244,44 +198,22 @@ fn decorate_tasks(html: &str) -> String {
     out
 }
 
-static TASK_ID: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\s*🆔\s*[^\s<]+").expect("static pattern compiles"));
-static TASK_DATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(📅|⏳|🛫|✅)\s*(\d{4}-\d{2}-\d{2})").expect("static pattern compiles")
-});
-static TASK_RECURRENCE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"🔁\s*([^<#📅⏳🛫✅🔺⏫🔼🔽⏬🆔]+)").expect("static pattern compiles")
+static TASK_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(^|\s)@([A-Za-z][\w-]*)\(([^()<]*)\)").expect("static pattern compiles")
 });
 
 fn decorate_task_text(text: &str) -> String {
-    let text = TASK_ID.replace_all(text, "");
-    let text = TASK_DATE.replace_all(&text, |caps: &regex::Captures<'_>| {
-        let label = match &caps[1] {
-            "📅" => "due",
-            "⏳" => "scheduled",
-            "🛫" => "starts",
-            _ => "done",
-        };
-        format!(r#"<span class="meta-tag">{label} {}</span>"#, &caps[2])
-    });
-    let mut text = TASK_RECURRENCE
-        .replace_all(&text, |caps: &regex::Captures<'_>| {
-            format!(r#"<span class="meta-tag">↻ {}</span> "#, caps[1].trim())
+    TASK_TOKEN
+        .replace_all(text, |caps: &regex::Captures<'_>| {
+            let (lead, key, value) = (&caps[1], &caps[2], caps[3].trim());
+            match key {
+                "id" => String::new(),
+                "priority" => format!(r#"{lead}<span class="prio prio-{value}">{value}</span>"#),
+                "every" => format!(r#"{lead}<span class="meta-tag">↻ {value}</span>"#),
+                _ => format!(r#"{lead}<span class="meta-tag">{key} {value}</span>"#),
+            }
         })
-        .into_owned();
-    for (emoji, class, label) in [
-        ("🔺", "highest", "Highest"),
-        ("⏫", "high", "High"),
-        ("🔼", "medium", "Medium"),
-        ("🔽", "low", "Low"),
-        ("⏬", "lowest", "Lowest"),
-    ] {
-        text = text.replace(
-            emoji,
-            &format!(r#"<span class="prio prio-{class}">{label}</span>"#),
-        );
-    }
-    text
+        .into_owned()
 }
 
 /// bat's syntax set via two-face, so Nix, TOML and friends highlight too.
@@ -482,7 +414,7 @@ static WIKILINK: LazyLock<Regex> = LazyLock::new(|| {
 /// ponytail: operates on the raw source, so a wikilink inside a fenced code
 /// block is rewritten too. Move the pass into a comrak AST walk if a note
 /// ever needs to show wikilink syntax literally.
-fn rewrite_wikilinks(source: &str, tier: Tier, links: &LinkMap) -> String {
+fn rewrite_wikilinks(source: &str, tier: Tier, links: &VaultIndex, base: &str) -> String {
     WIKILINK
         .replace_all(source, |caps: &regex::Captures<'_>| {
             let inner = &caps[1];
@@ -490,22 +422,19 @@ fn rewrite_wikilinks(source: &str, tier: Tier, links: &LinkMap) -> String {
                 Some((t, a)) => (t.trim(), a.trim()),
                 None => (inner.trim(), inner.trim()),
             };
-            // A `#heading` suffix names an anchor in the target note, not a
-            // different note.
-            let target = target.split('#').next().unwrap_or(target).trim();
             let text = escape_markdown_link_text(alias);
+            let link = Link::wiki(target);
 
             match tier {
                 Tier::Share => format!("{XREF_OPEN}{text}{XREF_CLOSE}"),
-                Tier::Owner => match links.get(&target.to_lowercase()) {
-                    // Angle-bracket destination: a vault filename may contain
-                    // spaces or unbalanced parens, both of which stop a bare
-                    // destination from parsing as a link at all.
-                    Some(url) => format!(
+                // A `#heading` suffix names a heading by its text, not an
+                // anchor id, so the link goes to the note.
+                Tier::Owner => match resolve(base, &link, links) {
+                    Ok(target) => format!(
                         "[{text}]({})",
-                        comrak::escape_commonmark_link_destination(url)
+                        comrak::escape_commonmark_link_destination(&url_path_of(&target.path))
                     ),
-                    None => text,
+                    Err(_) => text,
                 },
             }
         })
@@ -582,10 +511,13 @@ pub fn without_first_heading(body: &str) -> Cow<'_, str> {
 mod tests {
     use super::*;
 
-    fn map() -> LinkMap {
-        link_map(&[
-            "reference/books/rust-book.md".to_owned(),
-            "projects/big/index.md".to_owned(),
+    fn map() -> VaultIndex {
+        VaultIndex::new([
+            "reference/books/rust-book.md",
+            "projects/big/index.md",
+            "projects/big/log.md",
+            "projects/other/x.md",
+            "areas/health.md",
         ])
     }
 
@@ -644,7 +576,7 @@ mod tests {
 
     #[test]
     fn wikilink_targets_with_spaces_still_link() {
-        let links = link_map(&["reference/my note (draft).md".to_owned()]);
+        let links = VaultIndex::new(["reference/my note (draft).md"]);
         let html = markdown_to_html("[[my note (draft)]]", Tier::Owner, &links);
         assert!(
             html.contains(r#"href="/reference/my%20note%20(draft)""#),
@@ -670,7 +602,7 @@ mod tests {
         assert!(html.contains(r##"href="#section""##), "{html}");
         assert!(!html.contains("<img"), "internal image survived: {html}");
 
-        // The owner tier leaves every one of them alone.
+        // The owner tier keeps every one of them.
         let owner = markdown_to_html(src, Tier::Owner, &map());
         assert!(owner.contains(r#"href="/areas/health""#), "{owner}");
         assert!(owner.contains("<img"), "{owner}");
@@ -723,7 +655,7 @@ mod tests {
 
     #[test]
     fn tasks_render_as_checkboxes_with_dates() {
-        let src = "- [ ] Implement the parser 📅 2026-06-01\n- [x] Set up the project\n";
+        let src = "- [ ] Implement the parser @due(2026-06-01)\n- [x] Set up the project\n";
         let html = markdown_to_html(src, Tier::Owner, &map());
         assert!(html.contains(r#"type="checkbox""#), "{html}");
         assert!(html.contains("disabled"), "{html}");
@@ -744,28 +676,33 @@ mod tests {
     }
 
     #[test]
-    fn relative_links_resolve_against_the_note_not_the_url() {
-        let src = "[log](log.md) [up](../other/x.md#part) [same](#here) [abs](/areas/health) [off](https://e.org/)";
+    fn links_resolve_against_the_note_or_the_root_not_the_url() {
+        let src = "[log](log.md) [up](../other/x.md#part) [same](#here) \
+                   [abs](/areas/health.md) [dir](/projects/big) [off](https://e.org/) \
+                   [gone](missing.md) [out](../../../etc/passwd)";
         let html = render(src, Tier::Owner, &map(), "projects/big/index.md").html;
         assert!(html.contains(r#"href="/projects/big/log""#), "{html}");
         assert!(html.contains(r#"href="/projects/other/x#part""#), "{html}");
         assert!(html.contains(r##"href="#here""##), "{html}");
         assert!(html.contains(r#"href="/areas/health""#), "{html}");
+        assert!(html.contains(r#"href="/projects/big""#), "{html}");
         assert!(html.contains(r#"href="https://e.org/""#), "{html}");
-        // `..` cannot climb out of the vault.
-        assert_eq!(resolve_against("a", "../../../etc/passwd"), "/etc/passwd");
+        // What does not resolve stays as written.
+        assert!(html.contains(r#"href="missing.md""#), "{html}");
+        assert!(html.contains(r#"href="../../../etc/passwd""#), "{html}");
     }
 
     #[test]
     fn task_metadata_becomes_labels_and_ids_disappear() {
-        let src = "- [ ] Ship it ⏫ 🔁 every week 📅 2026-06-01 🆔 abc123\n- [x] Done ✅ 2026-05-15\n\nPlain 🆔 kept\n";
+        let src = "- [ ] Ship it @priority(high) @every(week) @due(2026-06-01) @id(abc123)\n\
+                   - [x] Done @done(2026-05-15)\n\nPlain @id(kept)\n";
         let html = markdown_to_html(src, Tier::Owner, &map());
         assert!(
-            html.contains(r#"<span class="prio prio-high">High</span>"#),
+            html.contains(r#"<span class="prio prio-high">high</span>"#),
             "{html}"
         );
         assert!(
-            html.contains(r#"<span class="meta-tag">↻ every week</span>"#),
+            html.contains(r#"<span class="meta-tag">↻ week</span>"#),
             "{html}"
         );
         assert!(
@@ -778,7 +715,7 @@ mod tests {
         );
         assert!(!html.contains("abc123"), "{html}");
         // Only task lines are touched.
-        assert!(html.contains("Plain 🆔 kept"), "{html}");
+        assert!(html.contains("Plain @id(kept)"), "{html}");
     }
 
     #[test]

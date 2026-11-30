@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use kbmcp_storage::fs::Root;
+use kbmcp_storage::kb::Kb;
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
@@ -24,6 +25,7 @@ pub struct Args {
 
 pub async fn run(
     ctx: &ShareCtx,
+    kb: &Kb,
     root: &Arc<Root>,
     args: Args,
 ) -> Result<CallToolResult, ErrorData> {
@@ -32,14 +34,17 @@ pub async fn run(
         return Err(error::invalid_args("path", "must not be empty"));
     }
 
-    // Resolving here means a mint can only ever name a Markdown file that
-    // exists inside the KB — the same check the web route applies.
-    let vault_path = root.resolve_markdown(requested).ok_or_else(|| {
-        error::invalid_args(
-            "path",
-            "no Markdown page at that path inside the knowledge base",
-        )
-    })?;
+    // Resolving here means a mint can only ever name a Markdown file the
+    // snapshot lists: inside the KB and not excluded by the definition.
+    let vault_path = root
+        .resolve_markdown(requested)
+        .filter(|p| kb.snapshot().has_file(p))
+        .ok_or_else(|| {
+            error::invalid_args(
+                "path",
+                "no Markdown page at that path inside the knowledge base",
+            )
+        })?;
 
     let label = args
         .label

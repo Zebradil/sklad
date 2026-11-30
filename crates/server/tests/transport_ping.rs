@@ -28,7 +28,11 @@ async fn spawn_server() -> TestServer {
 
     let server_version = kbmcp_tools::version().to_owned();
     let root = std::sync::Arc::new(kbmcp_storage::fs::Root::new(dir.path().to_path_buf()).unwrap());
-    let index = std::sync::Arc::new(kbmcp_storage::index::Index::open_in_memory().await.unwrap());
+    let index = {
+        std::fs::create_dir_all(dir.path().join(".kb")).unwrap();
+        std::fs::write(dir.path().join(".kb/framework.toml"), "version = 1\n").unwrap();
+        std::sync::Arc::new(kbmcp_storage::kb::Kb::load(dir.path()).unwrap())
+    };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
             Ok(kbmcp_tools::KbMcpHandler::new(
@@ -171,19 +175,19 @@ async fn mcp_handshake_and_ping() {
     // Derived from the registry so adding a tool cannot leave this stale.
     let registered = kbmcp_tools::READ_TOOLS.len()
         + kbmcp_tools::WRITE_TOOLS.len()
-        + kbmcp_tools::ADMIN_TOOLS.len()
-        + kbmcp_tools::stubs::STUB_TOOLS.len();
+        + kbmcp_tools::ADMIN_TOOLS.len();
     assert_eq!(tools.len(), registered);
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert!(names.contains(&"kb_ping"));
-    assert!(names.contains(&"kb_search"));
-    assert!(names.contains(&"kb_list"));
-    assert!(names.contains(&"kb_kinds"));
-    assert!(names.contains(&"kb_get"));
-    assert!(names.contains(&"tasks_list_due"));
-    assert!(names.contains(&"journal_get_today"));
-    assert!(names.contains(&"people_get"));
-    assert!(names.contains(&"inbox_list"));
+    for name in [
+        "kb_ping",
+        "kb_search",
+        "kb_read",
+        "kb_grep",
+        "kb_next",
+        "kb_edit",
+    ] {
+        assert!(names.contains(&name), "{name} missing from {names:?}");
+    }
 
     // 4. tools/call — kb_ping
     let call_req = jsonrpc(
@@ -256,7 +260,11 @@ async fn healthz_returns_200() {
     let ct = tokio_util::sync::CancellationToken::new();
     let server_version = kbmcp_tools::version().to_owned();
     let root = std::sync::Arc::new(kbmcp_storage::fs::Root::new(dir.path().to_path_buf()).unwrap());
-    let index = std::sync::Arc::new(kbmcp_storage::index::Index::open_in_memory().await.unwrap());
+    let index = {
+        std::fs::create_dir_all(dir.path().join(".kb")).unwrap();
+        std::fs::write(dir.path().join(".kb/framework.toml"), "version = 1\n").unwrap();
+        std::sync::Arc::new(kbmcp_storage::kb::Kb::load(dir.path()).unwrap())
+    };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
             Ok(kbmcp_tools::KbMcpHandler::new(

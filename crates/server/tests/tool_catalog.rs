@@ -9,7 +9,6 @@ fn registered_tool_names() -> Vec<&'static str> {
     names.extend(kbmcp_tools::READ_TOOLS.iter().copied());
     names.extend(kbmcp_tools::WRITE_TOOLS.iter().copied());
     names.extend(kbmcp_tools::ADMIN_TOOLS.iter().copied());
-    names.extend(kbmcp_tools::stubs::STUB_TOOLS.iter().map(|(name, _)| *name));
     names
 }
 
@@ -27,12 +26,7 @@ fn every_registered_tool_has_a_catalog_entry() {
 
     let mut missing: Vec<&str> = Vec::new();
     for name in &names {
-        // Match the canonical entry shapes used in the doc:
-        //   - `### `name`` for read/write/admin headings, OR
-        //   - `- `name` —` for the stub bullet list.
-        let heading = format!("### `{name}`");
-        let bullet = format!("- `{name}` —");
-        if !catalog.contains(&heading) && !catalog.contains(&bullet) {
+        if !catalog.contains(&format!("### `{name}`")) {
             missing.push(name);
         }
     }

@@ -20,14 +20,14 @@ The `kb-mcp` binary manages tokens:
 
 ```sh
 # Create a token. Plaintext is printed once — capture it now.
-kb-mcp token create --name laptop --scopes kb:read,kb:write
+kb token create --name laptop --scopes kb:read,kb:write
 # kbsk_a1b2c3d4_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 
 # List tokens (no secrets).
-kb-mcp token list
+kb token list
 
 # Revoke a token by id (the 8-char part).
-kb-mcp token revoke a1b2c3d4
+kb token revoke a1b2c3d4
 ```
 
 The DB lives at `state/auth.sqlite` by default (`KBMCP_AUTH_DB_PATH` overrides).
@@ -37,7 +37,7 @@ The DB lives at `state/auth.sqlite` by default (`KBMCP_AUTH_DB_PATH` overrides).
 | Scope      | String     | What it allows                             |
 |------------|------------|--------------------------------------------|
 | `KbRead`   | `kb:read`  | Read tools (`kb_search`, `kb_list`, …).    |
-| `KbWrite`  | `kb:write` | Mutating tools (`tasks_create`, …).        |
+| `KbWrite`  | `kb:write` | Mutating tools (`kb_edit`, …).             |
 | `KbAdmin`  | `kb:admin` | Admin tools (`kb_health`).                 |
 
 Scopes are stored as space-separated strings: `"kb:read kb:write"`. A token
@@ -173,7 +173,7 @@ deployments (no `oauth` section configured) keep the original
 
 ### Revocation contrast
 
-Bearer tokens are revoked instantly via the CLI (`kb-mcp token revoke …`)
+Bearer tokens are revoked instantly via the CLI (`kb token revoke …`)
 because every request hashes against the store. JWTs are **not revocable
 mid-flight** — kb-mcp does no introspection round-trip on the hot path.
 Rely on short access-token lifetimes (~1h) plus refresh-token rotation in

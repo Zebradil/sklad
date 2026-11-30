@@ -1,8 +1,10 @@
 pub mod auth_layer;
+pub mod cli;
 pub mod config;
 pub mod health;
 pub mod metrics;
 pub mod router;
+mod serve;
 pub mod state;
 pub mod web;
 pub mod well_known;

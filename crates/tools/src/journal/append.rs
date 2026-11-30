@@ -8,8 +8,7 @@ use serde::Deserialize;
 
 use crate::date::validate_iso_date;
 use crate::error;
-use crate::journal::get_or_create_today;
-use crate::journal::get_today::{journal_path_for, today_in_tz};
+use crate::journal::today_in_tz;
 use crate::write::{WriteCtx, WriteResult, map_write_error};
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -41,11 +40,10 @@ pub async fn run(
         }
         None => today_in_tz(&ctx.journal_tz),
     };
-    let path = journal_path_for(&date);
-
-    // Auto-create today's entry if it doesn't exist yet, so callers never need
-    // a separate `journal_get_or_create_today` round-trip first.
-    let existed = get_or_create_today::journal_exists(ctx, &date).await?;
+    // Creates the day's entry when it doesn't exist yet, in the same commit.
+    let entry = crate::journal::entry(&ctx.kb.snapshot(), &ctx.journal_kind, &date)?;
+    let path = entry.path;
+    let existed = entry.existing;
 
     // A fresh-day append with `expected_sha` is a contradiction: the caller
     // expected existing content to match. Surface a conflict rather than
@@ -69,22 +67,10 @@ pub async fn run(
             format!("append to journal {date}"),
         )
     } else {
-        // Seed from the same template `get_or_create_today` uses, then fold the
-        // appended note into the initial content so create + append land as a
-        // single commit. The pipeline handles the dry-run Create with no
-        // filesystem side effects.
-        let seed = get_or_create_today::render_daily_body(ctx, &date);
-        let content = append_to_journal(&seed, heading.as_deref(), &body);
-        // Real (non-dry) Create needs the parent directory to exist; the
-        // pipeline canonicalizes it. Dry-runs skip this to stay side-effect free.
-        if !args.dry_run {
-            let abs = ctx.root.path().join(&path);
-            if let Some(parent) = abs.parent() {
-                tokio::fs::create_dir_all(parent)
-                    .await
-                    .map_err(error::internal)?;
-            }
-        }
+        // Seed from the kind's template and fold the appended note into it, so
+        // create + append land as a single commit. The pipeline handles the
+        // dry-run Create with no filesystem side effects.
+        let content = append_to_journal(&entry.content, heading.as_deref(), &body);
         (
             Mutation::Create(content),
             None,
@@ -103,9 +89,7 @@ pub async fn run(
     };
 
     let outcome = ctx.pipeline.execute(req).await.map_err(map_write_error)?;
-    let result = WriteResult::from_outcome(&outcome, args.dry_run);
-    let value = serde_json::to_value(&result).map_err(error::internal)?;
-    Ok(CallToolResult::structured(value))
+    WriteResult::from_outcome(&outcome, args.dry_run).into_tool_result()
 }
 
 fn append_to_journal(content: &str, heading: Option<&str>, body: &str) -> String {
@@ -128,9 +112,7 @@ fn append_to_journal(content: &str, heading: Option<&str>, body: &str) -> String
     }
 
     // Default behavior: append under `## Notes`. Create the section if missing.
-    let notes_idx = text
-        .lines()
-        .position(|l| l.trim_start().starts_with("## Notes"));
+    let notes_idx = text.lines().position(|l| l.trim() == "## Notes");
 
     if notes_idx.is_none() {
         if !text.ends_with('\n') {
@@ -187,6 +169,14 @@ mod tests {
         let body = "# 2026-05-19\n\n## Tasks\n";
         let out = append_to_journal(body, None, "hello");
         assert!(out.contains("## Notes\n\nhello"));
+    }
+
+    #[test]
+    fn a_longer_heading_is_not_the_notes_section() {
+        let body = "# D\n\n## Notes and ideas\n\nidea\n\n## Notes\n\nfirst\n";
+        let out = append_to_journal(body, None, "second");
+        assert!(out.ends_with("## Notes\n\nfirst\n\nsecond\n"), "{out}");
+        assert!(out.contains("idea\n\n## Notes\n"), "{out}");
     }
 
     #[test]

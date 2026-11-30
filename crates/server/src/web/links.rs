@@ -23,7 +23,7 @@ use serde::Deserialize;
 use super::nav::{Entry, sidebar};
 use super::render::url_path_of;
 use super::{
-    ICON_LINK, WebState, internal_error, load_entries, not_found, owner_response, owner_shell,
+    ICON_LINK, WebState, entries, internal_error, not_found, owner_response, owner_shell,
     relative_day, time_zone, title_of, today,
 };
 
@@ -61,7 +61,11 @@ pub(super) async fn create(
     if !same_origin(&headers) {
         return forbidden();
     }
-    let Some(vault_path) = state.root.resolve_markdown(form.path.trim()) else {
+    let Some(vault_path) = state
+        .root
+        .resolve_markdown(form.path.trim())
+        .filter(|p| state.kb.snapshot().doc(p).is_some())
+    else {
         return not_found();
     };
     let label = form.label.trim();
@@ -144,9 +148,8 @@ pub(super) async fn revoke(
 
 /// `GET /links`: every live link, newest first.
 pub(super) async fn list_page(State(state): State<WebState>) -> Response {
-    let Some(entries) = load_entries(&state.index).await else {
-        return internal_error();
-    };
+    let s = state.kb.snapshot();
+    let entries = entries(&s);
     let links = match state.shares.list(true).await {
         Ok(links) => links,
         Err(err) => {
@@ -169,7 +172,11 @@ pub(super) async fn list_page(State(state): State<WebState>) -> Response {
         }
     };
 
-    owner_response(owner_shell("Shared links", body, sidebar(&entries, "")))
+    owner_response(owner_shell(
+        "Shared links",
+        body,
+        sidebar(&s.framework, &entries, ""),
+    ))
 }
 
 /// The note page's "Share" button: a disclosure holding the form that mints

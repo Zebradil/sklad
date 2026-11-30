@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use kbmcp_storage::index::Index;
+use kbmcp_storage::kb::Kb;
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use serde::Serialize;
@@ -77,12 +77,14 @@ struct HealthReport {
     last_write_outcome: Option<LastWrite>,
 }
 
-pub async fn run(
-    index: &Arc<Index>,
-    health: &Arc<HealthState>,
-) -> Result<CallToolResult, ErrorData> {
-    let entities = index.entity_count().await.map_err(error::internal)?;
-    let tasks = index.task_count().await.map_err(error::internal)?;
+pub async fn run(kb: &Arc<Kb>, health: &Arc<HealthState>) -> Result<CallToolResult, ErrorData> {
+    let s = kb.snapshot();
+    let entities = s.index.stats().docs as i64;
+    let tasks = s
+        .docs()
+        .iter()
+        .map(|d| s.framework.parse_tasks(d).len() as i64)
+        .sum();
 
     let kb_path_buf = health.kb_path.clone();
     let (head, unpushed) = tokio::task::spawn_blocking(move || repo_status(&kb_path_buf))

@@ -193,30 +193,38 @@ impl Repo {
     /// Walk commit history from `HEAD`, newest first, returning up to `limit`
     /// commits. When `path_filter` is `Some`, only commits that touched that
     /// path (added/modified/deleted it relative to their first parent) are
-    /// included. Returns an empty vec on an unborn branch (empty repo).
+    /// included. A commit whose every change is a path `hidden` accepts is
+    /// left out, so its message never surfaces. At most `max_examined`
+    /// commits are looked at; the flag says the walk stopped there before
+    /// `limit` was reached. Empty on an unborn branch (empty repo).
     pub fn log(
         &self,
         limit: usize,
         path_filter: Option<&Path>,
-    ) -> Result<Vec<CommitInfo>, GitError> {
+        hidden: &dyn Fn(&str) -> bool,
+        max_examined: usize,
+    ) -> Result<(Vec<CommitInfo>, bool), GitError> {
         if self.head_oid()?.is_none() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), false));
         }
         let mut walk = self.inner.revwalk()?;
         walk.push_head()?;
         walk.set_sorting(git2::Sort::TIME)?;
 
         let mut out = Vec::with_capacity(limit.min(64));
-        for oid_res in walk {
+        for (examined, oid_res) in walk.enumerate() {
             if out.len() >= limit {
                 break;
+            }
+            if examined == max_examined {
+                return Ok((out, true));
             }
             let oid = oid_res?;
             let commit = self.inner.find_commit(oid)?;
 
-            if let Some(path) = path_filter
-                && !self.commit_touched_path(&commit, path)?
-            {
+            let paths = self.changed_paths(&commit, path_filter)?;
+            let visible = paths.iter().any(|p| !hidden(p));
+            if (path_filter.is_some() || !paths.is_empty()) && !visible {
                 continue;
             }
 
@@ -233,27 +241,35 @@ impl Repo {
                 message: commit.message().ok().unwrap_or("").to_owned(),
             });
         }
-        Ok(out)
+        Ok((out, false))
     }
 
-    /// True if `commit` changed `path` relative to its first parent (or, for a
-    /// root commit, if `path` exists in its tree).
-    fn commit_touched_path(
+    /// The paths `commit` changed relative to its first parent (or, for a
+    /// root commit, every path in its tree), within `filter` when given.
+    fn changed_paths(
         &self,
         commit: &git2::Commit<'_>,
-        path: &Path,
-    ) -> Result<bool, GitError> {
+        filter: Option<&Path>,
+    ) -> Result<Vec<String>, GitError> {
         let tree = commit.tree()?;
         let parent_tree = match commit.parent(0) {
             Ok(parent) => Some(parent.tree()?),
             Err(_) => None,
         };
         let mut opts = git2::DiffOptions::new();
-        opts.pathspec(path);
+        if let Some(path) = filter {
+            opts.pathspec(path);
+        }
         let diff =
             self.inner
                 .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut opts))?;
-        Ok(diff.deltas().len() > 0)
+        Ok(diff
+            .deltas()
+            .flat_map(|d| [d.old_file().path(), d.new_file().path()])
+            .flatten()
+            .filter_map(|p| p.to_str())
+            .map(|p| p.replace('\\', "/"))
+            .collect())
     }
 
     /// True if the working tree has no uncommitted changes for `file_rel`.
@@ -309,7 +325,7 @@ mod tests {
             .unwrap();
 
         // Unfiltered: newest first.
-        let all = repo.log(10, None).unwrap();
+        let all = repo.log(10, None, &|_| false, 100).unwrap().0;
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].summary, "add b");
         assert_eq!(all[1].summary, "add a");
@@ -317,19 +333,37 @@ mod tests {
         assert_eq!(all[0].short_sha.len(), 12);
 
         // Path-filtered: only the commit that touched a.md.
-        let only_a = repo.log(10, Some(Path::new("a.md"))).unwrap();
+        let only_a = repo
+            .log(10, Some(Path::new("a.md")), &|_| false, 100)
+            .unwrap()
+            .0;
         assert_eq!(only_a.len(), 1);
         assert_eq!(only_a[0].summary, "add a");
 
         // limit is honored.
-        assert_eq!(repo.log(1, None).unwrap().len(), 1);
+        assert_eq!(repo.log(1, None, &|_| false, 100).unwrap().0.len(), 1);
+
+        // A commit that only changed hidden paths is left out, filtered or not.
+        let hide_b = |p: &str| p == "b.md";
+        let visible = repo.log(10, None, &hide_b, 100).unwrap().0;
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].summary, "add a");
+        let (filtered, _) = repo.log(10, Some(Path::new("b.md")), &hide_b, 100).unwrap();
+        assert!(filtered.is_empty());
+
+        // The walk stops after `max_examined` commits and says so.
+        let (seen, truncated) = repo.log(10, None, &hide_b, 1).unwrap();
+        assert!(seen.is_empty() && truncated);
+        let (seen, truncated) = repo.log(1, None, &|_| false, 1).unwrap();
+        assert_eq!(seen.len(), 1);
+        assert!(!truncated);
     }
 
     #[test]
     fn log_on_empty_repo_is_empty() {
         let dir = TempDir::new().unwrap();
         let repo = Repo::open_or_init(dir.path()).unwrap();
-        assert!(repo.log(10, None).unwrap().is_empty());
+        assert!(repo.log(10, None, &|_| false, 100).unwrap().0.is_empty());
     }
 
     #[test]

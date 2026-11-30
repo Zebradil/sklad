@@ -1,50 +1,47 @@
 use std::sync::Arc;
 
 use kbmcp_auth::TokenIdentity;
-use kbmcp_domain::templates::Templates;
 use kbmcp_storage::fs::Root;
-use kbmcp_storage::index::Index;
+use kbmcp_storage::kb::Kb;
 use kbmcp_storage::write::WritePipeline;
 
-/// Everything a write tool needs at call-time: the pipeline, the index for
-/// pre/post lookups, the read-only KB root for direct reads, the templates
-/// cache, and the configured journal timezone.
+/// Default kind names behind `inbox_capture` and `journal_append`. The
+/// definition has no property that marks a kind as the inbox or the
+/// journal, so the server config names them.
+pub const DEFAULT_INBOX_KIND: &str = "inbox";
+pub const DEFAULT_JOURNAL_KIND: &str = "journal";
+
+/// Everything a write tool needs at call-time: the pipeline, the KB snapshot
+/// (definition, templates and index) for pre/post lookups, the read-only KB
+/// root for direct reads, the configured journal timezone, and the kinds the
+/// two shortcut tools write.
 #[derive(Clone)]
 pub struct WriteCtx {
     pub pipeline: WritePipeline,
-    pub index: Arc<Index>,
+    pub kb: Arc<Kb>,
     pub root: Arc<Root>,
-    pub templates: Arc<Templates>,
     pub journal_tz: String,
+    pub inbox_kind: String,
+    pub journal_kind: String,
 }
 
 impl WriteCtx {
-    pub fn new(
-        pipeline: WritePipeline,
-        index: Arc<Index>,
-        root: Arc<Root>,
-        templates: Arc<Templates>,
-        journal_tz: String,
-    ) -> Self {
+    pub fn new(pipeline: WritePipeline, kb: Arc<Kb>, root: Arc<Root>, journal_tz: String) -> Self {
         Self {
             pipeline,
-            index,
+            kb,
             root,
-            templates,
             journal_tz,
+            inbox_kind: DEFAULT_INBOX_KIND.to_owned(),
+            journal_kind: DEFAULT_JOURNAL_KIND.to_owned(),
         }
     }
-}
 
-/// Stub identity for unit tests where a write happens without a token.
-#[cfg(test)]
-pub fn test_identity() -> TokenIdentity {
-    use kbmcp_auth::Scope;
-    use kbmcp_auth::scope::Scopes;
-    TokenIdentity {
-        token_id: "testtest".to_owned(),
-        token_name: "test".to_owned(),
-        scopes: Scopes::new(vec![Scope::KbWrite]),
+    #[must_use]
+    pub fn with_kinds(mut self, inbox: String, journal: String) -> Self {
+        self.inbox_kind = inbox;
+        self.journal_kind = journal;
+        self
     }
 }
 

@@ -1,5 +1,5 @@
 //! `archive_restore` — inverse of `archive_move`. Recreates the entity at its
-//! original path from `archive/<path>`, then deletes the archived copy.
+//! original path from its copy under the archive prefix, then deletes the archived copy.
 //! Admin-scoped. Recreates the original first so a mid-flow failure leaves the
 //! archived copy intact.
 
@@ -19,7 +19,7 @@ use crate::write::{WriteCtx, WriteResult, map_write_error};
 #[serde(deny_unknown_fields)]
 pub struct Args {
     /// Original (non-archive) path to restore to (e.g. `projects/foo.md`). A
-    /// leading `archive/` is stripped for convenience.
+    /// leading archive prefix is stripped for convenience.
     pub path: String,
     #[serde(default)]
     pub dry_run: bool,
@@ -30,16 +30,24 @@ pub async fn run(
     identity: kbmcp_auth::TokenIdentity,
     args: Args,
 ) -> Result<CallToolResult, ErrorData> {
+    let prefix = ctx
+        .kb
+        .snapshot()
+        .settings
+        .archive
+        .clone()
+        .ok_or_else(|| error::invalid_args("path", "the definition has no [archive] prefix"))?;
     let mut path = args.path.trim().trim_matches('/').to_owned();
-    if let Some(stripped) = path.strip_prefix("archive/") {
+    if let Some(stripped) = path.strip_prefix(&format!("{prefix}/")) {
         path = stripped.to_owned();
     }
     if path.is_empty() {
         return Err(error::invalid_args("path", "must not be empty"));
     }
-    let archive_path = format!("archive/{path}");
+    let archive_path = format!("{prefix}/{path}");
 
     // Read the archived copy.
+    let archive_path = crate::kb::walked(&ctx.kb.snapshot(), &archive_path)?;
     let abs = ctx.root.path().join(&archive_path);
     let content = tokio::fs::read_to_string(&abs).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
@@ -48,14 +56,6 @@ pub async fn run(
             error::internal(e)
         }
     })?;
-
-    if !args.dry_run
-        && let Some(parent) = ctx.root.path().join(&path).parent()
-    {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(error::internal)?;
-    }
 
     // Step 1: recreate the original.
     let create_req = WriteRequest {

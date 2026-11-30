@@ -34,7 +34,11 @@ async fn spawn_server_with_scopes(scopes: Vec<Scope>) -> TestServer {
     let ct = tokio_util::sync::CancellationToken::new();
     let server_version = kbmcp_tools::version().to_owned();
     let root = std::sync::Arc::new(kbmcp_storage::fs::Root::new(dir.path().to_path_buf()).unwrap());
-    let index = std::sync::Arc::new(kbmcp_storage::index::Index::open_in_memory().await.unwrap());
+    let index = {
+        std::fs::create_dir_all(dir.path().join(".kb")).unwrap();
+        std::fs::write(dir.path().join(".kb/framework.toml"), "version = 1\n").unwrap();
+        std::sync::Arc::new(kbmcp_storage::kb::Kb::load(dir.path()).unwrap())
+    };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
             Ok(kbmcp_tools::KbMcpHandler::new(
@@ -297,7 +301,11 @@ async fn healthz_does_not_require_auth() {
     let ct = tokio_util::sync::CancellationToken::new();
     let server_version = kbmcp_tools::version().to_owned();
     let root = std::sync::Arc::new(kbmcp_storage::fs::Root::new(dir.path().to_path_buf()).unwrap());
-    let index = std::sync::Arc::new(kbmcp_storage::index::Index::open_in_memory().await.unwrap());
+    let index = {
+        std::fs::create_dir_all(dir.path().join(".kb")).unwrap();
+        std::fs::write(dir.path().join(".kb/framework.toml"), "version = 1\n").unwrap();
+        std::sync::Arc::new(kbmcp_storage::kb::Kb::load(dir.path()).unwrap())
+    };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
             Ok(kbmcp_tools::KbMcpHandler::new(

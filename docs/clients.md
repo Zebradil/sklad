@@ -9,7 +9,7 @@ claude mcp add --transport http kb-mcp \
 ```
 
 After registering, `claude mcp list` should show `kb-mcp ✓`. Tools appear as
-`kb_search`, `tasks_create`, etc. inside Claude Code.
+`kb_search`, `kb_edit`, etc. inside Claude Code.
 
 ## mcp-cli
 

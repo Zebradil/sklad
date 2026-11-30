@@ -1,18 +1,22 @@
 ---
 source: crates/server/tests/read_tools.rs
-assertion_line: 248
 expression: snap(&resp)
 ---
 {
   "items": [
     {
-      "blob_sha": "070579dc1b30f45e6da5ef07f634cad3c734744f",
+      "blob_sha": "9b7d54cbbc962c7a8c934b8674a3219d7f60c51e",
+      "heading": [],
       "kind": "project",
+      "lines": [
+        7,
+        8
+      ],
       "path": "projects/test-project.md",
       "score": "<score>",
       "slug": "test-project",
       "snippet": "<snippet>",
-      "title": "test-project"
+      "title": "Test Project"
     }
   ]
 }

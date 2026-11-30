@@ -9,7 +9,7 @@ use kbmcp_auth::TokenIdentity;
 use kbmcp_auth::scope::{Scope, Scopes};
 use kbmcp_storage::fs::Root;
 use kbmcp_storage::git::Repo;
-use kbmcp_storage::index::Index;
+use kbmcp_storage::kb::Kb;
 use kbmcp_storage::write::{AutoPushConfig, Mutation, WritePipeline, WriteRequest};
 use tempfile::TempDir;
 
@@ -47,6 +47,7 @@ async fn setup() -> (TempDir, PathBuf, PathBuf, WritePipeline) {
     git(&work, &["config", "user.email", "pipeline@example.com"]);
     std::fs::create_dir_all(work.join("projects")).unwrap();
     std::fs::write(work.join("projects/doc.md"), SEED).unwrap();
+    let kb = kb(&work);
     git(&work, &["add", "."]);
     git(&work, &["commit", "-m", "seed"]);
     git(&work, &["push", "origin", "main"]);
@@ -56,8 +57,7 @@ async fn setup() -> (TempDir, PathBuf, PathBuf, WritePipeline) {
     let pipeline = WritePipeline::new(
         root,
         repo,
-        Index::open_in_memory().await.unwrap(),
-        kbmcp_domain::policy::PolicyConfig::default(),
+        kb,
         "kb-mcp".to_owned(),
         "noreply@example.com".to_owned(),
     )
@@ -67,6 +67,16 @@ async fn setup() -> (TempDir, PathBuf, PathBuf, WritePipeline) {
         git_ssh_command: None,
     });
     (tmp, bare, work, pipeline)
+}
+
+fn kb(root: &std::path::Path) -> Arc<Kb> {
+    std::fs::create_dir_all(root.join(".kb")).unwrap();
+    std::fs::write(
+        root.join(".kb/framework.toml"),
+        "version = 1\n[vault]\ntemplates = \"tpl\"\n[archive]\nprefix = \"archive/\"\n[policy]\ninclude = [\"projects/*.md\"]\n",
+    )
+    .unwrap();
+    Arc::new(Kb::load(root).unwrap())
 }
 
 fn replace_seed(body: &str) -> WriteRequest<'static> {

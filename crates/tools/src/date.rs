@@ -7,7 +7,7 @@ pub fn validate_iso_date(s: &str) -> Result<(), &'static str> {
 }
 
 /// Parse a `YYYY-MM-DD` string into a Unix timestamp (seconds) at the start of
-/// that day in UTC. Used by `kb_list`'s and `inbox_list`'s `since` filter.
+/// that day in UTC. Used by `kb_list`'s `since` filter.
 pub fn parse_since_date(s: &str) -> Result<i64, &'static str> {
     let date =
         jiff::civil::Date::strptime("%Y-%m-%d", s).map_err(|_| "must be ISO date YYYY-MM-DD")?;

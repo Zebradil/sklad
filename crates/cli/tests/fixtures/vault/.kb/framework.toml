@@ -1,0 +1,105 @@
+# Trimmed from the plan 12 §1.5 example; every kind here is data.
+version = 1
+
+[vault]
+docs = ["README.md", "AGENTS.md", "*/AGENTS.md"]
+templates = ".kb/templates"
+
+[placeholders]
+handle = ["kb-{n}", "{yyyy}-{mm}-{dd}"]
+
+[archive]
+prefix = "archive/"
+done_outside = "info"
+
+[conventions]
+agents_file = "AGENTS.md"
+mcp_include = ["Editing Rules"]
+
+[kinds.project]
+label = "Projects"
+description = "Active effort with a goal and an end state."
+file = "projects/{slug}.md"
+dir = "projects/{slug}"
+entry = "index.md"
+new = { form = "file" }
+template = "project"
+
+[kinds.project.fields]
+status  = { type = "enum", values = ["active", "paused", "done"], required = true }
+tags    = { type = "tags" }
+started = { type = "date", required = true }
+
+[kinds.project.state]
+field    = "status"
+active   = ["active"]
+inactive = ["paused"]
+done     = ["done"]
+
+[kinds.project.members]
+fields = { tags = { type = "tags" } }
+
+[kinds.ticket]
+label = "Tickets"
+description = "Bounded piece of work, one directory per ticket."
+dir = "tickets/{handle}_{slug}"
+entry = "TICKET.md"
+template = "ticket"
+next = { summary = "Next action" }
+
+[kinds.ticket.fields]
+state   = { type = "enum", values = ["intake", "ready", "in-progress", "blocked", "done"], required = true }
+tags    = { type = "tags" }
+project = { type = "ref", kind = "project" }
+
+[kinds.ticket.state]
+field    = "state"
+active   = ["in-progress", "ready", "blocked"]
+inactive = ["intake"]
+done     = ["done"]
+
+[kinds.ticket.sections]
+"Goal"        = "always"
+"Next action" = "active"
+
+[kinds.ticket.members]
+strict = true
+files  = ["LOG.md"]
+ignore = ["artifacts/**"]
+
+[kinds.reference]
+label = "Reference"
+description = "Things learned, in topic subdirectories."
+file = "reference/{path}.md"
+template = "reference"
+
+[kinds.reference.fields]
+tags   = { type = "tags" }
+source = { type = "text" }
+
+[kinds.journal]
+label = "Journal"
+description = "Daily working log."
+file = "journal/{yyyy}/{mm}/{yyyy}-{mm}-{dd}.md"
+template = "daily"
+new = { unique = true }
+
+[kinds.journal.fields]
+tags = { type = "tags" }
+
+[templates.session]
+description = "Meeting notes."
+
+[tasks]
+markers = { " " = "open", "/" = "in-progress", "x" = "done", "X" = "done", "-" = "cancelled" }
+open    = ["open", "in-progress"]
+done    = ["done"]
+high    = ["highest", "high"]
+tag     = '#[A-Za-z][\w/-]*'
+
+[tasks.fields]
+due       = { type = "date", syntax = ["@due({})"] }
+scheduled = { type = "date", syntax = ["@scheduled({})"] }
+start     = { type = "date", syntax = ["@start({})"] }
+done      = { type = "date", syntax = ["@done({})"] }
+priority  = { type = "enum", values = ["highest", "high", "medium", "low", "lowest"], syntax = ["@priority({})"] }

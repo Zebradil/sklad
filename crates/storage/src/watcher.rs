@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -6,10 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use notify_debouncer_mini::new_debouncer;
 use tokio::sync::mpsc;
 
-use crate::fs::Root;
-use crate::index::Index;
-use crate::parse_file;
-use crate::reindex::reindex_subtree;
+use crate::kb::Kb;
 
 /// Atomic counters the server crate hands to the watcher so it can publish
 /// liveness signals (last event timestamp + last roundtrip lag) without the
@@ -20,23 +17,13 @@ pub struct WatcherSignal {
     pub last_lag_ms: Arc<AtomicU64>,
 }
 
-#[derive(Debug)]
-pub enum WatchEvent {
-    Changed(PathBuf),
-    Removed(PathBuf),
-    DirectoryRemoved(PathBuf),
-    DirectoryChanged(PathBuf),
-}
-
 fn should_ignore(path: &Path) -> bool {
     for component in path.components() {
         if let std::path::Component::Normal(s) = component {
             let name = s.to_string_lossy();
-            if matches!(
-                name.as_ref(),
-                ".git" | ".obsidian" | ".trash" | "node_modules"
-            ) || name.starts_with('.')
-            {
+            // `.kb/` holds the definition and templates: a change there
+            // reloads them.
+            if name == "node_modules" || (name.starts_with('.') && name != ".kb") {
                 return true;
             }
         }
@@ -44,14 +31,12 @@ fn should_ignore(path: &Path) -> bool {
     false
 }
 
-pub fn start_watcher(
-    root: Arc<Root>,
-    index: Arc<Index>,
-    signal: Option<WatcherSignal>,
-) -> anyhow::Result<()> {
-    let root_path = root.path().to_path_buf();
+/// Watches the vault and rebuilds the whole snapshot after each burst of
+/// changes (plan 13 §10).
+pub fn start_watcher(kb: Arc<Kb>, signal: Option<WatcherSignal>) -> anyhow::Result<()> {
+    let root_path = kb.root().to_path_buf();
     let root_path_for_filter = root_path.clone();
-    let (tx, mut rx) = mpsc::channel::<(WatchEvent, Instant)>(256);
+    let (tx, mut rx) = mpsc::channel::<Instant>(256);
     let (init_tx, init_rx) = std::sync::mpsc::channel::<anyhow::Result<()>>();
 
     let handle = tokio::runtime::Handle::try_current()
@@ -60,46 +45,20 @@ pub fn start_watcher(
     std::thread::spawn(move || {
         let callback = move |res: notify_debouncer_mini::DebounceEventResult| match res {
             Ok(notify_debouncer_mini::DebouncedEventBatch::Events(events)) => {
-                for event in events {
-                    let path = &event.path;
-                    let rel = path.strip_prefix(&root_path_for_filter).unwrap_or(path);
-                    if should_ignore(rel) {
-                        continue;
-                    }
-                    let is_md = path.extension().is_some_and(|ext| ext == "md");
-                    let ev = match path.try_exists() {
-                        Ok(true) => {
-                            if path.is_dir() {
-                                WatchEvent::DirectoryChanged(path.clone())
-                            } else if is_md {
-                                WatchEvent::Changed(path.clone())
-                            } else {
-                                continue; // non-md, non-dir existing file
-                            }
-                        }
-                        Ok(false) => {
-                            if is_md {
-                                WatchEvent::Removed(path.clone())
-                            } else {
-                                // Treat any non-existing non-md path as a possible directory
-                                // removal — handles names with dots (e.g. projects/foo.v1/).
-                                WatchEvent::DirectoryRemoved(path.clone())
-                            }
-                        }
-                        Err(e) => {
-                            tracing::warn!(path = %path.display(), error = %e, "filesystem error checking path; skipping");
-                            continue;
-                        }
-                    };
-                    if let Err(e) = handle.block_on(tx.send((ev, Instant::now()))) {
-                        tracing::error!(error = %e, "watcher channel closed");
-                        return;
-                    }
+                let relevant = events.iter().any(|event| {
+                    let rel = event
+                        .path
+                        .strip_prefix(&root_path_for_filter)
+                        .unwrap_or(&event.path);
+                    !should_ignore(rel)
+                });
+                if relevant && let Err(e) = handle.block_on(tx.send(Instant::now())) {
+                    tracing::error!(error = %e, "watcher channel closed");
                 }
             }
             Ok(notify_debouncer_mini::DebouncedEventBatch::Rescan) => {
-                // shortcut: no full rescan on missed events, add one if drift shows up.
-                tracing::warn!("watcher missed events; index may be stale until next change");
+                tracing::warn!("watcher missed events; rebuilding");
+                handle.block_on(tx.send(Instant::now())).ok();
             }
             Ok(_) => {}
             Err(e) => {
@@ -142,83 +101,15 @@ pub fn start_watcher(
         .map_err(|_| anyhow::anyhow!("watcher thread exited before initialization"))??;
 
     tokio::spawn(async move {
-        while let Some((event, received_at)) = rx.recv().await {
-            let kind_label = match &event {
-                WatchEvent::Changed(_) => "changed",
-                WatchEvent::Removed(_) => "removed",
-                WatchEvent::DirectoryRemoved(_) => "directory_removed",
-                WatchEvent::DirectoryChanged(_) => "directory_changed",
-            };
-            metrics::counter!("kbmcp_watcher_events_total", "kind" => kind_label).increment(1);
-            match event {
-                WatchEvent::Changed(abs_path) => {
-                    if let Some(rel_path) = root.relative(&abs_path) {
-                        // Skip the parse + upsert when the file's on-disk mtime
-                        // already matches the indexed row. Spurious filesystem
-                        // events (attribute-only notifications on some volumes)
-                        // leave mtime untouched, so this drops them for free
-                        // instead of re-parsing and re-writing the index.
-                        let path_key = rel_path.to_string_lossy().replace('\\', "/");
-                        if let Some(disk_mtime) = crate::fs_mtime_secs(&abs_path)
-                            && matches!(index.entity_mtime(&path_key).await, Ok(Some(stored)) if stored == disk_mtime)
-                        {
-                            metrics::counter!("kbmcp_watcher_skipped_total", "kind" => "changed")
-                                .increment(1);
-                            continue;
-                        }
-                        match parse_file(&root, &abs_path, &rel_path) {
-                            Ok((entity, tasks)) => {
-                                if let Err(e) = index.upsert_entity(&entity, &tasks).await {
-                                    tracing::error!(path = %rel_path.display(), error = %e, "failed to upsert after watch event");
-                                } else {
-                                    tracing::debug!(path = %rel_path.display(), tasks = tasks.len(), "reindexed");
-                                }
-                            }
-                            Err(e) if crate::is_unrecognized_path(&e) => {
-                                tracing::trace!(path = %rel_path.display(), "skipping non-KB file after watch event");
-                            }
-                            Err(e) => {
-                                tracing::warn!(path = %rel_path.display(), error = %e, "failed to parse after watch event");
-                            }
-                        }
-                    }
-                }
-                WatchEvent::Removed(abs_path) => {
-                    if let Some(rel_path) = root.relative(&abs_path) {
-                        let path_str = rel_path.to_string_lossy().replace('\\', "/");
-                        if let Err(e) = index.delete_entity(&path_str).await {
-                            tracing::error!(path = %path_str, error = %e, "failed to delete after watch event");
-                        } else {
-                            tracing::debug!(path = %path_str, "removed from index");
-                        }
-                    }
-                }
-                WatchEvent::DirectoryRemoved(abs_path) => {
-                    if let Some(rel_path) = root.relative(&abs_path) {
-                        let path_str = rel_path.to_string_lossy().replace('\\', "/");
-                        match index.delete_entities_under(&path_str).await {
-                            Ok(n) if n > 0 => {
-                                tracing::debug!(path = %path_str, count = n, "pruned index after directory removal");
-                            }
-                            Ok(_) => {}
-                            Err(e) => {
-                                tracing::error!(path = %path_str, error = %e, "failed to prune index after directory removal");
-                            }
-                        }
-                    }
-                }
-                WatchEvent::DirectoryChanged(abs_path) => {
-                    match reindex_subtree(&root, &index, &abs_path).await {
-                        Ok(n) if n > 0 => {
-                            tracing::debug!(path = %abs_path.display(), count = n, "reindexed directory subtree after create/rename");
-                        }
-                        Ok(_) => {}
-                        Err(e) => {
-                            tracing::error!(path = %abs_path.display(), error = %e, "failed to reindex directory subtree");
-                        }
-                    }
-                }
+        while let Some(mut received_at) = rx.recv().await {
+            // One rebuild covers every event queued behind it.
+            let mut events = 1u64;
+            while let Ok(at) = rx.try_recv() {
+                received_at = received_at.min(at);
+                events += 1;
             }
+            metrics::counter!("kbmcp_watcher_events_total", "kind" => "changed").increment(events);
+            kb.rebuild_async().await;
             if let Some(sig) = signal.as_ref() {
                 let lag_ms = received_at.elapsed().as_millis() as u64;
                 sig.last_lag_ms.store(lag_ms, Ordering::Relaxed);

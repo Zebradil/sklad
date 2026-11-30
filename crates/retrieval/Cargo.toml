@@ -1,0 +1,24 @@
+[package]
+name = "kbmcp-retrieval"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Framework-agnostic KB index and search (component 2, plan 13)."
+
+[dependencies]
+kbmcp-core = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+jiff = { workspace = true }
+globset = { workspace = true }
+strsim = { workspace = true }
+rust-stemmers = { workspace = true }
+unicode-normalization = { workspace = true }
+
+[dev-dependencies]
+toml = { workspace = true }

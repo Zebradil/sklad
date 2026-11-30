@@ -39,11 +39,12 @@ queries, and commits every mutation.
                       ▼                   ▼
               ┌──────────────────────────────────┐
               │  storage layer                   │
-              │  ├─ Index (SQLite + FTS5)        │
+              │  ├─ Kb (definition + in-memory   │
+              │  │  index, rebuilt and swapped)  │
               │  ├─ Root (FS adapter)            │
               │  ├─ Repo (git2)                  │
               │  └─ Watcher (notify, 250ms       │
-              │     debounce, partial reindex)   │
+              │     debounce, full rebuild)      │
               └─────────────┬────────────────────┘
                             ▼
                     /data/know (git working tree)
@@ -52,9 +53,10 @@ queries, and commits every mutation.
 
 ## Crate layout
 
-- `crates/domain` — pure types: `Entity`, `TaskLine`, `Frontmatter`, slug, policy regexes, templates.
+- `crates/core`, `crates/framework`, `crates/retrieval` — the markdown dialect, the `.kb/framework.toml` definition (kinds, tasks, templates), and the in-memory index (see [plans/redesign/architecture.md](../plans/redesign/architecture.md)).
+- `crates/domain` — `Frontmatter` and the write-path policy scanner.
 - `crates/auth` — token storage (sqlite), bearer parsing, scope model, share-link registry.
-- `crates/storage` — filesystem adapter, sqlite index + FTS5, git wrapper, notify watcher, write pipeline.
+- `crates/storage` — filesystem adapter, the `Kb` snapshot (definition + index), git wrapper, notify watcher, write pipeline.
 - `crates/tools` — MCP tool surface (read tools, write tools, stubs, `kb_health`).
 - `crates/server` — binary entrypoint, axum router builder, config, auth tower layer, Prometheus metrics, health endpoints, read-only HTML surface (`web`, see [web.md](./web.md)).
 

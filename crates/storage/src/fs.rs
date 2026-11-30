@@ -113,14 +113,6 @@ impl Root {
         abs_path.strip_prefix(&self.path).ok().map(PathBuf::from)
     }
 
-    pub fn is_template(&self, path: &Path) -> bool {
-        if let Some(rel) = self.relative(path) {
-            rel.starts_with("templates")
-        } else {
-            false
-        }
-    }
-
     pub fn read(&self, path: &Path) -> Result<String, PathError> {
         let canonical = path.canonicalize()?;
         if !canonical.starts_with(&self.path) {
@@ -162,9 +154,7 @@ mod tests {
     fn setup() -> (TempDir, Root) {
         let dir = TempDir::new().unwrap();
         fs::create_dir_all(dir.path().join("projects")).unwrap();
-        fs::create_dir_all(dir.path().join("templates")).unwrap();
         fs::write(dir.path().join("projects/test.md"), "# Test").unwrap();
-        fs::write(dir.path().join("templates/daily.md"), "# Daily").unwrap();
         let root = Root::new(dir.path().to_path_buf()).unwrap();
         (dir, root)
     }
@@ -214,13 +204,6 @@ mod tests {
         assert_eq!(root.resolve_markdown("../etc/passwd"), None);
         assert_eq!(root.resolve_markdown(""), None);
         assert_eq!(root.resolve_markdown("projects/missing"), None);
-    }
-
-    #[test]
-    fn is_template() {
-        let (_dir, root) = setup();
-        assert!(root.is_template(&root.path().join("templates/daily.md")));
-        assert!(!root.is_template(&root.path().join("projects/test.md")));
     }
 
     #[test]

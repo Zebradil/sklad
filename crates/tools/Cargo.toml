@@ -7,13 +7,16 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "MCP tool surface (kb_search, kb_get, kb.write, …) for kb-mcp."
+description = "MCP tool surface (kb_search, kb_read, kb_edit, …) for kb-mcp."
 
 [dependencies]
 http = "=1.5.0"
 kbmcp-auth = { workspace = true }
-kbmcp-domain = { workspace = true }
+kbmcp-core = { workspace = true }
+kbmcp-framework = { workspace = true }
+kbmcp-retrieval = { workspace = true }
 kbmcp-storage = { workspace = true }
+regex = { workspace = true }
 rmcp = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
@@ -28,5 +31,5 @@ hex = { workspace = true }
 git2 = { workspace = true }
 
 [dev-dependencies]
-tempfile = "=3.27.0"
+tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }

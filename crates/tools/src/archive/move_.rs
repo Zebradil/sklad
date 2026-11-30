@@ -1,6 +1,6 @@
-//! `archive_move` — relocate an entity to `archive/<path>`. Destructive, so
+//! `archive_move` — relocate an entity under the archive prefix. Destructive, so
 //! it requires `confirm: true` (admin-scoped). Copies the file under
-//! `archive/` first, then deletes the original (two commits) so a mid-flow
+//! the archive first, then deletes the original (two commits) so a mid-flow
 //! failure leaves the archived copy rather than losing the file.
 
 use std::path::PathBuf;
@@ -39,18 +39,25 @@ pub async fn run(
     if path.is_empty() {
         return Err(error::invalid_args("path", "must not be empty"));
     }
-    if path.starts_with("archive/") || path == "archive" {
+    let prefix = ctx
+        .kb
+        .snapshot()
+        .settings
+        .archive
+        .clone()
+        .ok_or_else(|| error::invalid_args("path", "the definition has no [archive] prefix"))?;
+    if path == prefix || path.starts_with(&format!("{prefix}/")) {
         return Err(error::invalid_args(
             "path",
-            "path is already under archive/; use archive_restore to bring it back",
+            "path is already archived; use archive_restore to bring it back",
         ));
     }
-    let archive_path = format!("archive/{path}");
+    let archive_path = format!("{prefix}/{path}");
 
     if !args.confirm {
         return Err(ErrorData::new(
             ErrorCode(-32005),
-            "confirm_required: moving a file to archive/ is destructive. Pass confirm=true."
+            "confirm_required: moving a file to the archive is destructive. Pass confirm=true."
                 .to_owned(),
             Some(json!({
                 "reason": "confirm_required",
@@ -59,7 +66,8 @@ pub async fn run(
         ));
     }
 
-    // Read the source so we can recreate it under archive/.
+    // Read the source so we can recreate it in the archive.
+    let path = crate::kb::walked(&ctx.kb.snapshot(), &path)?;
     let abs = ctx.root.path().join(&path);
     let content = tokio::fs::read_to_string(&abs).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
@@ -69,15 +77,7 @@ pub async fn run(
         }
     })?;
 
-    if !args.dry_run
-        && let Some(parent) = ctx.root.path().join(&archive_path).parent()
-    {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(error::internal)?;
-    }
-
-    // Step 1: copy to archive/<path>.
+    // Step 1: copy into the archive.
     let create_req = WriteRequest {
         path: PathBuf::from(&archive_path),
         mutation: Mutation::Create(content),

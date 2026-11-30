@@ -1,18 +1,19 @@
 ---
 source: crates/server/tests/read_tools.rs
-assertion_line: 266
 expression: snap(&resp)
 ---
 {
   "items": [
     {
-      "blob_sha": "070579dc1b30f45e6da5ef07f634cad3c734744f",
+      "blob_sha": "9b7d54cbbc962c7a8c934b8674a3219d7f60c51e",
+      "dates": {
+        "started": "2026-05-14"
+      },
       "kind": "project",
       "mtime": "<mtime>",
       "path": "projects/test-project.md",
       "slug": "test-project",
-      "started": "2026-05-14",
-      "status": "active",
+      "state": "active",
       "tags": [
         "rust",
         "testing"

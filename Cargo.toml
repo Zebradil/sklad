@@ -6,6 +6,11 @@ members = [
     "crates/storage",
     "crates/auth",
     "crates/tools",
+    "crates/core",
+    "crates/framework",
+    "crates/retrieval",
+    "crates/cli",
+    "crates/migrate",
 ]
 
 [workspace.package]
@@ -43,6 +48,8 @@ sha1 = "=0.11.0"
 ignore = "=0.4.35"
 thiserror = "=2.0.21"
 regex = "=1.13.2"
+pulldown-cmark = { version = "=0.13.6", default-features = false }
+percent-encoding = "=2.3.2"
 git2 = { version = "=0.21.0", default-features = false, features = ["vendored-libgit2", "vendored-openssl"] }
 fs2 = "=0.4.3"
 similar = "=3.2.1"
@@ -52,10 +59,21 @@ sha2 = "=0.11.2"
 hex = "=0.4.3"
 jsonwebtoken = { version = "=12.0.0", features = ["aws_lc_rs"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "rustls", "stream"] }
+globset = "=0.4.22"
+strsim = "=0.11.1"
+rust-stemmers = "=1.2.0"
+unicode-normalization = "=0.1.26"
+toml = "=0.8.23"
+tempfile = "=3.27.0"
+toml_edit = { version = "=0.22.27", default-features = false, features = ["parse"] }
 kbmcp-auth = { path = "crates/auth" }
 kbmcp-domain = { path = "crates/domain" }
 kbmcp-storage = { path = "crates/storage" }
 kbmcp-tools = { path = "crates/tools" }
+kbmcp-server = { path = "crates/server" }
+kbmcp-core = { path = "crates/core" }
+kbmcp-framework = { path = "crates/framework" }
+kbmcp-retrieval = { path = "crates/retrieval" }
 
 [profile.release]
 codegen-units = 1

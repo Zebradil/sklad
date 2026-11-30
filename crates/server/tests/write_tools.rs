@@ -3,12 +3,10 @@
 use std::sync::{Arc, Mutex};
 
 use kbmcp_auth::{Scope, Scopes, ShareStore, TokenStore};
-use kbmcp_domain::policy::PolicyConfig;
-use kbmcp_domain::templates::Templates;
 use kbmcp_server::auth_layer::AuthLayer;
 use kbmcp_storage::fs::Root;
 use kbmcp_storage::git::Repo;
-use kbmcp_storage::index::Index;
+use kbmcp_storage::kb::Kb;
 use kbmcp_storage::write::WritePipeline;
 use kbmcp_tools::write::WriteCtx;
 use reqwest::Client;
@@ -29,7 +27,7 @@ async fn spawn() -> TestServer {
 }
 
 /// `extra` runs after the default seeding and before the server boots, so a
-/// test can swap a template (`Templates` is cached at boot).
+/// test can swap a template (templates load with the definition at boot).
 async fn spawn_with(extra: impl FnOnce(&std::path::Path)) -> TestServer {
     let dir = tempfile::tempdir().unwrap();
     let auth_db = dir.path().join("auth.sqlite");
@@ -50,32 +48,26 @@ async fn spawn_with(extra: impl FnOnce(&std::path::Path)) -> TestServer {
         .unwrap();
 
     let root = Arc::new(Root::new(kb_dir.clone()).unwrap());
-    let index = Arc::new(Index::open_in_memory().await.unwrap());
-    kbmcp_storage::reindex::full_reindex(&root, &index)
-        .await
-        .unwrap();
+    let index = Arc::new(Kb::load(root.path()).unwrap());
 
     let raw_repo = Repo::open_or_init(root.path()).unwrap();
     {
         let sig = git2::Signature::now("test", "test@example.com").unwrap();
         raw_repo
-            .commit_change(std::path::Path::new("templates/daily.md"), "init", &sig)
+            .commit_change(std::path::Path::new(".kb/framework.toml"), "init", &sig)
             .unwrap();
     }
     let pipeline = WritePipeline::new(
         (*root).clone(),
         Arc::new(Mutex::new(raw_repo)),
-        (*index).clone(),
-        PolicyConfig::default(),
+        Arc::clone(&index),
         "kb-mcp".to_owned(),
         "noreply@example.com".to_owned(),
     );
-    let templates = Arc::new(Templates::load(root.path()));
     let write_ctx = WriteCtx::new(
         pipeline,
         Arc::clone(&index),
         Arc::clone(&root),
-        templates,
         "UTC".to_owned(),
     );
 
@@ -238,38 +230,32 @@ async fn share_create_rejects_a_path_outside_the_kb() {
     }
 }
 
+const DEFINITION: &str = include_str!("fixtures/know-mini/.kb/framework.toml");
+
 fn seed_kb(kb_dir: &std::path::Path) {
     for sub in [
         "inbox",
         "projects",
         "people",
-        "templates",
         "journal/2026/05",
+        ".kb/templates",
     ] {
         std::fs::create_dir_all(kb_dir.join(sub)).unwrap();
     }
+    std::fs::write(kb_dir.join(".kb/framework.toml"), DEFINITION).unwrap();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/know-mini/.kb/templates");
+    for t in std::fs::read_dir(fixture).unwrap() {
+        let t = t.unwrap().path();
+        std::fs::copy(
+            &t,
+            kb_dir.join(".kb/templates").join(t.file_name().unwrap()),
+        )
+        .unwrap();
+    }
     std::fs::write(
-        kb_dir.join("templates/daily.md"),
-        "---\ntags: [journal]\n---\n\n# {{today}}\n\n## Tasks\n\n## Notes\n",
-    )
-    .unwrap();
-    // Shaped like a real Obsidian template: `tags` hardcoded to an empty list,
-    // a Templater date token, and no `{{tags}}` placeholder at all.
-    std::fs::write(
-        kb_dir.join("templates/reference.md"),
-        "---\ntags: []\nsource:\ncreated: {{date:YYYY-MM-DD}}\n---\n\n# {{title}}\n",
-    )
-    .unwrap();
-    // The shape from issue #15: `## Goal` and `## Tasks` headings, but no
-    // `{{goal}}` / `{{initial_tasks}}` placeholder to carry the arguments in.
-    std::fs::write(
-        kb_dir.join("templates/project.md"),
-        "---\nstatus: active\ntags: []\nstarted: {{date:YYYY-MM-DD}}\n---\n\n# {{title}}\n\n## Goal\n\n## Tasks\n\n- [ ]\n\n## Notes\n",
-    )
-    .unwrap();
-    std::fs::write(
-        kb_dir.join("templates/person.md"),
-        "---\ntags: []\n---\n\n# {{name}}\n\n## Notes\n",
+        kb_dir.join(".kb/templates/daily.md"),
+        "---\ntags: [journal]\n---\n\n# {{date}}\n\n## Tasks\n\n## Notes\n",
     )
     .unwrap();
     std::fs::write(
@@ -395,7 +381,13 @@ async fn inbox_capture_writes_and_commits() {
     let path = s["path"].as_str().unwrap();
     assert!(path.starts_with("inbox/"));
     let content = server.read_kb_file(path).unwrap();
-    assert!(content.contains("first note"));
+    // The kind's template, the caller's tags, then the body.
+    assert!(content.starts_with("---\ncaptured: "), "{content}");
+    assert!(content.contains("quick"), "{content}");
+    assert!(
+        content.trim_end().ends_with("# Hello\n\nfirst note"),
+        "{content}"
+    );
 }
 
 #[tokio::test]
@@ -413,134 +405,10 @@ async fn inbox_capture_dry_run_produces_diff_no_commit() {
     assert!(s["diff"].as_str().unwrap().contains("preview only"));
 }
 
-// --- tasks_create / tasks_update / tasks_complete ---
-
-#[tokio::test]
-async fn tasks_lifecycle_create_update_complete() {
-    let server = spawn().await;
-
-    let create = server
-        .call(
-            "tasks_create",
-            json!({
-                "parent": { "kind": "project", "slug": "test-project" },
-                "text": "design the new flow",
-                "due": "2026-06-01",
-                "priority": "high",
-                "tags": ["focus"],
-            }),
-        )
-        .await;
-    let s = structured(&create);
-    let id_marker = s["id_marker"].as_str().unwrap().to_owned();
-    assert!(s["commit_sha"].as_str().unwrap().len() >= 40);
-    let file = server.read_kb_file("projects/test-project.md").unwrap();
-    assert!(file.contains(&id_marker));
-
-    // sha of file for update.
-    let sha = git_blob_sha(&file);
-    let update = server
-        .call(
-            "tasks_update",
-            json!({
-                "id_marker": id_marker,
-                "patch": { "due": "2026-07-01" },
-                "expected_sha": sha,
-            }),
-        )
-        .await;
-    let s = structured(&update);
-    assert!(s["commit_sha"].as_str().unwrap().len() >= 40);
-    let updated = server.read_kb_file("projects/test-project.md").unwrap();
-    assert!(updated.contains("📅 2026-07-01"));
-
-    let sha2 = git_blob_sha(&updated);
-    let complete = server
-        .call(
-            "tasks_complete",
-            json!({
-                "id_marker": id_marker,
-                "expected_sha": sha2,
-                "done_date": "2026-05-20",
-            }),
-        )
-        .await;
-    let s = structured(&complete);
-    assert!(s["commit_sha"].as_str().unwrap().len() >= 40);
-    let after = server.read_kb_file("projects/test-project.md").unwrap();
-    assert!(after.contains("✅ 2026-05-20"));
-    assert!(after.contains("- [x]"));
-}
-
-#[tokio::test]
-async fn tasks_update_stale_sha_conflicts() {
-    let server = spawn().await;
-    let create = server
-        .call(
-            "tasks_create",
-            json!({
-                "parent": { "kind": "project", "slug": "test-project" },
-                "text": "thing to do",
-            }),
-        )
-        .await;
-    let id_marker = structured(&create)["id_marker"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-
-    let resp = server
-        .call(
-            "tasks_update",
-            json!({
-                "id_marker": id_marker,
-                "patch": { "text": "renamed" },
-                "expected_sha": "0000000000000000000000000000000000000000",
-            }),
-        )
-        .await;
-    assert_eq!(resp["error"]["code"], -32002);
-    assert_eq!(resp["error"]["data"]["reason"], "conflict");
-}
-
-// --- journal ---
-
-#[tokio::test]
-async fn journal_get_or_create_then_append() {
-    let server = spawn().await;
-    let created = server
-        .call(
-            "journal_get_or_create_today",
-            json!({ "date": "2026-05-20" }),
-        )
-        .await;
-    let s = structured(&created);
-    assert!(s["commit_sha"].as_str().unwrap().len() >= 40);
-    assert!(
-        s["path"]
-            .as_str()
-            .unwrap()
-            .ends_with("journal/2026/05/2026-05-20.md")
-    );
-
-    let appended = server
-        .call(
-            "journal_append",
-            json!({ "date": "2026-05-20", "body": "morning reflection" }),
-        )
-        .await;
-    let s = structured(&appended);
-    assert!(s["commit_sha"].as_str().unwrap().len() >= 40);
-    let after = server
-        .read_kb_file("journal/2026/05/2026-05-20.md")
-        .unwrap();
-    assert!(after.contains("morning reflection"));
-}
-
 #[tokio::test]
 async fn journal_append_creates_missing_day() {
     let server = spawn().await;
-    // No get_or_create_today first; the day's month dir doesn't exist either.
+    // The day's month directory doesn't exist either.
     let appended = server
         .call(
             "journal_append",
@@ -616,272 +484,6 @@ async fn journal_append_dry_run_missing_day_no_side_effects() {
             .is_none()
     );
 }
-
-// --- projects ---
-
-#[tokio::test]
-async fn projects_create_then_update_status_then_done_archives() {
-    let server = spawn().await;
-    let created = server
-        .call(
-            "projects_create",
-            json!({ "title": "New Initiative", "tags": ["q2"], "goal": "ship v1" }),
-        )
-        .await;
-    let s = structured(&created);
-    let path = s["path"].as_str().unwrap().to_owned();
-    assert_eq!(path, "projects/new-initiative.md");
-
-    let content = server.read_kb_file(&path).unwrap();
-    let sha = git_blob_sha(&content);
-
-    // status=done without confirm errors.
-    let denied = server
-        .call(
-            "projects_update_status",
-            json!({
-                "slug": "new-initiative",
-                "status": "done",
-                "expected_sha": sha,
-            }),
-        )
-        .await;
-    assert_eq!(denied["error"]["code"], -32005);
-    assert_eq!(denied["error"]["data"]["reason"], "confirm_required");
-
-    // confirm: archive move.
-    let ok = server
-        .call(
-            "projects_update_status",
-            json!({
-                "slug": "new-initiative",
-                "status": "done",
-                "expected_sha": sha,
-                "confirm": true,
-            }),
-        )
-        .await;
-    let s = structured(&ok);
-    assert_eq!(
-        s["entity"]["archived_path"].as_str().unwrap(),
-        "archive/projects/new-initiative.md"
-    );
-    assert!(
-        server
-            .read_kb_file("archive/projects/new-initiative.md")
-            .is_some()
-    );
-    assert!(server.read_kb_file("projects/new-initiative.md").is_none());
-}
-
-/// Regression for issue #15: a template without `{{goal}}` /
-/// `{{initial_tasks}}` used to swallow both arguments silently.
-#[tokio::test]
-async fn projects_create_keeps_goal_and_tasks_a_template_ignores() {
-    let server = spawn().await;
-    server
-        .call(
-            "projects_create",
-            json!({
-                "title": "Templated",
-                "goal": "ship v1",
-                "initial_tasks": [{ "text": "first step" }],
-            }),
-        )
-        .await;
-
-    let body = server.read_kb_file("projects/templated.md").unwrap();
-    assert!(body.contains("## Goal\n\nship v1\n"), "{body}");
-    assert!(body.contains("- [ ] first step"), "{body}");
-    // The template's empty checkbox placeholder is gone, not left above the
-    // real task.
-    assert!(!body.contains("\n- [ ]\n"), "{body}");
-}
-
-/// The mirror of the regression above: a template that *does* carry the
-/// placeholders must not have the same values forced in a second time.
-#[tokio::test]
-async fn projects_create_does_not_duplicate_what_a_template_places() {
-    let server = spawn_with(|kb| {
-        std::fs::write(
-            kb.join("templates/project.md"),
-            "---\nstatus: active\ntags: []\n---\n\n# {{title}}\n\n## Goal\n\n{{ goal }}\n\n## Tasks\n\n{{initial_tasks}}\n## Notes\n",
-        )
-        .unwrap();
-    })
-    .await;
-    server
-        .call(
-            "projects_create",
-            json!({
-                "title": "Placeheld",
-                "goal": "ship v1",
-                "initial_tasks": [{ "text": "first step" }],
-            }),
-        )
-        .await;
-
-    let body = server.read_kb_file("projects/placeheld.md").unwrap();
-    assert_eq!(body.matches("## Goal").count(), 1, "{body}");
-    assert_eq!(body.matches("ship v1").count(), 1, "{body}");
-    assert_eq!(body.matches("first step").count(), 1, "{body}");
-}
-
-/// A heading spelled the way the readers in `structured.rs` accept it is
-/// filled in place rather than shadowed by an appended duplicate.
-#[tokio::test]
-async fn projects_create_fills_an_alias_goal_heading() {
-    let server = spawn_with(|kb| {
-        std::fs::write(
-            kb.join("templates/project.md"),
-            "---\nstatus: active\ntags: []\n---\n\n# {{title}}\n\n## Goals\n\n## Notes\n",
-        )
-        .unwrap();
-    })
-    .await;
-    server
-        .call(
-            "projects_create",
-            json!({ "title": "Aliased", "goal": "ship v1" }),
-        )
-        .await;
-
-    let body = server.read_kb_file("projects/aliased.md").unwrap();
-    assert_eq!(body.matches("## Goal").count(), 1, "{body}");
-    assert!(body.contains("## Goals\n\nship v1\n"), "{body}");
-}
-
-#[tokio::test]
-async fn people_create_rejects_a_birthday_that_is_not_a_date() {
-    let server = spawn().await;
-    let resp = server
-        .call(
-            "people_create",
-            json!({ "name": "Ada Lovelace", "birthday": "December 10" }),
-        )
-        .await;
-    assert_eq!(resp["error"]["code"], -32602, "{resp}");
-    assert!(server.read_kb_file("people/ada-lovelace.md").is_none());
-}
-
-#[tokio::test]
-async fn people_create_keeps_a_birthday_the_template_ignores() {
-    let server = spawn().await;
-    server
-        .call(
-            "people_create",
-            json!({ "name": "Ada Lovelace", "birthday": "1815-12-10" }),
-        )
-        .await;
-    let body = server.read_kb_file("people/ada-lovelace.md").unwrap();
-    assert!(body.contains("birthday: \"1815-12-10\""), "{body}");
-}
-
-#[tokio::test]
-async fn projects_append_note_dry_run() {
-    let server = spawn().await;
-    let resp = server
-        .call(
-            "projects_append_note",
-            json!({
-                "slug": "test-project",
-                "text": "a quick note",
-                "dry_run": true,
-            }),
-        )
-        .await;
-    let s = structured(&resp);
-    assert!(s["dry_run"].as_bool().unwrap());
-    assert!(s["commit_sha"].is_null());
-    assert!(s["diff"].as_str().unwrap().contains("a quick note"));
-}
-
-fn seed_folder_project(kb_dir: &std::path::Path) {
-    std::fs::create_dir_all(kb_dir.join("projects/big")).unwrap();
-    std::fs::write(
-        kb_dir.join("projects/big/index.md"),
-        "---\nstatus: active\ntags: []\nstarted: 2026-05-14\n---\n\n# Big\n\n## Notes\n",
-    )
-    .unwrap();
-    std::fs::write(kb_dir.join("projects/big/notes.md"), "# Notes page\n").unwrap();
-}
-
-#[tokio::test]
-async fn folder_project_takes_notes_and_status_in_its_index() {
-    let server = spawn_with(seed_folder_project).await;
-    let resp = server
-        .call(
-            "projects_append_note",
-            json!({ "slug": "big", "text": "folder note" }),
-        )
-        .await;
-    assert_eq!(structured(&resp)["path"], "projects/big/index.md");
-    let index = server.read_kb_file("projects/big/index.md").unwrap();
-    assert!(index.contains("folder note"), "{index}");
-
-    let resp = server
-        .call(
-            "projects_update_status",
-            json!({ "slug": "big", "status": "paused", "expected_sha": git_blob_sha(&index) }),
-        )
-        .await;
-    assert_eq!(structured(&resp)["path"], "projects/big/index.md");
-    let index = server.read_kb_file("projects/big/index.md").unwrap();
-    assert!(index.contains("status: paused"), "{index}");
-}
-
-#[tokio::test]
-async fn folder_project_refuses_archive_and_duplicate_create() {
-    let server = spawn_with(seed_folder_project).await;
-    let index = server.read_kb_file("projects/big/index.md").unwrap();
-    let resp = server
-        .call(
-            "projects_update_status",
-            json!({
-                "slug": "big",
-                "status": "done",
-                "confirm": true,
-                "expected_sha": git_blob_sha(&index),
-            }),
-        )
-        .await;
-    assert!(resp.get("error").is_some(), "{resp}");
-    assert!(server.read_kb_file("projects/big/notes.md").is_some());
-
-    let resp = server
-        .call("projects_create", json!({ "title": "Big", "slug": "big" }))
-        .await;
-    assert!(resp.get("error").is_some(), "{resp}");
-    assert!(server.read_kb_file("projects/big.md").is_none());
-}
-
-// --- people ---
-
-#[tokio::test]
-async fn people_create_then_append_note() {
-    let server = spawn().await;
-    let created = server
-        .call(
-            "people_create",
-            json!({ "name": "Ada Lovelace", "tags": ["mentor"] }),
-        )
-        .await;
-    let s = structured(&created);
-    assert_eq!(s["path"].as_str().unwrap(), "people/ada-lovelace.md");
-
-    let appended = server
-        .call(
-            "people_append_note",
-            json!({ "slug": "ada-lovelace", "text": "Met for coffee" }),
-        )
-        .await;
-    let s = structured(&appended);
-    assert!(s["commit_sha"].as_str().unwrap().len() >= 40);
-    let content = server.read_kb_file("people/ada-lovelace.md").unwrap();
-    assert!(content.contains("Met for coffee"));
-}
-
-// --- tools/list schema hygiene ---
 
 #[tokio::test]
 async fn advertised_tool_schemas_have_no_ref_or_defs() {
@@ -969,234 +571,6 @@ async fn tools_list_carries_cache_hints() {
     );
 }
 
-// --- areas ---
-
-#[tokio::test]
-async fn areas_create_append_note_then_archive() {
-    let server = spawn().await;
-    let created = server
-        .call(
-            "areas_create",
-            json!({ "title": "Health", "tags": ["life"] }),
-        )
-        .await;
-    let s = structured(&created);
-    assert_eq!(s["path"].as_str().unwrap(), "areas/health.md");
-    assert!(s["commit_sha"].as_str().unwrap().len() >= 40);
-
-    let appended = server
-        .call(
-            "areas_append_note",
-            json!({ "slug": "health", "text": "Started running" }),
-        )
-        .await;
-    assert!(structured(&appended)["commit_sha"].as_str().unwrap().len() >= 40);
-    let content = server.read_kb_file("areas/health.md").unwrap();
-    assert!(content.contains("Started running"));
-
-    // Archiving requires confirm.
-    let sha = git_blob_sha(&content);
-    let no_confirm = server
-        .call(
-            "areas_update_status",
-            json!({ "slug": "health", "status": "done", "expected_sha": sha }),
-        )
-        .await;
-    assert_eq!(no_confirm["error"]["code"], -32005);
-
-    let archived = server
-        .call(
-            "areas_update_status",
-            json!({ "slug": "health", "status": "done", "expected_sha": sha, "confirm": true }),
-        )
-        .await;
-    let s = structured(&archived);
-    assert_eq!(s["entity"]["status"], "done");
-    assert!(server.read_kb_file("areas/health.md").is_none());
-    assert!(server.read_kb_file("archive/areas/health.md").is_some());
-}
-
-// --- reference ---
-
-#[tokio::test]
-async fn reference_create_nested_then_append_note() {
-    let server = spawn().await;
-    let created = server
-        .call(
-            "reference_create",
-            json!({ "title": "The Rust Book", "slug": "books/rust-book" }),
-        )
-        .await;
-    let s = structured(&created);
-    assert_eq!(s["path"].as_str().unwrap(), "reference/books/rust-book.md");
-
-    let appended = server
-        .call(
-            "reference_append_note",
-            json!({ "slug": "books/rust-book", "text": "Chapter 4 on ownership" }),
-        )
-        .await;
-    assert!(structured(&appended)["commit_sha"].as_str().unwrap().len() >= 40);
-    let content = server.read_kb_file("reference/books/rust-book.md").unwrap();
-    assert!(content.contains("Chapter 4 on ownership"));
-}
-
-/// A whole note in one call: the body lands verbatim under the title, and the
-/// caller's tags survive a template that hardcodes `tags: []`.
-#[tokio::test]
-async fn reference_create_writes_body_and_tags_in_one_commit() {
-    let server = spawn().await;
-    server
-        .call(
-            "reference_create",
-            json!({
-                "title": "Build from a drv path",
-                "slug": "nix/build-from-drv-path",
-                "tags": ["nix", "cli"],
-                "body": "## Why it does nothing\n\nA `.drv` is itself a store path.\n",
-            }),
-        )
-        .await;
-
-    let content = server
-        .read_kb_file("reference/nix/build-from-drv-path.md")
-        .unwrap();
-    assert!(content.contains("tags: [\"nix\", \"cli\"]"), "{content}");
-    assert!(content.contains("\n## Why it does nothing\n"), "{content}");
-    assert!(
-        !content.contains("## Notes") && !content.contains("###"),
-        "a create body is not a dated note entry: {content}"
-    );
-    // `created: {{date:YYYY-MM-DD}}` in the template must have resolved.
-    assert!(!content.contains("{{"), "{content}");
-}
-
-/// An appended note's own headings are pushed below the `### <date>` entry, so
-/// they cannot become the section boundary the next append inserts against.
-#[tokio::test]
-async fn reference_append_note_demotes_its_headings() {
-    let server = spawn().await;
-    server
-        .call(
-            "reference_create",
-            json!({ "title": "Drv notes", "slug": "nix/drv-notes" }),
-        )
-        .await;
-    server
-        .call(
-            "reference_append_note",
-            json!({ "slug": "nix/drv-notes", "text": "## Forcing a build\n\n```bash\n# not a heading\nnix build\n```\n" }),
-        )
-        .await;
-
-    let content = server.read_kb_file("reference/nix/drv-notes.md").unwrap();
-    assert!(content.contains("#### Forcing a build"), "{content}");
-    assert!(content.contains("\n# not a heading\n"), "{content}");
-}
-
-// --- tasks_move ---
-
-#[tokio::test]
-async fn tasks_move_between_projects() {
-    let server = spawn().await;
-    server
-        .call("projects_create", json!({ "title": "Destination" }))
-        .await;
-
-    let create = server
-        .call(
-            "tasks_create",
-            json!({
-                "parent": { "kind": "project", "slug": "test-project" },
-                "text": "relocate me",
-            }),
-        )
-        .await;
-    let id_marker = structured(&create)["id_marker"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let source = server.read_kb_file("projects/test-project.md").unwrap();
-    let sha = git_blob_sha(&source);
-
-    let moved = server
-        .call(
-            "tasks_move",
-            json!({
-                "id_marker": id_marker,
-                "to": { "kind": "project", "slug": "destination" },
-                "expected_sha": sha,
-            }),
-        )
-        .await;
-    let s = structured(&moved);
-    assert_eq!(s["task"]["file_path"], "projects/destination.md");
-
-    assert!(
-        !server
-            .read_kb_file("projects/test-project.md")
-            .unwrap()
-            .contains(&id_marker)
-    );
-    assert!(
-        server
-            .read_kb_file("projects/destination.md")
-            .unwrap()
-            .contains(&id_marker)
-    );
-}
-
-// --- kb_backlinks / kb_related ---
-
-#[tokio::test]
-async fn kb_backlinks_finds_wikilink_references() {
-    let server = spawn().await;
-    server
-        .call(
-            "projects_create",
-            json!({ "title": "Beta", "goal": "Depends on [[test-project]] to ship." }),
-        )
-        .await;
-
-    let resp = server
-        .call("kb_backlinks", json!({ "target": "test-project" }))
-        .await;
-    let s = structured(&resp);
-    let items = s["items"].as_array().unwrap();
-    assert!(items.iter().any(|i| i["path"] == "projects/beta.md"));
-}
-
-#[tokio::test]
-async fn kb_related_ranks_by_shared_tags() {
-    let server = spawn().await;
-    // test-project is seeded with tags: [demo].
-    server
-        .call(
-            "projects_create",
-            json!({ "title": "Sibling", "tags": ["demo"] }),
-        )
-        .await;
-
-    let resp = server
-        .call(
-            "kb_related",
-            json!({ "kind": "project", "slug": "test-project" }),
-        )
-        .await;
-    let s = structured(&resp);
-    let items = s["items"].as_array().unwrap();
-    assert!(items.iter().any(|i| {
-        i["path"] == "projects/sibling.md"
-            && i["shared_tags"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|t| t == "demo")
-    }));
-}
-
-// --- kb_git_log ---
-
 #[tokio::test]
 async fn kb_git_log_returns_recent_commits() {
     let server = spawn().await;
@@ -1211,33 +585,405 @@ async fn kb_git_log_returns_recent_commits() {
     assert!(commits[0]["summary"].as_str().is_some());
 }
 
-// --- kb_diff_preview ---
+// --- kb_create ---
 
+fn errors(s: &Value) -> Vec<Value> {
+    s["violations"]
+        .as_array()
+        .map(|v| {
+            v.iter()
+                .filter(|v| v["severity"] == "error")
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A whole note in one call: the template, the caller's fields, and a body.
 #[tokio::test]
-async fn kb_diff_preview_shows_diff_without_committing() {
+async fn kb_create_writes_template_fields_and_body_in_one_commit() {
     let server = spawn().await;
-    let original = server.read_kb_file("projects/test-project.md").unwrap();
-    let proposed = format!("{original}\nAdded a preview line.\n");
-    let resp = server
+    let s = structured(
+        &server
+            .call(
+                "kb_create",
+                json!({
+                    "kind": "project",
+                    "title": "Beta",
+                    "set": { "tags": ["demo"] },
+                    "body": "Depends on [the fixture](/projects/test-project.md).",
+                }),
+            )
+            .await,
+    );
+    assert_eq!(s["path"], "projects/beta.md", "{s}");
+    assert!(s["commit_sha"].as_str().unwrap().len() >= 40);
+    assert!(errors(&s).is_empty(), "{s}");
+    let content = server.read_kb_file("projects/beta.md").unwrap();
+    assert!(
+        content.contains("tags:\n- demo") || content.contains("tags: [demo]"),
+        "{content}"
+    );
+    assert!(content.contains("status: active"), "{content}");
+    assert!(
+        content
+            .trim_end()
+            .ends_with("Depends on [the fixture](/projects/test-project.md).")
+    );
+
+    // The link and the shared tag are visible to the read tools at once.
+    let s = structured(
+        &server
+            .call("kb_backlinks", json!({ "target": "test-project" }))
+            .await,
+    );
+    assert!(
+        s["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["path"] == "projects/beta.md"),
+        "{s}"
+    );
+    let s = structured(
+        &server
+            .call("kb_related", json!({ "path": "projects/test-project.md" }))
+            .await,
+    );
+    assert!(
+        s["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["path"] == "projects/beta.md"
+                && i["reasons"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|t| t == "shared:tags=demo")),
+        "{s}"
+    );
+}
+
+/// Paths come from the definition: `{path}` prefixes, directory units, and
+/// standalone templates at a caller's path.
+#[tokio::test]
+async fn kb_create_places_units_by_the_definition() {
+    let server = spawn().await;
+    let path = |resp: Value| structured(&resp)["path"].as_str().map(str::to_owned);
+    let reference = server
         .call(
-            "kb_diff_preview",
-            json!({ "path": "projects/test-project.md", "content": proposed }),
+            "kb_create",
+            json!({ "kind": "reference", "title": "Systemd timers", "bind": { "path": "linux" } }),
         )
         .await;
-    let s = structured(&resp);
-    assert!(s["dry_run"].as_bool().unwrap());
-    assert!(s["commit_sha"].is_null());
+    assert_eq!(
+        path(reference).as_deref(),
+        Some("reference/linux/systemd-timers.md")
+    );
+
+    let ticket = server
+        .call(
+            "kb_create",
+            json!({ "kind": "ticket", "title": "Backup rotation", "bind": { "handle": "know-7" } }),
+        )
+        .await;
+    assert_eq!(
+        path(ticket).as_deref(),
+        Some("tickets/know-7_backup-rotation/TICKET.md")
+    );
     assert!(
-        s["diff"]
+        server
+            .read_kb_file("tickets/know-7_backup-rotation/TICKET.md")
+            .unwrap()
+            .contains("state: intake")
+    );
+
+    let session = server
+        .call(
+            "kb_create",
+            json!({ "kind": "session", "title": "Kickoff", "path": "projects/test-project/kickoff.md", "dry_run": true }),
+        )
+        .await;
+    let s = structured(&session);
+    assert_eq!(s["path"], "projects/test-project/kickoff.md", "{s}");
+    assert!(s["commit_sha"].is_null());
+}
+
+#[tokio::test]
+async fn kb_create_refuses_what_the_definition_refuses() {
+    let server = spawn().await;
+    for args in [
+        json!({ "kind": "nope", "title": "X" }),
+        json!({ "kind": "project", "title": "Test Project" }),
+        json!({ "kind": "project", "title": "X", "set": { "status": "bogus" } }),
+        json!({ "kind": "reference", "title": "X", "bind": { "path": "../out" } }),
+        json!({ "kind": "project", "title": "  " }),
+    ] {
+        let resp = server.call("kb_create", args.clone()).await;
+        assert_eq!(resp["error"]["code"], -32602, "{args}: {resp}");
+    }
+}
+
+/// Error-level findings refuse the create, as `kb new` does; the rest are
+/// reported.
+#[tokio::test]
+async fn kb_create_refuses_errors_and_reports_the_rest() {
+    let server = spawn().await;
+    let resp = server
+        .call(
+            "kb_create",
+            json!({ "kind": "area", "title": "Garden", "body": "See [plan](/areas/missing.md)." }),
+        )
+        .await;
+    assert_eq!(resp["error"]["code"], -32602, "{resp}");
+    assert!(
+        resp["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("Added a preview line.")
+            .contains("link.broken"),
+        "{resp}"
     );
-    // Unchanged on disk.
-    assert_eq!(
-        server.read_kb_file("projects/test-project.md").unwrap(),
-        original
+    assert!(server.read_kb_file("areas/garden.md").is_none());
+
+    let s = structured(
+        &server
+            .call(
+                "kb_create",
+                json!({ "kind": "area", "title": "Garden", "body": "See [[test-project]]." }),
+            )
+            .await,
     );
+    assert!(s["commit_sha"].as_str().is_some(), "{s}");
+    let rules: Vec<&Value> = s["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| &v["rule"])
+        .collect();
+    assert_eq!(rules, [&json!("link.noncanonical")], "{s}");
+}
+
+/// Only markdown is written: the policy scan and `kb check` cover it.
+#[tokio::test]
+async fn kb_edit_and_kb_create_write_markdown_only() {
+    let server = spawn_with(|dir| std::fs::write(dir.join("notes.txt"), "plain\n").unwrap()).await;
+    let resp = server
+        .call(
+            "kb_edit",
+            json!({ "path": "notes.txt", "edits": [{ "old_str": "plain", "new_str": "AKIAABCDEFGHIJKLMNOP" }] }),
+        )
+        .await;
+    assert_eq!(resp["error"]["code"], -32602, "{resp}");
+    assert_eq!(server.read_kb_file("notes.txt").unwrap(), "plain\n");
+
+    let resp = server
+        .call(
+            "kb_create",
+            json!({ "kind": "session", "title": "Data", "path": "projects/test-project/data.txt" }),
+        )
+        .await;
+    assert!(resp.get("error").is_some(), "{resp}");
+    assert!(
+        server
+            .read_kb_file("projects/test-project/data.txt")
+            .is_none()
+    );
+
+    // The pipeline scans markdown outside `[policy] include` as well.
+    let resp = server
+        .call(
+            "kb_edit",
+            json!({ "path": "projects/test-project.md", "edits": [{ "old_str": "A fixture.", "new_str": "ghp_abcdefghijklmnopqrstuvwxyz" }] }),
+        )
+        .await;
+    assert_eq!(resp["error"]["code"], -32003, "{resp}");
+}
+
+/// A symlink to a directory outside the vault never gets a directory made
+/// through it.
+#[cfg(unix)]
+#[tokio::test]
+async fn kb_create_makes_no_directory_through_a_symlink() {
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().to_path_buf();
+    let server = spawn_with(move |dir| {
+        std::fs::create_dir_all(dir.join("reference")).unwrap();
+        std::os::unix::fs::symlink(&target, dir.join("reference/escape")).unwrap();
+    })
+    .await;
+    let resp = server
+        .call(
+            "kb_create",
+            json!({ "kind": "reference", "title": "Out", "bind": { "path": "escape/sub" } }),
+        )
+        .await;
+    assert_eq!(resp["error"]["code"], -32001, "{resp}");
+    assert!(!outside.path().join("sub").exists());
+}
+
+/// Output is capped: long lines are cut, and the total stops near the cap.
+#[tokio::test]
+async fn kb_grep_and_kb_read_cap_their_output() {
+    let line = format!("needle {}\n", "x".repeat(2000));
+    let big = format!("# Big\n\n{}", line.repeat(400));
+    let server =
+        spawn_with(move |dir| std::fs::write(dir.join("projects/big.md"), big).unwrap()).await;
+
+    let s = structured(
+        &server
+            .call(
+                "kb_grep",
+                json!({ "pattern": "needle", "max_matches": 500 }),
+            )
+            .await,
+    );
+    let matches = s["matches"].as_array().unwrap();
+    assert_eq!(s["truncated"], true, "{}", matches.len());
+    assert!(matches.len() < 400);
+    let text = matches[0]["text"].as_str().unwrap();
+    assert!(
+        text.ends_with('…') && text.chars().count() == 501,
+        "{}",
+        text.len()
+    );
+
+    // Read in pieces until done; the pieces add up to the file.
+    let mut whole = String::new();
+    let mut from = 1;
+    loop {
+        let part = structured(
+            &server
+                .call(
+                    "kb_read",
+                    json!({ "path": "projects/big.md", "from_line": from }),
+                )
+                .await,
+        );
+        let content = part["content"].as_str().unwrap();
+        assert!(
+            content.len() <= 256 * 1024 && part["lines"][0] == from,
+            "{part}"
+        );
+        whole.push_str(content);
+        match part["next_line"].as_u64() {
+            Some(next) => {
+                assert_eq!(part["lines"][1].as_u64().unwrap() + 1, next);
+                from = next;
+            }
+            None => break,
+        }
+    }
+    assert!(from > 1, "the file should not fit one read");
+    assert_eq!(whole, server.read_kb_file("projects/big.md").unwrap());
+}
+
+// --- kb_edit ---
+
+#[tokio::test]
+async fn kb_edit_applies_ordered_edits_as_one_commit() {
+    let server = spawn().await;
+    let path = "projects/test-project.md";
+    let read = structured(&server.call("kb_read", json!({ "path": path })).await);
+    let sha = read["blob_sha"].as_str().unwrap().to_owned();
+
+    let s = structured(
+        &server
+            .call(
+                "kb_edit",
+                json!({
+                    "path": path,
+                    "expected_sha": sha,
+                    "edits": [
+                        { "old_str": "## Tasks\n", "new_str": "## Tasks\n\n- [ ] Ship it @due(2026-06-01)\n" },
+                        { "old_str": "status: active", "new_str": "status: paused" },
+                    ],
+                }),
+            )
+            .await,
+    );
+    assert!(s["commit_sha"].as_str().unwrap().len() >= 40, "{s}");
+    assert!(s["diff"].as_str().unwrap().contains("+- [ ] Ship it"));
+    assert!(errors(&s).is_empty(), "{s}");
+    let content = server.read_kb_file(path).unwrap();
+    assert!(content.contains("status: paused") && content.contains("- [ ] Ship it"));
+
+    // The old sha is stale now.
+    let resp = server
+        .call(
+            "kb_edit",
+            json!({ "path": path, "expected_sha": sha, "edits": [{ "old_str": "Ship it", "new_str": "x" }] }),
+        )
+        .await;
+    assert_eq!(resp["error"]["code"], -32002, "{resp}");
+
+    // The edit sees the new task at once.
+    let next = structured(
+        &server
+            .call("kb_next", json!({ "today": "2026-05-30" }))
+            .await,
+    );
+    assert!(
+        next["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["text"] == "Ship it"),
+        "{next}"
+    );
+}
+
+#[tokio::test]
+async fn kb_edit_dry_run_and_refusals() {
+    let server = spawn().await;
+    let path = "projects/test-project.md";
+    let before = server.read_kb_file(path).unwrap();
+
+    let s = structured(
+        &server
+            .call(
+                "kb_edit",
+                json!({ "path": path, "dry_run": true, "edits": [{ "old_str": "A fixture.", "new_str": "A preview." }] }),
+            )
+            .await,
+    );
+    assert!(s["commit_sha"].is_null() && s["dry_run"] == true, "{s}");
+    assert!(s["diff"].as_str().unwrap().contains("+A preview."));
+    assert_eq!(server.read_kb_file(path).unwrap(), before);
+
+    let edit = |path: &str, old: &str, new: &str| json!({ "path": path, "edits": [{ "old_str": old, "new_str": new }] });
+    for (args, code) in [
+        (edit(path, "## ", "x"), -32004),
+        (edit(path, "not there", "x"), -32004),
+        (edit(path, "", "x"), -32602),
+        (edit(".kb/templates/project.md", "status", "x"), -32001),
+        (edit("projects/missing.md", "a", "b"), -32001),
+        (edit(path, "A fixture.", "Mail someone@example.org"), -32003),
+    ] {
+        let resp = server.call("kb_edit", args.clone()).await;
+        assert_eq!(resp["error"]["code"], code, "{args}: {resp}");
+    }
+    assert_eq!(server.read_kb_file(path).unwrap(), before);
+}
+
+/// An edit that breaks a rule still commits and says what broke.
+#[tokio::test]
+async fn kb_edit_reports_check_violations() {
+    let server = spawn().await;
+    let s = structured(
+        &server
+            .call(
+                "kb_edit",
+                json!({
+                    "path": "projects/test-project.md",
+                    "edits": [{ "old_str": "status: active\n", "new_str": "" }],
+                }),
+            )
+            .await,
+    );
+    assert!(s["commit_sha"].as_str().is_some(), "{s}");
+    let errors = errors(&s);
+    assert!(errors.iter().any(|v| v["rule"] == "fm.required"), "{s}");
 }
 
 // --- archive_move / archive_restore (admin) ---
@@ -1246,25 +992,28 @@ async fn kb_diff_preview_shows_diff_without_committing() {
 async fn archive_move_then_restore_roundtrip() {
     let server = spawn().await;
     server
-        .call("projects_create", json!({ "title": "Throwaway" }))
+        .call(
+            "kb_create",
+            json!({ "kind": "project", "title": "Throwaway" }),
+        )
         .await;
     assert!(server.read_kb_file("projects/throwaway.md").is_some());
 
-    // confirm required.
     let no_confirm = server
         .call("archive_move", json!({ "path": "projects/throwaway.md" }))
         .await;
     assert_eq!(no_confirm["error"]["code"], -32005);
 
-    let moved = server
-        .call(
-            "archive_move",
-            json!({ "path": "projects/throwaway.md", "confirm": true }),
-        )
-        .await;
-    let s = structured(&moved);
+    let moved = structured(
+        &server
+            .call(
+                "archive_move",
+                json!({ "path": "projects/throwaway.md", "confirm": true }),
+            )
+            .await,
+    );
     assert_eq!(
-        s["entity"]["archived_path"],
+        moved["entity"]["archived_path"],
         "archive/projects/throwaway.md"
     );
     assert!(server.read_kb_file("projects/throwaway.md").is_none());
@@ -1274,14 +1023,15 @@ async fn archive_move_then_restore_roundtrip() {
             .is_some()
     );
 
-    let restored = server
-        .call(
-            "archive_restore",
-            json!({ "path": "projects/throwaway.md" }),
-        )
-        .await;
-    let s = structured(&restored);
-    assert_eq!(s["entity"]["restored_path"], "projects/throwaway.md");
+    let restored = structured(
+        &server
+            .call(
+                "archive_restore",
+                json!({ "path": "projects/throwaway.md" }),
+            )
+            .await,
+    );
+    assert_eq!(restored["entity"]["restored_path"], "projects/throwaway.md");
     assert!(server.read_kb_file("projects/throwaway.md").is_some());
     assert!(
         server
@@ -1290,11 +1040,128 @@ async fn archive_move_then_restore_roundtrip() {
     );
 }
 
-fn git_blob_sha(content: &str) -> String {
-    use sha1::{Digest, Sha1};
-    let header = format!("blob {}\0", content.len());
-    let mut hasher = Sha1::new();
-    hasher.update(header.as_bytes());
-    hasher.update(content.as_bytes());
-    hex::encode(hasher.finalize())
+// --- excluded paths ---
+
+const SECRET: &str = "tickets/know-1_private/artifacts/secret.md";
+
+/// A ticket whose `artifacts/` the definition excludes, with a committed
+/// file in it, and an archived copy of another one.
+fn seed_private(kb_dir: &std::path::Path) {
+    std::fs::create_dir_all(kb_dir.join("tickets/know-1_private/artifacts")).unwrap();
+    std::fs::write(
+        kb_dir.join("tickets/know-1_private/TICKET.md"),
+        "---\nstate: intake\ntags: []\n---\n\n# Private\n\n## Goal\n\nG.\n\n## Acceptance criteria\n\n- A.\n",
+    )
+    .unwrap();
+    std::fs::write(kb_dir.join(SECRET), "# Secret\n\nzanzibar private\n").unwrap();
+    std::fs::create_dir_all(kb_dir.join("private")).unwrap();
+    std::fs::write(kb_dir.join("private/note.md"), "# Note\n\nzanzibar vault\n").unwrap();
+    let archived = kb_dir.join("archive/tickets/know-1_private/artifacts");
+    std::fs::create_dir_all(&archived).unwrap();
+    std::fs::write(archived.join("old.md"), "# Old\n\nzanzibar old\n").unwrap();
+}
+
+/// Every tool that takes a path answers for an excluded file exactly as for
+/// a missing one, and no write lands in an excluded directory.
+#[tokio::test]
+async fn excluded_paths_read_as_missing_for_every_path_tool() {
+    let server = spawn_with(seed_private).await;
+    let missing = "tickets/know-1_private/artifacts/nothing.md";
+    {
+        let repo = kbmcp_storage::git::Repo::open(&server.kb_dir).unwrap();
+        let sig = git2::Signature::now("test", "test@example.com").unwrap();
+        repo.commit_change(std::path::Path::new(SECRET), "secret", &sig)
+            .unwrap();
+    }
+    let calls = |path: &str| {
+        let edit = json!([{ "old_str": "zanzibar", "new_str": "x" }]);
+        vec![
+            ("kb_read", json!({ "path": path })),
+            ("kb_read", json!({ "path": path, "section": "#secret" })),
+            ("kb_edit", json!({ "path": path, "edits": edit })),
+            ("kb_git_log", json!({ "path": path })),
+            ("kb_related", json!({ "path": path })),
+            ("share_create", json!({ "path": path })),
+            ("archive_move", json!({ "path": path, "confirm": true })),
+            (
+                "archive_restore",
+                json!({ "path": path.replace("secret", "old") }),
+            ),
+        ]
+    };
+    // Code, message and data match once the path itself is masked.
+    let masked = |resp: &Value, path: &str| {
+        let old = path.replace("secret", "old");
+        resp["error"]
+            .to_string()
+            .replace(&old, "<path>")
+            .replace(path, "<path>")
+    };
+    let variant = "Tickets/know-1_private/Artifacts/secret.md";
+    // A member `ignore` match, its case variant, and `[vault] exclude`.
+    for path in [SECRET, variant, "private/note.md"] {
+        for ((tool, excluded), (_, absent)) in calls(path).into_iter().zip(calls(missing)) {
+            let a = server.call(tool, excluded.clone()).await;
+            let b = server.call(tool, absent).await;
+            assert!(a.get("error").is_some(), "{tool} {excluded}: {a}");
+            assert_eq!(masked(&a, path), masked(&b, missing), "{tool}");
+        }
+    }
+    let log = structured(&server.call("kb_git_log", json!({})).await);
+    assert!(
+        log["commits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["summary"] != "secret"),
+        "{log}"
+    );
+
+    let s = structured(
+        &server
+            .call("kb_backlinks", json!({ "target": SECRET }))
+            .await,
+    );
+    assert!(s["target"].is_null(), "{s}");
+    let s = structured(
+        &server
+            .call("kb_grep", json!({ "pattern": "zanzibar" }))
+            .await,
+    );
+    assert_eq!(s["matches"], json!([]), "{s}");
+    let s = structured(
+        &server
+            .call(
+                "kb_search",
+                json!({ "query": "zanzibar", "include_archived": true }),
+            )
+            .await,
+    );
+    assert_eq!(s["items"], json!([]), "{s}");
+
+    // No write into the excluded directory, whatever the tool.
+    let resp = server
+        .call(
+            "kb_create",
+            json!({ "kind": "session", "title": "Leak", "path": "tickets/know-1_private/artifacts/leak.md" }),
+        )
+        .await;
+    assert!(resp.get("error").is_some(), "{resp}");
+    assert!(
+        server
+            .read_kb_file("tickets/know-1_private/artifacts/leak.md")
+            .is_none()
+    );
+    let resp = server
+        .call(
+            "kb_create",
+            json!({ "kind": "session", "title": "Leak", "path": "private/leak.md" }),
+        )
+        .await;
+    assert!(resp.get("error").is_some(), "{resp}");
+    assert!(server.read_kb_file("private/leak.md").is_none());
+    assert_eq!(
+        server.read_kb_file(SECRET).unwrap(),
+        "# Secret\n\nzanzibar private\n"
+    );
 }

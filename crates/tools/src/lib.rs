@@ -2,27 +2,20 @@ mod date;
 mod error;
 mod ping;
 mod schema;
-mod structured;
 mod views;
 
 pub mod archive;
-pub mod areas;
 pub mod inbox;
 pub mod journal;
 pub mod kb;
-pub mod people;
-pub mod projects;
-pub mod reference;
 pub mod share;
-pub mod stubs;
-pub mod tasks;
 pub mod write;
 
 use std::sync::Arc;
 
 use kbmcp_auth::{Scope, TokenIdentity};
 use kbmcp_storage::fs::Root;
-use kbmcp_storage::index::Index;
+use kbmcp_storage::kb::Kb;
 use rmcp::ErrorData;
 use sha2::Digest;
 
@@ -42,133 +35,89 @@ pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-/// Read-only tool names. Used for scope mapping and startup logging.
+/// Tools that need `kb:read`.
 pub const READ_TOOLS: &[&str] = &[
     "kb_ping",
     "kb_search",
+    "kb_read",
+    "kb_grep",
     "kb_list",
     "kb_kinds",
-    "kb_get",
-    "tasks_list_due",
-    "journal_get_today",
-    "people_get",
-    "inbox_list",
+    "kb_next",
     "kb_backlinks",
     "kb_related",
     "kb_git_log",
 ];
 
-/// Admin-scoped tools (require `kb:admin`).
-pub const ADMIN_TOOLS: &[&str] = &["kb_health", "archive_move", "archive_restore"];
-
-/// Non-stub write tool names. Used for scope mapping and startup logging.
-/// Stub tool names live in `stubs::STUB_TOOLS` and are also write-scoped.
+/// Tools that need `kb:write`.
 pub const WRITE_TOOLS: &[&str] = &[
+    "kb_create",
+    "kb_edit",
     "inbox_capture",
-    "tasks_create",
-    "tasks_update",
-    "tasks_complete",
-    "journal_get_or_create_today",
     "journal_append",
-    "projects_create",
-    "projects_update_status",
-    "projects_append_note",
-    "people_create",
-    "people_append_note",
-    "areas_create",
-    "areas_update_status",
-    "areas_append_note",
-    "reference_create",
-    "reference_append_note",
-    "tasks_move",
-    "kb_diff_preview",
     "share_create",
     "share_list",
     "share_revoke",
 ];
 
-/// Tool name → required scope. Read tools require `kb:read`; write tools
-/// require `kb:write`. Stubs require `kb:write` so unauth callers do not get
-/// to enumerate them.
+/// Tools that need `kb:admin`.
+pub const ADMIN_TOOLS: &[&str] = &["kb_health", "archive_move", "archive_restore"];
+
+/// The scope a tool needs. An unknown name needs `kb:read`; the router
+/// rejects it after the scope check.
 fn required_scope(tool_name: &str) -> Scope {
     if ADMIN_TOOLS.contains(&tool_name) {
         Scope::KbAdmin
-    } else if is_write_tool(tool_name) {
+    } else if WRITE_TOOLS.contains(&tool_name) {
         Scope::KbWrite
     } else {
         Scope::KbRead
     }
 }
 
-fn is_write_tool(tool_name: &str) -> bool {
-    WRITE_TOOLS.contains(&tool_name) || stubs::STUB_TOOLS.iter().any(|(name, _)| *name == tool_name)
-}
-
 /// Bounded label value for the `tool` Prometheus label. User-supplied tool
 /// names that don't match any registered tool collapse to `"unknown"` so a
 /// misbehaving client cannot mint unbounded label cardinality.
 fn metric_tool_label(tool_name: &str) -> &'static str {
-    if let Some(n) = READ_TOOLS.iter().find(|n| **n == tool_name) {
-        n
-    } else if let Some(n) = WRITE_TOOLS.iter().find(|n| **n == tool_name) {
-        n
-    } else if let Some(n) = ADMIN_TOOLS.iter().find(|n| **n == tool_name) {
-        n
-    } else if let Some((name, _)) = stubs::STUB_TOOLS.iter().find(|(n, _)| *n == tool_name) {
-        name
-    } else {
-        "unknown"
-    }
+    READ_TOOLS
+        .iter()
+        .chain(WRITE_TOOLS)
+        .chain(ADMIN_TOOLS)
+        .find(|n| **n == tool_name)
+        .copied()
+        .unwrap_or("unknown")
 }
 
-/// Server instructions, assembled from the tool-name constants so a tool added
-/// to one of them can never go unadvertised.
-fn instructions() -> String {
-    let stubs = match stubs::STUB_TOOLS {
-        [] => String::new(),
-        tools => format!(
-            "Registered but not implemented yet, these return not_implemented: {}.\n",
-            tools
-                .iter()
-                .map(|(name, _)| *name)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    };
+/// Server instructions: the tool surface, assembled from the tool-name
+/// constants so a tool added to one of them can never go unadvertised, then
+/// the KB's conventions (plan 12 §5).
+fn instructions(conventions: &str) -> String {
     format!(
-        "Knowledge-base MCP server over a git-backed Markdown KB, organised PARA-style: \
-         projects, areas, reference, people, journal, inbox, and tasks embedded in those files.\n\
+        "Knowledge-base MCP server over a git-backed Markdown KB. The conventions \
+         below say what goes where.\n\
          \n\
          Read (scope kb:read): {read}.\n\
          Write (scope kb:write): {write}.\n\
          Admin (scope kb:admin): {admin}.\n\
-         {stubs}\
          \n\
-         Writing notes: `reference_create` takes an optional `body` that lands verbatim \
-         under the title, so a whole note is one call and one commit — prefer it over \
-         create-then-append. The `*_append_note` tools are for adding to an existing \
-         entity over time: each call files its text under a dated `### ` entry in that \
-         entity's `## Notes` section and demotes the text's own headings to fit beneath it. \
-         `tags` passed to any `*_create` tool always reach the frontmatter, whatever the \
-         KB's template does.\n\
+         Finding: `kb_search` ranks sections by stemmed, typo-tolerant terms; each hit \
+         names its `heading` and `lines`. `kb_grep` matches a regex line by line. \
+         `kb_read` returns a file or one section (anchor or heading trail) with its \
+         `blob_sha`. `kb_next` lists active work items, then open tasks by date.\n\
          \n\
-         Searching: `kb_search` requires every term to match; when that finds nothing it \
-         retries once matching any term by prefix. Terms are stemmed. Use `kb_list` to \
-         enumerate a kind, `kb_related` for shared-tag neighbours, `kb_backlinks` for \
-         inbound links.\n\
+         Writing: `kb_create` makes a file of a kind (or a standalone template) at the \
+         path the definition gives; pass `body` to fill it in the same commit. `kb_edit` \
+         changes an existing file with `str_replace` edits, each `old_str` matching \
+         exactly once; pass the `blob_sha` from `kb_read` as `expected_sha`. Both return \
+         `violations` from the KB's checks for the result: fix errors with `kb_edit`. \
+         Every write is one git commit; `dry_run: true` returns the diff instead.\n\
          \n\
-         Every write commits to git. Pass `dry_run: true` to any write tool to get the \
-         diff back without committing, and `expected_sha` to make an edit fail on a \
-         concurrent change rather than clobber it.\n\
+         Where writes land: the server's own git clone. A write's `commit_sha` confirms \
+         the commit there. `pushed: true` means it reached the git remote; \
+         `pushed: false` means it has not yet, so other checkouts cannot see it: tell \
+         the user. No `pushed` field means the server does not sync.\n\
          \n\
-         Where writes land: the KB is this server's own git clone, not any checkout on \
-         the user's machine. When the server is configured to sync, it pushes each \
-         commit to its git remote before the write returns and periodically pulls from \
-         it; other checkouts see a write only after that push and their own `git pull`. \
-         A write's `commit_sha` confirms the commit on the server; `pushed: true` \
-         confirms it reached the remote. `pushed: false` means the write is saved but \
-         not yet visible elsewhere: tell the user so, rather than reporting it as \
-         saved to their checkout. No `pushed` field means the server does not sync.",
+         {conventions}",
         read = READ_TOOLS.join(", "),
         write = WRITE_TOOLS.join(", "),
         admin = ADMIN_TOOLS.join(", "),
@@ -183,8 +132,7 @@ fn extract_identity(context: &RequestContext<RoleServer>) -> Option<TokenIdentit
 #[derive(Clone)]
 pub struct KbMcpHandler {
     server_version: String,
-    index: Arc<Index>,
-    #[allow(dead_code)]
+    kb: Arc<Kb>,
     root: Arc<Root>,
     journal_tz: String,
     write_ctx: Option<WriteCtx>,
@@ -197,15 +145,10 @@ pub struct KbMcpHandler {
 #[tool_router]
 impl KbMcpHandler {
     /// Read-only constructor (legacy / tests).
-    pub fn new(
-        server_version: String,
-        root: Arc<Root>,
-        index: Arc<Index>,
-        journal_tz: String,
-    ) -> Self {
+    pub fn new(server_version: String, root: Arc<Root>, kb: Arc<Kb>, journal_tz: String) -> Self {
         Self {
             server_version,
-            index,
+            kb,
             root,
             journal_tz,
             write_ctx: None,
@@ -220,14 +163,14 @@ impl KbMcpHandler {
     pub fn new_with_write(
         server_version: String,
         root: Arc<Root>,
-        index: Arc<Index>,
+        kb: Arc<Kb>,
         write_ctx: WriteCtx,
         health: Option<Arc<HealthState>>,
     ) -> Self {
         let journal_tz = write_ctx.journal_tz.clone();
         Self {
             server_version,
-            index,
+            kb,
             root,
             journal_tz,
             write_ctx: Some(write_ctx),
@@ -267,115 +210,135 @@ impl KbMcpHandler {
         Ok(ping::ping(&self.server_version))
     }
 
-    // --- admin tools ------------------------------------------------------
-
-    #[rmcp::tool(
-        name = "kb_health",
-        description = "Admin: structured server status (version, uptime, repo head, watcher lag, last write)."
-    )]
-    async fn kb_health(&self) -> Result<CallToolResult, ErrorData> {
-        let health = self.health.as_ref().ok_or_else(|| {
-            ErrorData::new(
-                ErrorCode::INTERNAL_ERROR,
-                "kb_health is not configured on this server instance".to_owned(),
-                None::<serde_json::Value>,
-            )
-        })?;
-        kb::health::run(&self.index, health).await
-    }
-
     // --- read tools -------------------------------------------------------
 
     #[rmcp::tool(
         name = "kb_search",
-        description = "Full-text search over entities and tasks. Returns ranked hits."
+        description = "Ranked full-text search over sections of every note. Each hit has path, heading, lines and a snippet."
     )]
     async fn kb_search(
         &self,
         Parameters(args): Parameters<kb::search::Args>,
     ) -> Result<CallToolResult, ErrorData> {
-        kb::search::run(&self.index, args).await
+        kb::search::run(&self.kb, args).await
+    }
+
+    #[rmcp::tool(
+        name = "kb_read",
+        description = "Read a file, or one section of it by anchor or heading trail. Returns content, line range and the file's blob_sha for kb_edit."
+    )]
+    async fn kb_read(
+        &self,
+        Parameters(args): Parameters<kb::read::Args>,
+    ) -> Result<CallToolResult, ErrorData> {
+        kb::read::run(&self.kb, &self.root, args).await
+    }
+
+    #[rmcp::tool(
+        name = "kb_grep",
+        description = "Regex over the lines of markdown files, optionally limited by path globs. Returns path, line and text, with optional context lines."
+    )]
+    async fn kb_grep(
+        &self,
+        Parameters(args): Parameters<kb::grep::Args>,
+    ) -> Result<CallToolResult, ErrorData> {
+        kb::grep::run(&self.kb, args).await
     }
 
     #[rmcp::tool(
         name = "kb_list",
-        description = "List entities of a given kind. Returns Page<EntitySummary>."
+        description = "List the units of one kind, filtered by state, tags or modification date. Returns Page<EntitySummary>."
     )]
     async fn kb_list(
         &self,
         Parameters(args): Parameters<kb::list::Args>,
     ) -> Result<CallToolResult, ErrorData> {
-        kb::list::run(&self.index, args).await
+        kb::list::run(&self.kb, args).await
     }
 
     #[rmcp::tool(
         name = "kb_kinds",
-        description = "List every entity kind accepted by kb_list / kb_search, with descriptions and alias expansion."
+        description = "List the kinds the KB's definition names, with labels and descriptions."
     )]
     async fn kb_kinds(&self) -> Result<CallToolResult, ErrorData> {
-        kb::kinds::run().await
+        kb::kinds::run(&self.kb).await
     }
 
     #[rmcp::tool(
-        name = "kb_get",
-        description = "Fetch an entity by path OR {kind, slug}. Returns null when missing."
+        name = "kb_next",
+        description = "What to work on: active work items with their next action, then open tasks in date buckets (overdue, today, in-progress, upcoming, priority)."
     )]
-    async fn kb_get(
+    async fn kb_next(
         &self,
-        Parameters(args): Parameters<kb::get::Args>,
+        Parameters(args): Parameters<kb::next::Args>,
     ) -> Result<CallToolResult, ErrorData> {
-        kb::get::run(&self.index, args).await
+        kb::next::run(&self.kb, &self.journal_tz, args).await
     }
 
     #[rmcp::tool(
-        name = "tasks_list_due",
-        description = "List tasks by due-date scope (today / overdue / upcoming / range)."
+        name = "kb_backlinks",
+        description = "Find notes whose links resolve to a target, in any link style, with line and heading."
     )]
-    async fn tasks_list_due(
+    async fn kb_backlinks(
         &self,
-        Parameters(args): Parameters<tasks::list_due::Args>,
+        Parameters(args): Parameters<kb::backlinks::Args>,
     ) -> Result<CallToolResult, ErrorData> {
-        tasks::list_due::run(&self.index, args).await
+        kb::backlinks::run(&self.kb, args).await
     }
 
     #[rmcp::tool(
-        name = "journal_get_today",
-        description = "Read-only fetch of today's journal entry. Returns null when missing."
+        name = "kb_related",
+        description = "Find notes related to a source note: linked within two hops, or sharing tags."
     )]
-    async fn journal_get_today(
+    async fn kb_related(
         &self,
-        Parameters(args): Parameters<journal::get_today::Args>,
+        Parameters(args): Parameters<kb::related::Args>,
     ) -> Result<CallToolResult, ErrorData> {
-        journal::get_today::run(&self.index, &self.journal_tz, args).await
+        kb::related::run(&self.kb, args).await
     }
 
     #[rmcp::tool(
-        name = "people_get",
-        description = "Fetch one person by exact slug OR fuzzy name."
+        name = "kb_git_log",
+        description = "Recent commit history of the KB repo, optionally filtered to a path."
     )]
-    async fn people_get(
+    async fn kb_git_log(
         &self,
-        Parameters(args): Parameters<people::get::Args>,
+        Parameters(args): Parameters<kb::git_log::Args>,
     ) -> Result<CallToolResult, ErrorData> {
-        people::get::run(&self.index, args).await
-    }
-
-    #[rmcp::tool(
-        name = "inbox_list",
-        description = "List inbox items, newest first. Supports limit / since / cursor."
-    )]
-    async fn inbox_list(
-        &self,
-        Parameters(args): Parameters<inbox::list::Args>,
-    ) -> Result<CallToolResult, ErrorData> {
-        inbox::list::run(&self.index, args).await
+        kb::git_log::run(&self.kb, &self.root, args).await
     }
 
     // --- write tools ------------------------------------------------------
 
     #[rmcp::tool(
+        name = "kb_create",
+        description = "Create a unit of a kind (or a standalone template) from its template, at the path the definition gives, as one commit. Optional body, frontmatter fields and path placeholders."
+    )]
+    async fn kb_create(
+        &self,
+        Parameters(args): Parameters<kb::create::Args>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let id = identity_or_anonymous(extract_identity(&context));
+        kb::create::run(self.write_ctx()?, id, args).await
+    }
+
+    #[rmcp::tool(
+        name = "kb_edit",
+        description = "Edit one existing file with ordered str_replace edits (each old_str must match exactly once), as one commit. expected_sha guards against concurrent changes; dry_run returns the diff. Returns check violations for the result."
+    )]
+    async fn kb_edit(
+        &self,
+        Parameters(args): Parameters<kb::edit::Args>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let id = identity_or_anonymous(extract_identity(&context));
+        kb::edit::run(self.write_ctx()?, id, args).await
+    }
+
+    #[rmcp::tool(
         name = "inbox_capture",
-        description = "Append a new inbox note. Returns commit + diff and the created entity."
+        description = "Capture a note into the inbox in one call: a new inbox unit from its template, with the body below it."
     )]
     async fn inbox_capture(
         &self,
@@ -387,60 +350,8 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "tasks_create",
-        description = "Create a task under a project / area / journal page. Returns the new id_marker."
-    )]
-    async fn tasks_create(
-        &self,
-        Parameters(args): Parameters<tasks::create::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        tasks::create::run(self.write_ctx()?, id, args).await
-    }
-
-    #[rmcp::tool(
-        name = "tasks_update",
-        description = "Update task fields by id_marker with expected_sha optimistic concurrency."
-    )]
-    async fn tasks_update(
-        &self,
-        Parameters(args): Parameters<tasks::update::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        tasks::update::run(self.write_ctx()?, id, args).await
-    }
-
-    #[rmcp::tool(
-        name = "tasks_complete",
-        description = "Mark a task complete; recurrence rules generate the next occurrence."
-    )]
-    async fn tasks_complete(
-        &self,
-        Parameters(args): Parameters<tasks::complete::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        tasks::complete::run(self.write_ctx()?, id, args).await
-    }
-
-    #[rmcp::tool(
-        name = "journal_get_or_create_today",
-        description = "Fetch today's journal, creating it from templates/daily.md if absent."
-    )]
-    async fn journal_get_or_create_today(
-        &self,
-        Parameters(args): Parameters<journal::get_or_create_today::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        journal::get_or_create_today::run(self.write_ctx()?, id, args).await
-    }
-
-    #[rmcp::tool(
         name = "journal_append",
-        description = "Append a paragraph (or heading + body) to a journal entry. Auto-creates the day's entry from templates/daily.md if it doesn't exist yet, so no separate journal_get_or_create_today call is needed first. Passing expected_sha for a non-existent day returns a conflict."
+        description = "Append a paragraph (or a heading and body) to a day's journal entry, creating the entry from its template in the same commit when it does not exist. Passing expected_sha for a day without an entry returns a conflict."
     )]
     async fn journal_append(
         &self,
@@ -452,194 +363,6 @@ impl KbMcpHandler {
     }
 
     #[rmcp::tool(
-        name = "projects_create",
-        description = "Create projects/<slug>.md from templates/project.md. Errors on collision."
-    )]
-    async fn projects_create(
-        &self,
-        Parameters(args): Parameters<projects::create::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        projects::create::run(self.write_ctx()?, id, args).await
-    }
-
-    #[rmcp::tool(
-        name = "projects_update_status",
-        description = "Update project frontmatter status (folder projects: their index.md). status=done requires confirm and archives; folder projects cannot be archived here."
-    )]
-    async fn projects_update_status(
-        &self,
-        Parameters(args): Parameters<projects::update_status::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        projects::update_status::run(self.write_ctx()?, id, args).await
-    }
-
-    #[rmcp::tool(
-        name = "projects_append_note",
-        description = "Append a dated note under the project's ## Notes section."
-    )]
-    async fn projects_append_note(
-        &self,
-        Parameters(args): Parameters<projects::append_note::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        projects::append_note::run(self.write_ctx()?, id, args).await
-    }
-
-    #[rmcp::tool(
-        name = "people_create",
-        description = "Create people/<slug>.md from templates/person.md."
-    )]
-    async fn people_create(
-        &self,
-        Parameters(args): Parameters<people::create::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        people::create::run(self.write_ctx()?, id, args).await
-    }
-
-    #[rmcp::tool(
-        name = "people_append_note",
-        description = "Append a dated note under the person's ## Notes section."
-    )]
-    async fn people_append_note(
-        &self,
-        Parameters(args): Parameters<people::append_note::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        people::append_note::run(self.write_ctx()?, id, args).await
-    }
-
-    // --- areas (write) ----------------------------------------------------
-
-    #[rmcp::tool(
-        name = "areas_create",
-        description = "Create areas/<slug>.md from templates/area.md. Errors on collision."
-    )]
-    async fn areas_create(
-        &self,
-        Parameters(args): Parameters<areas::create::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        areas::create::run(self.write_ctx()?, id, args).await
-    }
-
-    #[rmcp::tool(
-        name = "areas_update_status",
-        description = "Update area frontmatter status (folder areas: their index.md). status=done requires confirm and archives; folder areas cannot be archived here."
-    )]
-    async fn areas_update_status(
-        &self,
-        Parameters(args): Parameters<areas::update_status::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        areas::update_status::run(self.write_ctx()?, id, args).await
-    }
-
-    #[rmcp::tool(
-        name = "areas_append_note",
-        description = "Append a dated note under the area's ## Notes section."
-    )]
-    async fn areas_append_note(
-        &self,
-        Parameters(args): Parameters<areas::append_note::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        areas::append_note::run(self.write_ctx()?, id, args).await
-    }
-
-    // --- reference (write) ------------------------------------------------
-
-    #[rmcp::tool(
-        name = "reference_create",
-        description = "Create reference/<slug>.md (nested slug allowed) from templates/reference.md. Pass `body` to write the note's content in the same commit."
-    )]
-    async fn reference_create(
-        &self,
-        Parameters(args): Parameters<reference::create::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        reference::create::run(self.write_ctx()?, id, args).await
-    }
-
-    #[rmcp::tool(
-        name = "reference_append_note",
-        description = "Append a dated note under the reference note's ## Notes section."
-    )]
-    async fn reference_append_note(
-        &self,
-        Parameters(args): Parameters<reference::append_note::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        reference::append_note::run(self.write_ctx()?, id, args).await
-    }
-
-    // --- tasks_move (write) -----------------------------------------------
-
-    #[rmcp::tool(
-        name = "tasks_move",
-        description = "Move a task line from one parent entity's ## Tasks section to another's."
-    )]
-    async fn tasks_move(
-        &self,
-        Parameters(args): Parameters<tasks::move_::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        tasks::move_::run(self.write_ctx()?, id, args).await
-    }
-
-    // --- kb read helpers --------------------------------------------------
-
-    #[rmcp::tool(
-        name = "kb_backlinks",
-        description = "Find entities whose body references a target via wikilinks or markdown links."
-    )]
-    async fn kb_backlinks(
-        &self,
-        Parameters(args): Parameters<kb::backlinks::Args>,
-    ) -> Result<CallToolResult, ErrorData> {
-        kb::backlinks::run(&self.index, args).await
-    }
-
-    #[rmcp::tool(
-        name = "kb_related",
-        description = "Find entities related to a source entity, ranked by shared-tag overlap."
-    )]
-    async fn kb_related(
-        &self,
-        Parameters(args): Parameters<kb::related::Args>,
-    ) -> Result<CallToolResult, ErrorData> {
-        kb::related::run(&self.index, args).await
-    }
-
-    #[rmcp::tool(
-        name = "kb_git_log",
-        description = "Recent commit history of the KB repo, optionally filtered to a path."
-    )]
-    async fn kb_git_log(
-        &self,
-        Parameters(args): Parameters<kb::git_log::Args>,
-    ) -> Result<CallToolResult, ErrorData> {
-        kb::git_log::run(&self.root, args).await
-    }
-
-    // --- kb_diff_preview (write) ------------------------------------------
-
-    // --- share tools ------------------------------------------------------
-
-    #[rmcp::tool(
         name = "share_create",
         description = "Mint a share link for one KB page. Returns the URL to send. Writes a registry row only — no commit."
     )]
@@ -647,7 +370,7 @@ impl KbMcpHandler {
         &self,
         Parameters(args): Parameters<share::create::Args>,
     ) -> Result<CallToolResult, ErrorData> {
-        share::create::run(self.share_ctx()?, &self.root, args).await
+        share::create::run(self.share_ctx()?, &self.kb, &self.root, args).await
     }
 
     #[rmcp::tool(
@@ -672,24 +395,26 @@ impl KbMcpHandler {
         share::revoke::run(self.share_ctx()?, args).await
     }
 
-    #[rmcp::tool(
-        name = "kb_diff_preview",
-        description = "Preview the unified diff of a full-content write without committing."
-    )]
-    async fn kb_diff_preview(
-        &self,
-        Parameters(args): Parameters<kb::diff_preview::Args>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let id = identity_or_anonymous(extract_identity(&context));
-        kb::diff_preview::run(self.write_ctx()?, id, args).await
-    }
+    // --- admin tools ------------------------------------------------------
 
-    // --- archive (admin) --------------------------------------------------
+    #[rmcp::tool(
+        name = "kb_health",
+        description = "Admin: structured server status (version, uptime, repo head, watcher lag, last write)."
+    )]
+    async fn kb_health(&self) -> Result<CallToolResult, ErrorData> {
+        let health = self.health.as_ref().ok_or_else(|| {
+            ErrorData::new(
+                ErrorCode::INTERNAL_ERROR,
+                "kb_health is not configured on this server instance".to_owned(),
+                None::<serde_json::Value>,
+            )
+        })?;
+        kb::health::run(&self.kb, health).await
+    }
 
     #[rmcp::tool(
         name = "archive_move",
-        description = "Move an entity to archive/<path>. Destructive; requires confirm=true."
+        description = "Move a file under the archive prefix. Destructive; requires confirm=true."
     )]
     async fn archive_move(
         &self,
@@ -702,7 +427,7 @@ impl KbMcpHandler {
 
     #[rmcp::tool(
         name = "archive_restore",
-        description = "Restore an entity from archive/<path> back to its original path."
+        description = "Restore a file from the archive back to its original path."
     )]
     async fn archive_restore(
         &self,
@@ -714,13 +439,68 @@ impl KbMcpHandler {
     }
 }
 
+impl KbMcpHandler {
+    /// The KB's conventions for remote agents (plan 12 §5): structure,
+    /// fields, states and task syntax from the definition, plus the
+    /// `AGENTS.md` sections it names.
+    fn conventions(&self) -> String {
+        let s = self.kb.snapshot();
+        let agents = s.framework.agents_file().and_then(|path| s.doc(path));
+        s.framework.mcp_instructions(agents)
+    }
+
+    /// Every tool with self-contained schemas, and the `kind` argument of
+    /// `kb_list` and `kb_create` limited to what the definition names.
+    fn advertised_tools(&self) -> Vec<Tool> {
+        let s = self.kb.snapshot();
+        let kinds: Vec<serde_json::Value> = s
+            .framework
+            .kinds()
+            .iter()
+            .map(|k| k.name.clone().into())
+            .collect();
+        let mut creatable = kinds.clone();
+        creatable.extend(
+            s.framework
+                .standalone_templates()
+                .iter()
+                .map(|t| t.name.clone().into()),
+        );
+        self.tool_router
+            .list_all()
+            .into_iter()
+            .map(|mut tool| {
+                let mut input = schema::inline_defs(&tool.input_schema);
+                let allowed = match tool.name.as_ref() {
+                    "kb_list" => Some(&kinds),
+                    "kb_create" => Some(&creatable),
+                    _ => None,
+                };
+                if let Some(allowed) = allowed
+                    && let Some(kind) = input
+                        .get_mut("properties")
+                        .and_then(|p| p.get_mut("kind"))
+                        .and_then(|k| k.as_object_mut())
+                {
+                    kind.insert("enum".to_owned(), allowed.clone().into());
+                }
+                tool.input_schema = Arc::new(input);
+                if let Some(out) = tool.output_schema.as_ref() {
+                    tool.output_schema = Some(Arc::new(schema::inline_defs(out)));
+                }
+                tool
+            })
+            .collect()
+    }
+}
+
 #[tool_handler]
 impl ServerHandler for KbMcpHandler {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("kb-mcp", &self.server_version))
             .with_protocol_version(ProtocolVersion::V_2025_03_26)
-            .with_instructions(instructions())
+            .with_instructions(instructions(&self.conventions()))
     }
 
     /// Advertise tools with fully self-contained input/output schemas: every
@@ -740,18 +520,7 @@ impl ServerHandler for KbMcpHandler {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let tools = self
-            .tool_router
-            .list_all()
-            .into_iter()
-            .map(|mut tool| {
-                tool.input_schema = Arc::new(schema::inline_defs(&tool.input_schema));
-                if let Some(out) = tool.output_schema.as_ref() {
-                    tool.output_schema = Some(Arc::new(schema::inline_defs(out)));
-                }
-                tool
-            })
-            .collect();
+        let tools = self.advertised_tools();
         Ok(ListToolsResult::with_all_items(tools)
             .with_ttl_ms(0)
             .with_cache_scope(CacheScope::Private))
@@ -948,9 +717,7 @@ impl ServerHandler for KbMcpHandler {
             _ => (None, None),
         };
 
-        // Update last-write tracking for kb_health. Limited to real mutating
-        // tools — stubs return not_implemented without touching state, so
-        // recording them would make `last_write_outcome` misleading.
+        // Last-write tracking for kb_health.
         if WRITE_TOOLS.contains(&tool_name.as_str())
             && let Some(h) = &self.health
         {
@@ -1083,12 +850,19 @@ fn extract_write_fields(result: &CallToolResult) -> (Option<String>, Option<Stri
 mod tests {
     use super::*;
 
-    async fn test_handler() -> KbMcpHandler {
+    fn test_handler() -> (tempfile::TempDir, KbMcpHandler) {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("inbox")).unwrap();
+        std::fs::create_dir_all(dir.path().join(".kb/templates")).unwrap();
+        std::fs::write(dir.path().join(".kb/templates/memo.md"), "# {{title}}\n").unwrap();
+        std::fs::write(
+            dir.path().join(".kb/framework.toml"),
+            "version = 1\n[kinds.note]\nlabel = \"Notes\"\ndescription = \"A note.\"\nfile = \"notes/{slug}.md\"\n[templates.memo]\n",
+        )
+        .unwrap();
         let root = Arc::new(Root::new(dir.path().to_path_buf()).unwrap());
-        let index = Arc::new(Index::open_in_memory().await.unwrap());
-        KbMcpHandler::new("0.0.1-test".into(), root, index, "UTC".into())
+        let kb = Arc::new(Kb::load(dir.path()).unwrap());
+        let handler = KbMcpHandler::new("0.0.1-test".into(), root, kb, "UTC".into());
+        (dir, handler)
     }
 
     #[test]
@@ -1096,25 +870,89 @@ mod tests {
         assert!(!version().is_empty());
     }
 
-    #[tokio::test]
-    async fn handler_has_correct_server_info() {
-        let handler = test_handler().await;
+    #[test]
+    fn handler_has_correct_server_info() {
+        let (_dir, handler) = test_handler();
         let info = handler.get_info();
         assert_eq!(info.server_info.name, "kb-mcp");
+        // The definition's conventions follow the tool-surface text.
+        assert!(info.instructions.unwrap().contains("Notes"));
+    }
+
+    /// `kind` enums are filled from the definition, inline.
+    #[test]
+    fn kind_enums_come_from_the_definition() {
+        let (_dir, handler) = test_handler();
+        let tools = handler.advertised_tools();
+        for (name, want) in [
+            ("kb_list", serde_json::json!(["note"])),
+            ("kb_create", serde_json::json!(["note", "memo"])),
+        ] {
+            let tool = tools.iter().find(|t| t.name == name).unwrap();
+            let kind = &tool.input_schema["properties"]["kind"];
+            assert_eq!(kind["type"], "string", "{name}");
+            assert_eq!(kind["enum"], want, "{name}");
+        }
+        assert!(tools.iter().all(|t| !t.input_schema.contains_key("$defs")));
+    }
+
+    /// Every registered tool has exactly one scope list, and every listed
+    /// name is registered.
+    #[test]
+    fn scope_lists_match_the_router() {
+        let (_dir, handler) = test_handler();
+        let mut listed: Vec<&str> = READ_TOOLS
+            .iter()
+            .chain(WRITE_TOOLS)
+            .chain(ADMIN_TOOLS)
+            .copied()
+            .collect();
+        listed.sort_unstable();
+        let mut registered: Vec<String> = handler
+            .tool_router
+            .list_all()
+            .into_iter()
+            .map(|t| t.name.to_string())
+            .collect();
+        registered.sort_unstable();
+        assert_eq!(listed, registered);
+        assert_eq!(required_scope("kb_edit"), Scope::KbWrite);
+        assert_eq!(required_scope("kb_grep"), Scope::KbRead);
+        assert_eq!(required_scope("archive_move"), Scope::KbAdmin);
     }
 
     /// The instructions are a client's map of the surface; a tool missing from
     /// them is a tool the model will not reach for.
     #[test]
     fn instructions_name_every_tool() {
-        let text = instructions();
-        for tool in READ_TOOLS
-            .iter()
-            .chain(WRITE_TOOLS)
-            .chain(ADMIN_TOOLS)
-            .chain(stubs::STUB_TOOLS.iter().map(|(name, _)| name))
-        {
+        let text = instructions("");
+        for tool in READ_TOOLS.iter().chain(WRITE_TOOLS).chain(ADMIN_TOOLS) {
             assert!(text.contains(tool), "instructions omit {tool}");
+        }
+    }
+
+    /// The fixture carries the reference definition (plan 12 §1.5). Every
+    /// byte of the instructions is context a client pays for on each session.
+    #[test]
+    fn instructions_stay_short_on_the_reference_definition() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../server/tests/fixtures/know-mini");
+        let root = Arc::new(Root::new(dir.clone()).unwrap());
+        let kb = Arc::new(Kb::load(&dir).unwrap());
+        let handler = KbMcpHandler::new("0.0.1-test".into(), root, kb, "UTC".into());
+        let text = handler.get_info().instructions.unwrap();
+        eprintln!("instructions: {} bytes\n{text}", text.len());
+        assert!(text.len() < 6 * 1024, "{} bytes", text.len());
+        assert!(!text.contains("kb new") && !text.contains("kb check"));
+        // The framework names MCP tools in the conventions; they must exist.
+        let re = regex::Regex::new(r"`([a-z]+_[a-z_]+)`").unwrap();
+        for name in re.captures_iter(&text).map(|c| c[1].to_owned()) {
+            if name.starts_with("kb_") {
+                assert!(
+                    metric_tool_label(&name) != "unknown",
+                    "{name} is not a tool"
+                );
+            }
         }
     }
 }

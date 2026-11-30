@@ -14,17 +14,30 @@ pub struct Config {
     pub log_format: LogFormat,
     pub auth_db_path: PathBuf,
     pub kb_path: PathBuf,
-    pub index_db_path: PathBuf,
-    /// IANA TZ identifier used to compute "today" for journal_get_today.
-    /// Falls back to UTC if the value cannot be parsed at call time.
+    /// Ignored: the index lives in memory. Still accepted so a deployed
+    /// config that sets it keeps loading; startup warns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index_db_path: Option<PathBuf>,
+    /// IANA TZ identifier for "today" (`kb_next`, `journal_append`, the web
+    /// home) and for the dates new files get. Falls back to UTC if the value
+    /// cannot be parsed at call time.
     pub journal_tz: String,
 
-    /// Run the filesystem watcher that reindexes on out-of-band file changes.
-    /// On (`true`) by default. Safe to disable when this process has exclusive
-    /// ownership of the KB directory (e.g. a single-replica container with no
-    /// external writer): the write path already updates the index inline and
-    /// startup runs a full reindex, so the watcher only earns its keep when
-    /// something edits the files behind the server's back. Disabling it avoids
+    /// The kinds `inbox_capture` and `journal_append` write. The definition
+    /// has no property that marks a kind as the inbox or the journal, so
+    /// they are named here.
+    #[serde(default = "default_inbox_kind")]
+    pub inbox_kind: String,
+    #[serde(default = "default_journal_kind")]
+    pub journal_kind: String,
+
+    /// Run the filesystem watcher that rebuilds the index on out-of-band file
+    /// changes. On (`true`) by default. Safe to disable when this process has
+    /// exclusive ownership of the KB directory (e.g. a single-replica
+    /// container with no external writer): the write path already rebuilds
+    /// the index after each commit and startup builds it, so the watcher only
+    /// earns its keep when something edits the files behind the server's
+    /// back. Disabling it avoids
     /// the recursive inotify watch and its per-event wakeups entirely.
     #[serde(default = "default_watch")]
     pub watch: bool,
@@ -233,6 +246,14 @@ impl Default for OauthSettings {
     }
 }
 
+fn default_inbox_kind() -> String {
+    kbmcp_tools::write::context::DEFAULT_INBOX_KIND.to_owned()
+}
+
+fn default_journal_kind() -> String {
+    kbmcp_tools::write::context::DEFAULT_JOURNAL_KIND.to_owned()
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -241,8 +262,10 @@ impl Default for Config {
             log_format: LogFormat::Pretty,
             auth_db_path: PathBuf::from("state/auth.sqlite"),
             kb_path: PathBuf::from("../know"),
-            index_db_path: PathBuf::from("state/index.sqlite"),
+            index_db_path: None,
             journal_tz: "UTC".to_owned(),
+            inbox_kind: default_inbox_kind(),
+            journal_kind: default_journal_kind(),
             watch: true,
             git: GitConfig::default(),
             oauth: OauthSettings::default(),
@@ -587,5 +610,14 @@ mod tests {
             origin_of("https://user:pass@evil.example.com:8443/mcp"),
             None
         );
+    }
+
+    #[test]
+    fn a_config_with_the_retired_index_db_path_still_loads() {
+        let cfg: Config = Figment::from(Serialized::defaults(Config::default()))
+            .merge(Toml::string("index_db_path = \"/data/state/index.sqlite\""))
+            .extract()
+            .unwrap();
+        assert!(cfg.index_db_path.is_some());
     }
 }

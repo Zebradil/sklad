@@ -56,8 +56,8 @@
             # source below (import-from-derivation).
             cargoVendorDir = craneLib.vendorCargoDeps { inherit src; };
             strictDeps = true;
-            pname = "kbmcp-server";
-            cargoExtraArgs = "-p kbmcp-server";
+            pname = "kb";
+            cargoExtraArgs = "-p kbmcp-cli";
             # git2's vendored OpenSSL is built from source by a perl script.
             nativeBuildInputs = [ pkgs.perl ];
             # `ci.yml` runs the test suite; the image build doesn't repeat it.
@@ -127,7 +127,7 @@
               # Healthchecks run `wget --spider` against /healthz.
               pkgs.wget
               # The k3s initContainer runs a `/bin/sh -c` bootstrap script
-              # (cp, chmod, touch, git clone, kb-mcp init).
+              # (cp, chmod, touch, git clone, kb init).
               pkgs.bash
               pkgs.coreutils
               (pkgs.dockerTools.fakeNss.override {
@@ -145,14 +145,24 @@
             # /usr/local/bin keeps the paths of the Debian-based image, which
             # deploy manifests may call by absolute path. HOME must be writable
             # so git/ssh don't fall back to `/` on a read-only root.
+            # shortcut: the retired binary names link to `kb`, so manifests
+            # that call them by absolute path keep working: `kb-mcp <cmd>` is
+            # `kb <cmd>` (clap ignores argv[0]), and `kb` started as
+            # `kbmcp-server` runs `serve`. Drop them once the deploy manifests
+            # call `kb`.
             fakeRootCommands = ''
               mkdir -p usr/local/bin home/nonroot tmp
-              ln -s ${kbmcp-server}/bin/kbmcp-server ${kbmcp-server}/bin/kb-mcp usr/local/bin/
+              ln -s ${kbmcp-server}/bin/kb usr/local/bin/kb
+              ln -s ${kbmcp-server}/bin/kb usr/local/bin/kb-mcp
+              ln -s ${kbmcp-server}/bin/kb usr/local/bin/kbmcp-server
               chown 65532:65532 home/nonroot
               chmod 1777 tmp
             '';
             config = {
-              Entrypoint = [ "/usr/local/bin/kbmcp-server" ];
+              Entrypoint = [
+                "/usr/local/bin/kb"
+                "serve"
+              ];
               User = "65532:65532";
               Env = [
                 "PATH=/usr/local/bin:/bin"

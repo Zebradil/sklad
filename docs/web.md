@@ -70,10 +70,13 @@ external hostname, and without it a minted link has no URL to send.
   last changed, its open-task count, and its path; then its tags. A note with
   three or more second- or third-level headings gets an "On this page"
   outline beside it on wide screens.
-- Wikilinks are clickable, and relative Markdown links (`[log](log.md)`)
-  resolve against the note's own folder. Tasks render as (inert) checkboxes;
-  their Obsidian Tasks markers become labels (priority, due, scheduled, start,
-  done dates, recurrence) and `🆔` ids are hidden. Dataview blocks are hidden
+- Links resolve the way the index resolves them: root-relative
+  (`[x](/reference/x.md)`, canonical), file-relative (`[log](log.md)`, against
+  the note's own folder) and wikilinks. A link that resolves to nothing is
+  left as written. Tasks render as (inert) checkboxes; their `@key(value)`
+  tokens become labels (`@due(…)`, `@priority(…)`, `@every(…)`, …) and
+  `@id(…)` is hidden. Below the note, "Linked from" lists the notes linking
+  to it. Dataview blocks are hidden
   entirely, and raw HTML inside a note is escaped. An `![[embed]]` renders as
   a link to its target rather than inline — the transclusion is not followed.
 - `/healthz`, `/readyz`, `/mcp`, `/s`, and `/.well-known` keep precedence over
@@ -99,10 +102,10 @@ Mint from the browser (below), through the MCP tools (`share_create`,
 `share_list`, `share_revoke`, all `kb:write`), or with the CLI:
 
 ```sh
-kb-mcp share create reference/books/rust-book --label "sent to Jane"
-kb-mcp share create --label "sent to Jane"   # pick the page from a fuzzy list
-kb-mcp share list [--include-revoked]
-kb-mcp share revoke <id>
+kb share create reference/books/rust-book --label "sent to Jane"
+kb share create --label "sent to Jane"   # pick the page from a fuzzy list
+kb share list [--include-revoked]
+kb share revoke <id>
 ```
 
 ### Minting from the browser
@@ -161,8 +164,8 @@ cost: a recipient holding a revoked link cannot tell revocation from deletion.
 
 Share links live in `state/auth.sqlite`, alongside bearer tokens — the file the
 [backup procedure](./operations.md#backups) already covers. **Losing it revokes
-every link as well as every token.** The registry is deliberately kept out of
-`state/index.sqlite`, which is disposable and rebuilt on boot.
+every link as well as every token.** The search index is not on disk at all; it
+is rebuilt in memory on boot.
 
 ## Not built
 

@@ -1,7 +1,7 @@
 //! Snapshot tests for the v1 read-only MCP tools.
 //!
 //! These tests boot a real HTTP server pointing at the fixture KB at
-//! `crates/storage/tests/fixtures/know-mini`, perform the MCP handshake with a
+//! `crates/server/tests/fixtures/know-mini`, perform the MCP handshake with a
 //! `kb:read` bearer token, then call each tool and snapshot the JSON-RPC
 //! response (with volatile fields like `mtime` masked).
 
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use kbmcp_auth::{Scope, Scopes, TokenStore};
 use kbmcp_server::auth_layer::AuthLayer;
 use kbmcp_storage::fs::Root;
-use kbmcp_storage::index::Index;
+use kbmcp_storage::kb::Kb;
 use reqwest::Client;
 use serde_json::{Value, json};
 use tower::Layer;
@@ -24,13 +24,7 @@ struct TestServer {
 }
 
 fn fixture_path() -> std::path::PathBuf {
-    // crates/server/tests/ → ../../storage/tests/fixtures/know-mini
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("storage")
-        .join("tests")
-        .join("fixtures")
-        .join("know-mini")
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/know-mini")
 }
 
 async fn spawn_with_fixture() -> TestServer {
@@ -46,10 +40,7 @@ async fn spawn_with_fixture() -> TestServer {
         .unwrap();
 
     let root = Arc::new(Root::new(fixture_path()).unwrap());
-    let index = Arc::new(Index::open_in_memory().await.unwrap());
-    kbmcp_storage::reindex::full_reindex(&root, &index)
-        .await
-        .unwrap();
+    let index = Arc::new(Kb::load(root.path()).unwrap());
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -297,25 +288,25 @@ async fn kb_kinds_lists_full_set() {
         .collect();
     assert_eq!(
         names,
+        // The fixture definition's kinds, in definition order.
         vec![
             "project",
-            "task",
-            "person",
+            "ticket",
             "area",
-            "page",
             "reference",
+            "person",
             "journal",
             "inbox",
-            "template",
         ]
     );
+    assert_eq!(kinds[0]["label"], "Projects");
 }
 
 #[tokio::test]
 async fn kb_list_rejects_unknown_kind() {
     let server = spawn_with_fixture().await;
     let resp = server.call("kb_list", json!({"kind": "bogus"})).await;
-    // Unknown kind is rejected by the input schema (enum), not reachable code.
+    // Unknown kind is checked against the definition at run time.
     assert!(
         resp.get("error").is_some(),
         "expected schema rejection: {resp}"
@@ -359,143 +350,240 @@ async fn kb_list_pagination_no_duplicates() {
     assert!(!paths.is_empty(), "expected at least one project");
 }
 
-// --- kb_get ---
-
+/// Archived notes stay out of search unless asked for.
 #[tokio::test]
-async fn kb_get_by_path() {
+async fn kb_search_leaves_archived_notes_out_by_default() {
     let server = spawn_with_fixture().await;
-    let resp = server
-        .call("kb_get", json!({"path": "projects/test-project.md"}))
-        .await;
-    insta::assert_json_snapshot!("kb_get_test_project", snap(&resp));
-}
-
-#[tokio::test]
-async fn kb_get_by_kind_slug() {
-    let server = spawn_with_fixture().await;
-    let resp = server
-        .call("kb_get", json!({"kind": "person", "slug": "jane-doe"}))
-        .await;
-    insta::assert_json_snapshot!("kb_get_jane_doe", snap(&resp));
-}
-
-#[tokio::test]
-async fn kb_get_missing_returns_null() {
-    let server = spawn_with_fixture().await;
-    let resp = server
-        .call("kb_get", json!({"path": "does/not/exist.md"}))
-        .await;
-    assert_eq!(structured(&resp), Value::Null);
-}
-
-// --- tasks_list_due ---
-
-#[tokio::test]
-async fn tasks_list_due_today_range() {
-    let server = spawn_with_fixture().await;
-    // The fixture has a task due 2026-05-14 in the journal entry — use Range
-    // to make the snapshot independent of the wall clock.
+    let paths = |resp: &Value| -> Vec<String> {
+        structured(resp)["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["path"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let resp = server.call("kb_search", json!({"query": "zeppelin"})).await;
+    assert!(paths(&resp).is_empty(), "{resp}");
     let resp = server
         .call(
-            "tasks_list_due",
-            json!({
-                "scope": { "kind": "range", "from": "2026-05-14", "to": "2026-05-14" }
-            }),
+            "kb_search",
+            json!({"query": "zeppelin", "include_archived": true}),
         )
         .await;
-    insta::assert_json_snapshot!("tasks_due_range_2026_05_14", snap(&resp));
+    assert_eq!(paths(&resp), ["archive/projects/retired-effort.md"]);
+}
+
+/// `status` matches each kind's own state field (`state` for tickets).
+#[tokio::test]
+async fn status_filters_use_the_kinds_state_field() {
+    let server = spawn_with_fixture().await;
+    let resp = server
+        .call("kb_list", json!({"kind": "ticket", "status": "done"}))
+        .await;
+    let items = structured(&resp)["items"].as_array().unwrap().clone();
+    assert_eq!(items.len(), 1, "{resp}");
+    assert_eq!(items[0]["slug"], "2026-05-01_shipped-thing");
+
+    let resp = server
+        .call("kb_search", json!({"query": "shipped", "status": "done"}))
+        .await;
+    let items = structured(&resp)["items"].as_array().unwrap().clone();
+    assert!(!items.is_empty(), "{resp}");
+    assert!(items.iter().all(|h| h["kind"] == "ticket"), "{resp}");
 }
 
 #[tokio::test]
-async fn tasks_list_due_range_full_year() {
+async fn kb_backlinks_accepts_a_note_title() {
     let server = spawn_with_fixture().await;
+    let resp = server
+        .call("kb_backlinks", json!({"target": "jane doe"}))
+        .await;
+    let s = structured(&resp);
+    assert_eq!(s["target"], "people/jane-doe.md", "{resp}");
+    // By title too, where the file name differs.
     let resp = server
         .call(
-            "tasks_list_due",
-            json!({
-                "scope": { "kind": "range", "from": "2026-01-01", "to": "2026-12-31" }
-            }),
+            "kb_backlinks",
+            json!({"target": "The Rust Programming Language"}),
         )
         .await;
-    insta::assert_json_snapshot!("tasks_due_range_2026", snap(&resp));
+    assert_eq!(structured(&resp)["target"], "reference/books/rust-book.md");
+    let s = structured(
+        &server
+            .call("kb_backlinks", json!({"target": "Jane Doe"}))
+            .await,
+    );
+    assert!(
+        s["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["path"] == "reference/rendering-showcase.md"),
+        "{s}"
+    );
 }
 
+// --- kb_read / kb_grep / kb_next ---
+
 #[tokio::test]
-async fn tasks_list_due_invalid_range() {
+async fn kb_read_returns_a_file_or_one_section() {
     let server = spawn_with_fixture().await;
+    let raw = std::fs::read_to_string(fixture_path().join("projects/test-project.md")).unwrap();
+    let whole = structured(
+        &server
+            .call("kb_read", json!({"path": "projects/test-project.md"}))
+            .await,
+    );
+    assert_eq!(whole["content"], raw);
+    assert_eq!(whole["lines"], json!([1, raw.lines().count()]));
+    assert_eq!(whole["blob_sha"].as_str().unwrap().len(), 40);
+
+    for section in ["#tasks", "Test Project > Tasks", "tasks"] {
+        let s = structured(
+            &server
+                .call(
+                    "kb_read",
+                    json!({"path": "projects/test-project.md", "section": section}),
+                )
+                .await,
+        );
+        assert!(
+            s["content"].as_str().unwrap().starts_with("## Tasks\n"),
+            "{s}"
+        );
+        assert!(!s["content"].as_str().unwrap().contains("## Notes"), "{s}");
+        assert_eq!(s["heading"], json!(["Test Project", "Tasks"]));
+        assert_eq!(s["anchor"], "tasks");
+        assert_eq!(s["blob_sha"], whole["blob_sha"]);
+    }
+
     let resp = server
         .call(
-            "tasks_list_due",
-            json!({
-                "scope": { "kind": "range", "from": "2026-06-01", "to": "2026-05-01" }
-            }),
+            "kb_read",
+            json!({"path": "projects/test-project.md", "section": "#nope"}),
         )
         .await;
-    assert_eq!(resp["error"]["code"], -32602);
+    assert_eq!(resp["error"]["code"], -32602, "{resp}");
 }
 
-// --- journal_get_today ---
-
+/// `from_line` before the file or section starts means its start.
 #[tokio::test]
-async fn journal_get_today_explicit_date() {
+async fn kb_read_clamps_from_line_to_the_start() {
     let server = spawn_with_fixture().await;
-    let resp = server
-        .call("journal_get_today", json!({"date": "2026-05-14"}))
-        .await;
-    insta::assert_json_snapshot!("journal_get_today_explicit", snap(&resp));
+    let path = "projects/test-project.md";
+    let read = |args: Value| {
+        let server = &server;
+        async move { structured(&server.call("kb_read", args).await) }
+    };
+    let whole = read(json!({ "path": path, "from_line": 0 })).await;
+    assert_eq!(whole["lines"][0], 1, "{whole}");
+    let section = read(json!({ "path": path, "section": "#tasks" })).await;
+    let start = section["lines"][0].as_u64().unwrap();
+    assert!(start > 2);
+    let clamped = read(json!({ "path": path, "section": "#tasks", "from_line": 2 })).await;
+    assert_eq!(clamped["lines"], section["lines"]);
+    assert_eq!(clamped["content"], section["content"]);
 }
 
+/// Hidden and excluded paths read like missing files.
 #[tokio::test]
-async fn journal_get_today_missing_returns_null() {
+async fn kb_read_refuses_paths_the_walk_skips() {
     let server = spawn_with_fixture().await;
-    let resp = server
-        .call("journal_get_today", json!({"date": "1999-01-01"}))
-        .await;
-    assert_eq!(structured(&resp), Value::Null);
-}
-
-// --- people_get ---
-
-#[tokio::test]
-async fn people_get_by_slug() {
-    let server = spawn_with_fixture().await;
-    let resp = server.call("people_get", json!({"slug": "jane-doe"})).await;
-    insta::assert_json_snapshot!("people_get_jane_slug", snap(&resp));
-}
-
-#[tokio::test]
-async fn people_get_by_name_fuzzy() {
-    let server = spawn_with_fixture().await;
-    let resp = server.call("people_get", json!({"name": "Jane Doe"})).await;
-    insta::assert_json_snapshot!("people_get_jane_fuzzy", snap(&resp));
+    for path in [".kb/framework.toml", "../Cargo.toml", "projects/missing.md"] {
+        let resp = server.call("kb_read", json!({"path": path})).await;
+        assert_eq!(resp["error"]["code"], -32001, "{path}: {resp}");
+    }
 }
 
 #[tokio::test]
-async fn people_get_no_match_returns_null() {
+async fn kb_grep_matches_lines_with_context_and_globs() {
     let server = spawn_with_fixture().await;
-    let resp = server
-        .call("people_get", json!({"name": "Totally Unrelated Stranger"}))
-        .await;
-    assert_eq!(structured(&resp), Value::Null);
+    let s = structured(
+        &server
+            .call(
+                "kb_grep",
+                json!({"pattern": "@due\\(2026-06-01\\)", "paths": ["projects/**"], "context": 1}),
+            )
+            .await,
+    );
+    let matches = s["matches"].as_array().unwrap();
+    assert_eq!(matches.len(), 3, "{s}");
+    assert!(
+        matches
+            .iter()
+            .all(|m| m["path"] == "projects/test-project.md")
+    );
+    assert_eq!(matches[0]["line"], 15);
+    assert_eq!(matches[0]["before"], json!([""]));
+    assert_eq!(s["truncated"], false);
+
+    let s = structured(
+        &server
+            .call("kb_grep", json!({"pattern": "(?i)TASKS", "max_matches": 1}))
+            .await,
+    );
+    assert_eq!(s["matches"].as_array().unwrap().len(), 1);
+    assert_eq!(s["truncated"], true);
+
+    let resp = server.call("kb_grep", json!({"pattern": "("})).await;
+    assert_eq!(resp["error"]["code"], -32602, "{resp}");
 }
 
 #[tokio::test]
-async fn people_get_both_args_invalid() {
+async fn kb_next_lists_open_tasks_by_bucket() {
     let server = spawn_with_fixture().await;
-    let resp = server
-        .call(
-            "people_get",
-            json!({"slug": "jane-doe", "name": "Jane Doe"}),
-        )
-        .await;
-    assert_eq!(resp["error"]["code"], -32602);
+    let s = structured(&server.call("kb_next", json!({"today": "2026-05-14"})).await);
+    assert_eq!(s["today"], "2026-05-14");
+    let tasks = s["tasks"].as_array().unwrap();
+    let bucket = |text: &str| {
+        tasks
+            .iter()
+            .find(|t| t["text"] == text)
+            .map(|t| t["bucket"].clone())
+    };
+    assert_eq!(bucket("Review PR #42"), Some(json!("today")), "{s}");
+    assert_eq!(
+        bucket("Working on storage layer"),
+        Some(json!("in-progress"))
+    );
+    assert_eq!(bucket("Set up the project"), None, "done tasks stay out");
+
+    let s = structured(
+        &server
+            .call(
+                "kb_next",
+                json!({"today": "2026-05-14", "in": "projects/test-project.md"}),
+            )
+            .await,
+    );
+    let tasks = s["tasks"].as_array().unwrap();
+    assert!(
+        tasks
+            .iter()
+            .all(|t| t["path"] == "projects/test-project.md"),
+        "{s}"
+    );
 }
 
-// --- inbox_list ---
-
+/// Write tools need `kb:write`; this server's token has `kb:read` only.
 #[tokio::test]
-async fn inbox_list_default() {
+async fn a_read_token_cannot_write() {
     let server = spawn_with_fixture().await;
-    let resp = server.call("inbox_list", json!({})).await;
-    insta::assert_json_snapshot!("inbox_list_default", snap(&resp));
+    for (tool, args) in [
+        (
+            "kb_edit",
+            json!({ "path": "projects/test-project.md", "edits": [{ "old_str": "Goal", "new_str": "x" }] }),
+        ),
+        ("kb_create", json!({ "kind": "project", "title": "Nope" })),
+    ] {
+        let resp = server.call(tool, args).await;
+        assert_eq!(resp["error"]["code"], -32001, "{tool}: {resp}");
+        assert!(
+            resp["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("requires scope kb:write"),
+            "{resp}"
+        );
+    }
 }

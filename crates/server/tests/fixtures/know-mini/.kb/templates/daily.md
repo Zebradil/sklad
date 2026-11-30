@@ -1,0 +1,9 @@
+---
+tags: []
+---
+
+# {{date}}
+
+## Tasks
+
+## Notes

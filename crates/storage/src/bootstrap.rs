@@ -2,7 +2,7 @@
 //! before the server will operate on it, plus an idempotent initializer.
 //!
 //! The server validates these at boot (read-only [`check`]) and refuses to
-//! start if any are unmet, instructing the operator to run `kb-mcp init`
+//! start if any are unmet, instructing the operator to run `kb init`
 //! (which calls [`init`]). The requirement list is intentionally data-driven
 //! so new requirements can be added in one place.
 
@@ -11,10 +11,6 @@ use std::path::Path;
 use git2::{Repository, Signature};
 
 use crate::git::Repo;
-
-/// Directories the write pipeline expects to exist before tools can create
-/// files under them (the pipeline requires a target's parent to exist).
-const REQUIRED_DIRS: &[&str] = &["journal", "projects", "inbox", "templates"];
 
 /// Patterns the KB `.gitignore` must contain so the write pipeline's sidecar
 /// marker files never appear as untracked noise or get swept into `git add`.
@@ -55,11 +51,6 @@ const REQUIREMENTS: &[Requirement] = &[
         fix: fix_git_repo,
     },
     Requirement {
-        name: "required directories",
-        check: check_dirs,
-        fix: fix_dirs,
-    },
-    Requirement {
         name: ".gitignore patterns",
         check: check_gitignore,
         fix: fix_gitignore,
@@ -91,9 +82,7 @@ pub fn init(root: &Path) -> Result<Vec<String>, BootstrapError> {
         }
     }
 
-    // Commit .gitignore if it is new or modified relative to HEAD. Empty
-    // directories are intentionally not committed — git does not track them
-    // and only their on-disk existence matters to the write pipeline.
+    // Commit .gitignore if it is new or modified relative to HEAD.
     if commit_gitignore_if_changed(root)? {
         actions.push(".gitignore: committed".to_owned());
     }
@@ -110,26 +99,6 @@ fn check_git_repo(root: &Path) -> Status {
 
 fn fix_git_repo(root: &Path) -> Result<(), BootstrapError> {
     Repository::init(root)?;
-    Ok(())
-}
-
-fn check_dirs(root: &Path) -> Status {
-    let missing: Vec<&str> = REQUIRED_DIRS
-        .iter()
-        .copied()
-        .filter(|d| !root.join(d).is_dir())
-        .collect();
-    if missing.is_empty() {
-        Status::Ok
-    } else {
-        Status::Missing(format!("missing directories: {}", missing.join(", ")))
-    }
-}
-
-fn fix_dirs(root: &Path) -> Result<(), BootstrapError> {
-    for d in REQUIRED_DIRS {
-        std::fs::create_dir_all(root.join(d))?;
-    }
     Ok(())
 }
 
@@ -175,7 +144,7 @@ fn fix_gitignore(root: &Path) -> Result<(), BootstrapError> {
         content.push('\n');
     }
     if content.is_empty() {
-        content.push_str("# kb-mcp sidecar files (managed by `kb-mcp init`)\n");
+        content.push_str("# kb-mcp sidecar files (managed by `kb init`)\n");
     }
     for p in to_add {
         content.push_str(p);
@@ -204,7 +173,7 @@ fn commit_gitignore_if_changed(root: &Path) -> Result<bool, BootstrapError> {
         return Ok(false);
     }
     let sig = Signature::now("kb-mcp", "noreply@kb-mcp.local")?;
-    repo.commit_change(rel, "chore: kb-mcp init (.gitignore)", &sig)?;
+    repo.commit_change(rel, "chore: kb init (.gitignore)", &sig)?;
     Ok(true)
 }
 
@@ -240,13 +209,10 @@ mod tests {
     }
 
     #[test]
-    fn init_creates_required_dirs_and_repo() {
+    fn init_creates_the_repo() {
         let dir = tmp();
         init(dir.path()).unwrap();
         assert!(Repository::open(dir.path()).is_ok());
-        for d in REQUIRED_DIRS {
-            assert!(dir.path().join(d).is_dir(), "{d} created");
-        }
     }
 
     #[test]

@@ -54,22 +54,10 @@ async fn kb_search(
 | GET    | `/mcp`     | SSE stream-back (handled by rmcp)    |
 | GET    | `/healthz` | Health check (returns 200 OK)        |
 
-## Tool catalog (v1)
+## Tools
 
-All read tools require the `kb:read` scope. Write/admin tools land in sub-plan 06+.
-
-| Tool                | Args                                            | Returns                  | Notes                                                            |
-|---------------------|-------------------------------------------------|--------------------------|------------------------------------------------------------------|
-| `kb_ping`           | —                                               | `{ ok, server_version, server_time }` | Health check; bypasses no logic but still scope-gated. Result includes both `structuredContent` and a text-encoded JSON copy in `content[0]`. |
-| `kb_search`         | `{ query, kinds?, tags?, status?, limit?, cursor? }` | `Page<SearchHit>`   | FTS5 over entities + tasks. `cursor` is accepted but ignored (rankings shift between calls, so continuation tokens aren't meaningful); the response always omits `next_cursor`. |
-| `kb_list`           | `{ kind, status?, tags?, since?, limit?, cursor? }` | `Page<EntitySummary>` | Notes in a project or area folder, other than `index.md`, are `page`. |
-| `kb_get`            | `{ path }` OR `{ kind, slug }`                  | `EntityView \| null`     | Returns `blob_sha` for optimistic concurrency in write tools.    |
-| `tasks_list_due`    | `{ scope, limit?, include_done?, cursor? }`     | `Page<TaskView>`         | `scope` is an internally-tagged object keyed by `kind`: `{"kind":"today"}`, `{"kind":"overdue"}`, `{"kind":"upcoming","days":7}` (days optional, default 7, range 1–365), or `{"kind":"range","from":"YYYY-MM-DD","to":"YYYY-MM-DD"}`. "Today" is UTC. `cursor` is reserved/unsupported — passing one returns `-32602`. |
-| `journal_get_today` | `{ date? }`                                     | `EntityView \| null`     | Read-only; defaults to today in configured `journal_tz`. Creation lives in sub-plan 07. |
-| `people_get`        | `{ slug }` OR `{ name }` (exactly one)          | `EntityView \| null`     | Fuzzy name match via trigram-Dice (threshold 0.55); biases toward null over wrong match. |
-| `inbox_list`        | `{ limit?, since?, cursor? }`                   | `Page<EntitySummary>`    | Ordered by `captured` desc.                                      |
-
-Cursors are opaque strings keyed to the kind + sort order. Reusing a cursor with a different filter set is undefined; clients should treat cursors as one-shot continuation tokens.
+The tool list, with arguments, results and scopes, lives in
+[tool-catalog.md](tool-catalog.md).
 
 ## Configuration
 
@@ -80,5 +68,10 @@ Layered via figment: built-in defaults → `kb-mcp.toml` → `KBMCP_*` env vars.
 | `listen`     | `SocketAddr`   | `127.0.0.1:8080`  | `KBMCP_LISTEN`      |
 | `log_format` | `json\|pretty` | `pretty`          | `KBMCP_LOG_FORMAT`  |
 | `journal_tz` | IANA TZ name   | `UTC`             | `KBMCP_JOURNAL_TZ`  |
+| `inbox_kind` | kind name      | `inbox`           | `KBMCP_INBOX_KIND`  |
+| `journal_kind` | kind name    | `journal`         | `KBMCP_JOURNAL_KIND` |
+
+`inbox_kind` and `journal_kind` name the kinds `inbox_capture` and
+`journal_append` write; the definition has no property that marks them.
 
 Binding to `0.0.0.0` is rejected until sub-plan 09 (TLS/public exposure).

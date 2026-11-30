@@ -269,6 +269,7 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .search-page .search { margin-bottom: 2rem; }
 .search-page .search input { height: 2.9rem; font-size: 1rem; }
 .results { list-style: none; margin: 0; padding: 0; }
+.backlinks { margin-top: 3rem; }
 .results li { padding: 1rem 0; border-bottom: 1px solid var(--rule-soft); }
 .results a { font-weight: 500; }
 .results .path { display: block; font: 0.75rem var(--mono); color: var(--faint); margin-top: 0.1rem; }

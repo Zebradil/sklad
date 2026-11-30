@@ -1,18 +1,16 @@
-//! `kb_related` — find entities related to a source entity by shared tags.
-//! Read-only; ranks the rest of the KB by tag-overlap count (descending),
-//! breaking ties by path.
+//! `kb_related` — documents near a source document: linked to it within two
+//! hops, or sharing values of list-valued frontmatter keys such as `tags`.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
-use kbmcp_storage::index::Index;
+use kbmcp_storage::kb::Kb;
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::error;
-use crate::views::parse_tags;
+use crate::kb::arg;
 
 const DEFAULT_LIMIT: u32 = 20;
 const MAX_LIMIT: u32 = 100;
@@ -38,8 +36,10 @@ pub struct RelatedHit {
     pub path: String,
     pub kind: String,
     pub slug: String,
-    pub shared_tags: Vec<String>,
-    pub shared_count: usize,
+    pub title: String,
+    pub score: f64,
+    /// `link:N` for graph distance N, `shared:KEY=VALUE` per shared value.
+    pub reasons: Vec<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -48,79 +48,32 @@ pub struct RelatedResult {
     pub items: Vec<RelatedHit>,
 }
 
-pub async fn run(index: &Arc<Index>, args: Args) -> Result<CallToolResult, ErrorData> {
-    let path = args
-        .path
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty());
-    let kind = args
-        .kind
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty());
-    let slug = args
-        .slug
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty());
+pub async fn run(kb: &Arc<Kb>, args: Args) -> Result<CallToolResult, ErrorData> {
+    let s = kb.snapshot();
+    let (path, kind, slug) = (arg(args.path), arg(args.kind), arg(args.slug));
     let limit = args.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
+    let source = crate::kb::lookup(&s, path.as_deref(), kind.as_deref(), slug.as_deref())?
+        .ok_or_else(|| error::invalid_args("path|kind+slug", "source entity not found"))?;
 
-    let source = match (path.as_deref(), kind.as_deref(), slug.as_deref()) {
-        (Some(p), None, None) => index.get_entity(p).await.map_err(error::internal)?,
-        (None, Some(k), Some(s)) => index
-            .get_entity_by_kind_slug(k, s)
-            .await
-            .map_err(error::internal)?,
-        _ => {
-            return Err(error::invalid_args(
-                "path|kind+slug",
-                "provide either `path`, or both `kind` and `slug`",
-            ));
-        }
-    };
-    let source =
-        source.ok_or_else(|| error::invalid_args("path|kind+slug", "source entity not found"))?;
-
-    let source_tags: HashSet<String> = parse_tags(&source.tags_json)
+    let items = s
+        .index
+        .related(&source.path, limit)
+        .map_err(error::internal)?
         .into_iter()
-        .map(|t| t.to_ascii_lowercase())
+        .map(|h| {
+            let (kind, slug) = crate::kb::kind_slug(&s, &h.path);
+            RelatedHit {
+                path: h.path,
+                kind,
+                slug,
+                title: h.title,
+                score: h.score,
+                reasons: h.reasons,
+            }
+        })
         .collect();
-
-    let mut items: Vec<RelatedHit> = Vec::new();
-    if !source_tags.is_empty() {
-        let entities = crate::kb::collect_all_entities(index)
-            .await
-            .map_err(error::internal)?;
-        for row in entities {
-            if row.path == source.path {
-                continue;
-            }
-            let mut shared: Vec<String> = parse_tags(&row.tags_json)
-                .into_iter()
-                .filter(|t| source_tags.contains(&t.to_ascii_lowercase()))
-                .collect();
-            if shared.is_empty() {
-                continue;
-            }
-            shared.sort();
-            shared.dedup();
-            items.push(RelatedHit {
-                path: row.path,
-                kind: row.kind,
-                slug: row.slug,
-                shared_count: shared.len(),
-                shared_tags: shared,
-            });
-        }
-        // Rank: most shared tags first, then path for stable ordering.
-        items.sort_by(|a, b| {
-            b.shared_count
-                .cmp(&a.shared_count)
-                .then_with(|| a.path.cmp(&b.path))
-        });
-        items.truncate(limit);
-    }
-
     let result = RelatedResult {
-        source_path: source.path,
+        source_path: source.path.clone(),
         items,
     };
     let value = serde_json::to_value(&result).map_err(error::internal)?;

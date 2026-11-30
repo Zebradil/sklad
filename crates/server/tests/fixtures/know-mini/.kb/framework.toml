@@ -1,0 +1,172 @@
+# .kb/framework.toml — what goes where in this KB. Rust implements the
+# mechanisms; every kind, path, field and token here is data.
+version = 1
+
+[vault]
+# Prose for humans and agents: links are checked, no kind applies.
+docs = ["README.md", "AGENTS.md", "*/AGENTS.md"]
+exclude = ["private/**"]
+templates = ".kb/templates"
+
+[placeholders]
+handle = ["know-{n}", "{yyyy}-{mm}-{dd}"]
+
+[archive]
+prefix = "archive/"
+# A unit in a done state outside the archive is a judgement call, hence "info".
+done_outside = "info"
+
+[conventions]
+agents_file = "AGENTS.md"
+# Hand-written AGENTS.md sections the MCP server also serves.
+mcp_include = ["Editing Rules"]
+
+[policy]
+include = ["**/*.md"]
+allowlist = []
+severity = { physical_address = "warn" }
+
+# ── Kinds. Order = classification precedence and sidebar order. ──
+
+[kinds.project]
+label = "Projects"
+description = """Active effort with a goal and an end state. Starts as one \
+file; becomes a directory with index.md once it outgrows one file. Use tags, \
+not subdirectories, for categories."""
+file = "projects/{slug}.md"
+dir = "projects/{slug}"
+entry = "index.md"
+new = { form = "file" }
+template = "project"
+nav = { open = true, home = true }
+
+[kinds.project.fields]
+status    = { type = "enum", values = ["active", "paused", "done"], required = true }
+tags      = { type = "tags" }
+started   = { type = "date", required = true }
+completed = { type = "date" }
+
+[kinds.project.state]
+field    = "status"
+active   = ["active"]
+inactive = ["paused"]
+done     = ["done"]
+
+[kinds.project.members]
+# Any file may live in a project directory (code, data); markdown members
+# carry at most tags.
+fields = { tags = { type = "tags" } }
+
+[kinds.ticket]
+label = "Tickets"
+description = "Bounded piece of work with a goal and a finish line, one directory per ticket."
+dir = "tickets/{handle}_{slug}"
+entry = "TICKET.md"
+template = "ticket"
+guide = "tickets/AGENTS.md"
+next = { summary = "Next action" }
+nav = { open = true }
+
+[kinds.ticket.fields]
+state   = { type = "enum", values = ["intake", "ready", "in-progress", "blocked", "done"], required = true }
+tags    = { type = "tags" }
+issue   = { type = "text", pattern = '[\w.-]+/[\w.-]+#\d+', default = "example/kb#{n}" }
+project = { type = "ref", kind = "project" }
+
+[kinds.ticket.state]
+field    = "state"
+active   = ["in-progress", "ready", "blocked"]   # order = kb next rank
+inactive = ["intake"]
+done     = ["done"]
+
+[kinds.ticket.sections]
+"Goal"                = "always"
+"Acceptance criteria" = "always"
+"Next action"         = "active"   # non-empty while the state is active
+"Completion"          = "done"
+
+[kinds.ticket.members]
+strict = true
+files  = ["decisions/{yyyy}-{mm}-{dd}_{slug}.md", "steps/{nn}-{slug}.md", "LOG.md"]
+ignore = ["artifacts/**"]
+
+[kinds.area]
+label = "Areas"
+description = "Ongoing responsibility with no end date (household, health, family, finances)."
+file = "areas/{slug}.md"
+dir = "areas/{slug}"
+entry = "index.md"
+new = { form = "file" }
+template = "area"
+nav = { open = true }
+
+[kinds.area.fields]
+tags = { type = "tags" }
+
+[kinds.area.members]
+fields = { tags = { type = "tags" } }
+
+[kinds.reference]
+label = "Reference"
+description = "Things learned, organised in topic subdirectories."
+file = "reference/{path}.md"
+template = "reference"
+
+[kinds.reference.fields]
+tags   = { type = "tags" }
+source = { type = "text" }
+title  = { type = "text" }
+
+[kinds.person]
+label = "People"
+description = "One file per person, flat. No contact details."
+file = "people/{slug}.md"
+template = "person"
+
+[kinds.person.fields]
+birthday = { type = "partial-date" }
+tags     = { type = "tags" }
+
+[kinds.journal]
+label = "Journal"
+description = "Daily working log. One-off tasks may live here."
+file = "journal/{yyyy}/{mm}/{yyyy}-{mm}-{dd}.md"
+template = "daily"
+new = { unique = true }   # kb new returns the existing file
+
+[kinds.journal.fields]
+tags = { type = "tags" }
+
+[kinds.inbox]
+label = "Inbox"
+description = "Unsorted captures awaiting triage. Ask before moving."
+file = "inbox/{yyyy}-{mm}-{dd}-{slug}.md"
+template = "inbox"
+
+[kinds.inbox.fields]
+captured = { type = "datetime", required = true }
+tags     = { type = "tags" }
+
+# Standalone templates: not tied to a kind, need --path.
+[templates.session]
+description = "Brainstorming and meeting notes."
+
+# ── Tasks ──
+
+[tasks]
+markers  = { " " = "open", "/" = "in-progress", "x" = "done", "X" = "done", "-" = "cancelled" }
+open     = ["open", "in-progress"]
+done     = ["done"]                # these need a done date
+high     = ["highest", "high"]     # priorities kb next lists without a date
+aliases  = "warn"        # severity for a non-canonical token (none defined)
+tag      = '#[A-Za-z][\w/-]*'
+
+[tasks.fields]
+due        = { type = "date", syntax = ["@due({})"] }
+scheduled  = { type = "date", syntax = ["@scheduled({})"] }
+start      = { type = "date", syntax = ["@start({})"] }
+done       = { type = "date", syntax = ["@done({})"] }
+cancelled  = { type = "date", syntax = ["@cancelled({})"] }
+recurrence = { type = "text", syntax = ["@every({})"] }
+id         = { type = "text", syntax = ["@id({})"] }
+priority   = { type = "enum", values = ["highest", "high", "medium", "low", "lowest"], syntax = ["@priority({})"] }

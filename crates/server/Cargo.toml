@@ -7,19 +7,14 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "kb-mcp binary entrypoint."
-
-[[bin]]
-name = "kbmcp-server"
-path = "src/main.rs"
-
-[[bin]]
-name = "kb-mcp"
-path = "src/cli.rs"
+description = "Web and MCP server library; `kb serve` runs it."
 
 [dependencies]
 kbmcp-auth = { workspace = true }
 kbmcp-domain = { workspace = true }
+kbmcp-core = { workspace = true }
+kbmcp-framework = { workspace = true }
+kbmcp-retrieval = { workspace = true }
 kbmcp-storage = { workspace = true }
 kbmcp-tools = { workspace = true }
 clap = { workspace = true }
@@ -62,7 +57,7 @@ kbmcp-tools = { workspace = true }
 git2 = { workspace = true }
 jiff = { workspace = true }
 insta = { version = "=1.49.0", features = ["json"] }
-tempfile = "=3.27.0"
+tempfile = { workspace = true }
 sha1 = { workspace = true }
 hex = { workspace = true }
 jsonwebtoken = { workspace = true }
