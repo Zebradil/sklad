@@ -54,7 +54,7 @@ fs2 = "=0.4.3"
 similar = "=3.2.1"
 metrics = "=0.24.6"
 metrics-exporter-prometheus = { version = "=0.18.3", default-features = false, features = ["http-listener"] }
-sha2 = "=0.11.2"
+sha2 = "=0.11.3"
 hex = "=0.4.3"
 jsonwebtoken = { version = "=12.0.0", features = ["aws_lc_rs"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "rustls", "stream"] }
@@ -62,9 +62,9 @@ globset = "=0.4.22"
 strsim = "=0.11.1"
 rust-stemmers = "=1.2.0"
 unicode-normalization = "=0.1.26"
-toml = "=0.8.23"
+toml = { version = "=0.9.12", features = ["preserve_order"] }
 tempfile = "=3.27.0"
-toml_edit = { version = "=0.22.27", default-features = false, features = ["parse"] }
+toml_edit = { version = "=0.25.21", default-features = false, features = ["parse"] }
 kbmcp-auth = { path = "crates/auth" }
 kbmcp-domain = { path = "crates/domain" }
 kbmcp-storage = { path = "crates/storage" }

@@ -523,7 +523,7 @@ struct RawStandalone {
 /// path they concern.
 pub(crate) struct Ctx<'a> {
     source: &'a str,
-    doc: Option<toml_edit::ImDocument<&'a str>>,
+    doc: Option<toml_edit::Document<&'a str>>,
     errors: Vec<DefError>,
 }
 
@@ -531,7 +531,7 @@ impl<'a> Ctx<'a> {
     pub(crate) fn new(source: &'a str) -> Self {
         Self {
             source,
-            doc: toml_edit::ImDocument::parse(source).ok(),
+            doc: toml_edit::Document::parse(source).ok(),
             errors: Vec::new(),
         }
     }
