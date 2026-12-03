@@ -1,4 +1,4 @@
-# cargo-deny config for kb-mcp.
+# cargo-deny config for sklad.
 # https://embarkstudios.github.io/cargo-deny/
 
 [advisories]

@@ -1,8 +1,8 @@
 pub mod append;
 
-use kbmcp_framework::{NewFile, NewOptions};
-use kbmcp_storage::kb::Snapshot;
 use rmcp::ErrorData;
+use sklad_framework::{NewFile, NewOptions};
+use sklad_storage::kb::Snapshot;
 
 use crate::error;
 

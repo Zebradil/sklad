@@ -1645,198 +1645,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kbmcp-auth"
-version = "0.3.0"
-dependencies = [
- "argon2",
- "base64 0.23.1",
- "futures-util",
- "jsonwebtoken",
- "metrics",
- "rand 0.10.4",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "sqlx",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "kbmcp-cli"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "clap",
- "jiff",
- "kbmcp-core",
- "kbmcp-framework",
- "kbmcp-retrieval",
- "kbmcp-server",
- "serde",
- "serde_json",
- "serde_norway",
- "tokio",
-]
-
-[[package]]
-name = "kbmcp-core"
-version = "0.3.0"
-dependencies = [
- "hex",
- "ignore",
- "percent-encoding",
- "pulldown-cmark",
- "regex",
- "serde",
- "serde_json",
- "serde_norway",
- "sha1",
- "thiserror",
-]
-
-[[package]]
-name = "kbmcp-domain"
-version = "0.3.0"
-dependencies = [
- "serde",
- "serde_norway",
- "thiserror",
-]
-
-[[package]]
-name = "kbmcp-framework"
-version = "0.3.0"
-dependencies = [
- "globset",
- "ignore",
- "jiff",
- "kbmcp-core",
- "regex",
- "serde",
- "serde_json",
- "serde_norway",
- "thiserror",
- "toml 1.2.3+spec-1.1.0",
- "toml_edit 0.25.21+spec-1.1.0",
- "unicode-normalization",
-]
-
-[[package]]
-name = "kbmcp-retrieval"
-version = "0.3.0"
-dependencies = [
- "globset",
- "jiff",
- "kbmcp-core",
- "rust-stemmers",
- "serde",
- "serde_json",
- "strsim",
- "thiserror",
- "toml 1.2.3+spec-1.1.0",
- "unicode-normalization",
-]
-
-[[package]]
-name = "kbmcp-server"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "axum",
- "clap",
- "comrak",
- "dialoguer",
- "figment",
- "git2",
- "hex",
- "insta",
- "jiff",
- "jsonwebtoken",
- "kbmcp-auth",
- "kbmcp-core",
- "kbmcp-domain",
- "kbmcp-framework",
- "kbmcp-retrieval",
- "kbmcp-storage",
- "kbmcp-tools",
- "maud",
- "metrics",
- "metrics-exporter-prometheus",
- "percent-encoding",
- "regex",
- "reqwest",
- "rmcp",
- "serde",
- "serde_json",
- "sha1",
- "sha2",
- "syntect",
- "tempfile",
- "tokio",
- "tokio-util",
- "tower",
- "tracing",
- "tracing-subscriber",
- "two-face",
- "wiremock",
-]
-
-[[package]]
-name = "kbmcp-storage"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "fs2",
- "git2",
- "hex",
- "jiff",
- "kbmcp-auth",
- "kbmcp-core",
- "kbmcp-framework",
- "kbmcp-retrieval",
- "libc",
- "metrics",
- "notify",
- "notify-debouncer-mini",
- "serde",
- "serde_json",
- "sha1",
- "similar 3.2.1",
- "tempfile",
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "kbmcp-tools"
-version = "0.3.0"
-dependencies = [
- "getrandom 0.4.3",
- "git2",
- "hex",
- "http",
- "jiff",
- "kbmcp-auth",
- "kbmcp-core",
- "kbmcp-framework",
- "kbmcp-retrieval",
- "kbmcp-storage",
- "metrics",
- "regex",
- "rmcp",
- "schemars",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "kqueue"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2412,9 +2220,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"
@@ -3275,6 +3083,198 @@ name = "sketches-ddsketch"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "45f82fa313d625dd72aaa65ec0c9f8c95407add0510c1bef3c18ea7257ec34ce"
+
+[[package]]
+name = "sklad-auth"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "base64 0.23.1",
+ "futures-util",
+ "jsonwebtoken",
+ "metrics",
+ "rand 0.10.4",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sklad-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "jiff",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sklad-core",
+ "sklad-framework",
+ "sklad-retrieval",
+ "sklad-server",
+ "tokio",
+]
+
+[[package]]
+name = "sklad-core"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "ignore",
+ "percent-encoding",
+ "pulldown-cmark",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha1",
+ "thiserror",
+]
+
+[[package]]
+name = "sklad-domain"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_norway",
+ "thiserror",
+]
+
+[[package]]
+name = "sklad-framework"
+version = "0.1.0"
+dependencies = [
+ "globset",
+ "ignore",
+ "jiff",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sklad-core",
+ "thiserror",
+ "toml 1.2.3+spec-1.1.0",
+ "toml_edit 0.25.21+spec-1.1.0",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "sklad-retrieval"
+version = "0.1.0"
+dependencies = [
+ "globset",
+ "jiff",
+ "rust-stemmers",
+ "serde",
+ "serde_json",
+ "sklad-core",
+ "strsim",
+ "thiserror",
+ "toml 1.2.3+spec-1.1.0",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "sklad-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "comrak",
+ "dialoguer",
+ "figment",
+ "git2",
+ "hex",
+ "insta",
+ "jiff",
+ "jsonwebtoken",
+ "maud",
+ "metrics",
+ "metrics-exporter-prometheus",
+ "percent-encoding",
+ "regex",
+ "reqwest",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "sklad-auth",
+ "sklad-core",
+ "sklad-domain",
+ "sklad-framework",
+ "sklad-retrieval",
+ "sklad-storage",
+ "sklad-tools",
+ "syntect",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "two-face",
+ "wiremock",
+]
+
+[[package]]
+name = "sklad-storage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fs2",
+ "git2",
+ "hex",
+ "jiff",
+ "libc",
+ "metrics",
+ "notify",
+ "notify-debouncer-mini",
+ "serde",
+ "serde_json",
+ "sha1",
+ "similar 3.2.1",
+ "sklad-auth",
+ "sklad-core",
+ "sklad-framework",
+ "sklad-retrieval",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sklad-tools"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "git2",
+ "hex",
+ "http",
+ "jiff",
+ "metrics",
+ "regex",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sklad-auth",
+ "sklad-core",
+ "sklad-framework",
+ "sklad-retrieval",
+ "sklad-storage",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
 
 [[package]]
 name = "slab"

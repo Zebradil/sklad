@@ -1,7 +1,7 @@
-use kbmcp_auth::{Scope, Scopes, TokenStore};
-use kbmcp_server::auth_layer::AuthLayer;
 use reqwest::Client;
 use serde_json::{Value, json};
+use sklad_auth::{Scope, Scopes, TokenStore};
+use sklad_server::auth_layer::AuthLayer;
 use tower::Layer;
 
 struct TestServer {
@@ -32,16 +32,16 @@ async fn spawn_server_with_scopes(scopes: Vec<Scope>) -> TestServer {
     let addr = listener.local_addr().unwrap();
 
     let ct = tokio_util::sync::CancellationToken::new();
-    let server_version = kbmcp_tools::version().to_owned();
-    let root = std::sync::Arc::new(kbmcp_storage::fs::Root::new(dir.path().to_path_buf()).unwrap());
+    let server_version = sklad_tools::version().to_owned();
+    let root = std::sync::Arc::new(sklad_storage::fs::Root::new(dir.path().to_path_buf()).unwrap());
     let index = {
         std::fs::create_dir_all(dir.path().join(".kb")).unwrap();
         std::fs::write(dir.path().join(".kb/framework.toml"), "version = 1\n").unwrap();
-        std::sync::Arc::new(kbmcp_storage::kb::Kb::load(dir.path()).unwrap())
+        std::sync::Arc::new(sklad_storage::kb::Kb::load(dir.path()).unwrap())
     };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
-            Ok(kbmcp_tools::KbMcpHandler::new(
+            Ok(sklad_tools::KbMcpHandler::new(
                 server_version.clone(),
                 std::sync::Arc::clone(&root),
                 std::sync::Arc::clone(&index),
@@ -56,9 +56,9 @@ async fn spawn_server_with_scopes(scopes: Vec<Scope>) -> TestServer {
 
     let auth = AuthLayer::new(store.clone());
 
-    let router = kbmcp_server::router::build(
+    let router = sklad_server::router::build(
         auth.layer(mcp_service),
-        kbmcp_server::router::RouterParts::default(),
+        sklad_server::router::RouterParts::default(),
     );
 
     tokio::spawn(async move {
@@ -299,16 +299,16 @@ async fn healthz_does_not_require_auth() {
     store.migrate().await.unwrap();
 
     let ct = tokio_util::sync::CancellationToken::new();
-    let server_version = kbmcp_tools::version().to_owned();
-    let root = std::sync::Arc::new(kbmcp_storage::fs::Root::new(dir.path().to_path_buf()).unwrap());
+    let server_version = sklad_tools::version().to_owned();
+    let root = std::sync::Arc::new(sklad_storage::fs::Root::new(dir.path().to_path_buf()).unwrap());
     let index = {
         std::fs::create_dir_all(dir.path().join(".kb")).unwrap();
         std::fs::write(dir.path().join(".kb/framework.toml"), "version = 1\n").unwrap();
-        std::sync::Arc::new(kbmcp_storage::kb::Kb::load(dir.path()).unwrap())
+        std::sync::Arc::new(sklad_storage::kb::Kb::load(dir.path()).unwrap())
     };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
-            Ok(kbmcp_tools::KbMcpHandler::new(
+            Ok(sklad_tools::KbMcpHandler::new(
                 server_version.clone(),
                 std::sync::Arc::clone(&root),
                 std::sync::Arc::clone(&index),
@@ -322,9 +322,9 @@ async fn healthz_does_not_require_auth() {
     );
 
     let auth = AuthLayer::new(store);
-    let router = kbmcp_server::router::build(
+    let router = sklad_server::router::build(
         auth.layer(mcp_service),
-        kbmcp_server::router::RouterParts::default(),
+        sklad_server::router::RouterParts::default(),
     );
 
     tokio::spawn(async move {

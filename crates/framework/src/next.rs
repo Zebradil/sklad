@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use jiff::ToSpan;
 use jiff::civil::Date;
-use kbmcp_core::Document;
 use serde::Serialize;
 use serde_json::{Map, Value};
+use sklad_core::Document;
 
 use crate::Framework;
 use crate::classify::Role;

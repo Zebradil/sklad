@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use kbmcp_core::Document;
-use kbmcp_framework::FieldType;
-use kbmcp_storage::kb::Snapshot;
 use schemars::JsonSchema;
 use serde::Serialize;
+use sklad_core::Document;
+use sklad_framework::FieldType;
+use sklad_storage::kb::Snapshot;
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Page<T> {

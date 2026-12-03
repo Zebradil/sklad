@@ -5,11 +5,11 @@ use axum::body::Body;
 use axum::body::HttpBody;
 use axum::http::{HeaderValue, Request, Response, StatusCode, header};
 use axum::response::IntoResponse;
-use kbmcp_auth::{AuthError, JwksCache, TOKEN_PREFIX, TokenStore};
+use sklad_auth::{AuthError, JwksCache, TOKEN_PREFIX, TokenStore};
 use tower::{Layer, Service};
 
 /// Authentication method that produced a request's identity. Wired into
-/// the request extensions alongside the [`kbmcp_auth::TokenIdentity`] so
+/// the request extensions alongside the [`sklad_auth::TokenIdentity`] so
 /// the 401 path can decide whether to advertise the OAuth Resource-Server
 /// metadata URL (RFC 9728) or fall back to the bearer-only realm string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

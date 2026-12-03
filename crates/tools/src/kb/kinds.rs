@@ -4,10 +4,10 @@
 
 use std::sync::Arc;
 
-use kbmcp_storage::kb::Kb;
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use serde::Serialize;
+use sklad_storage::kb::Kb;
 
 use crate::error;
 

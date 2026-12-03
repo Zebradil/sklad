@@ -1,5 +1,5 @@
 [package]
-name = "kbmcp-core"
+name = "sklad-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Markdown dialect and vault I/O for the KB (component 0, plan 11)."
+description = "Markdown dialect and vault I/O for sklad."
 
 [dependencies]
 serde = { workspace = true }

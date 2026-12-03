@@ -1,13 +1,13 @@
 //! `kb_read` — a file, or one section of it, with the `blob_sha` that
 //! `kb_edit` takes as `expected_sha`.
 
-use kbmcp_core::Document;
-use kbmcp_storage::fs::Root;
-use kbmcp_storage::kb::Kb;
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use sklad_core::Document;
+use sklad_storage::fs::Root;
+use sklad_storage::kb::Kb;
 
 use crate::error;
 

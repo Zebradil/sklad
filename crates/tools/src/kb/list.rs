@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use kbmcp_framework::Scope;
-use kbmcp_storage::kb::Kb;
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use sklad_framework::Scope;
+use sklad_storage::kb::Kb;
 
 use crate::error;
 use crate::views::{entity_summary, fm_str, tags};

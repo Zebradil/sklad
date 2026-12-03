@@ -247,11 +247,11 @@ impl Default for OauthSettings {
 }
 
 fn default_inbox_kind() -> String {
-    kbmcp_tools::write::context::DEFAULT_INBOX_KIND.to_owned()
+    sklad_tools::write::context::DEFAULT_INBOX_KIND.to_owned()
 }
 
 fn default_journal_kind() -> String {
-    kbmcp_tools::write::context::DEFAULT_JOURNAL_KIND.to_owned()
+    sklad_tools::write::context::DEFAULT_JOURNAL_KIND.to_owned()
 }
 
 impl Default for Config {
@@ -518,10 +518,7 @@ mod tests {
         assert!(hosts.contains(&"::1".to_owned()));
         assert!(hosts.contains(&"kb.example.com".to_owned()));
         // resource_url + audience share a host — appended once, not twice.
-        assert_eq!(
-            hosts.iter().filter(|h| *h == "kb.example.com").count(),
-            1
-        );
+        assert_eq!(hosts.iter().filter(|h| *h == "kb.example.com").count(), 1);
     }
 
     #[test]

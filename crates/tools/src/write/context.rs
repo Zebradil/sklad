@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use kbmcp_auth::TokenIdentity;
-use kbmcp_storage::fs::Root;
-use kbmcp_storage::kb::Kb;
-use kbmcp_storage::write::WritePipeline;
+use sklad_auth::TokenIdentity;
+use sklad_storage::fs::Root;
+use sklad_storage::kb::Kb;
+use sklad_storage::write::WritePipeline;
 
 /// Default kind names behind `inbox_capture` and `journal_append`. The
 /// definition has no property that marks a kind as the inbox or the
@@ -50,7 +50,7 @@ impl WriteCtx {
 /// the surrounding scope check in `KbMcpHandler::call_tool` rejects unauth
 /// callers before dispatch).
 pub fn identity_or_anonymous(identity: Option<TokenIdentity>) -> TokenIdentity {
-    use kbmcp_auth::scope::Scopes;
+    use sklad_auth::scope::Scopes;
     identity.unwrap_or_else(|| TokenIdentity {
         token_id: "anonymous".to_owned(),
         token_name: "anonymous".to_owned(),

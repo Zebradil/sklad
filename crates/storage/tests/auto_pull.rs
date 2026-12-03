@@ -9,10 +9,10 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use kbmcp_storage::fs::Root;
-use kbmcp_storage::git::Repo;
-use kbmcp_storage::kb::Kb;
-use kbmcp_storage::write::{AutoPullConfig, PullOutcome, PullStrategy, WritePipeline};
+use sklad_storage::fs::Root;
+use sklad_storage::git::Repo;
+use sklad_storage::kb::Kb;
+use sklad_storage::write::{AutoPullConfig, PullOutcome, PullStrategy, WritePipeline};
 use tempfile::TempDir;
 
 /// Run `git <args>` in `dir`, asserting success.

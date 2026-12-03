@@ -4,12 +4,12 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use kbmcp_framework::{NewError, NewOptions, Severity};
-use kbmcp_storage::write::{Mutation, WriteRequest};
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use sklad_framework::{NewError, NewOptions, Severity};
+use sklad_storage::write::{Mutation, WriteRequest};
 
 use crate::write::{WriteCtx, WriteResult, map_write_error};
 
@@ -44,7 +44,7 @@ pub struct Args {
 
 pub async fn run(
     ctx: &WriteCtx,
-    identity: kbmcp_auth::TokenIdentity,
+    identity: sklad_auth::TokenIdentity,
     args: Args,
 ) -> Result<CallToolResult, ErrorData> {
     let title = args.title.trim();

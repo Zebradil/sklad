@@ -6,7 +6,7 @@ name: Release
 #
 # release-type is `simple`, not `rust`: the rust updater requires a [package] table in the root
 # Cargo.toml and fails on this virtual workspace, so extra-files in release-please-config.json
-# bump [workspace.package] version and the kbmcp-* Cargo.lock entries instead. Their JSONPath
+# bump [workspace.package] version and the sklad-* Cargo.lock entries instead. Their JSONPath
 # filters test `@.name.value`, not `@.name`: release-please's TOML parser wraps every value in
 # {start, end, value} to edit it in place.
 #

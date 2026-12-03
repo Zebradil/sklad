@@ -1,19 +1,15 @@
 name: CI
 
 # checks.<system> holds the package, the dev shell, rustfmt, clippy and the test suite (see
-# flake.nix), so building the x86_64-linux check set covers all of them. aarch64-darwin has no
-# runner: this repository is private, and macOS minutes count tenfold against its quota.
-#
-# Nothing is published: the binary caches are publicly readable and this repository is private,
-# so no cache or box secrets are passed. x86_64-linux builds on the homelab runner pod in daddy's
-# store, except for fork pull requests.
+# flake.nix), so building the x86_64-linux check set covers all of them. Trusted x86_64-linux
+# builds run on the homelab runner; fork pull requests fall back to ubuntu-latest (paired with
+# GitHub's `all_external_contributors` fork-PR approval policy).
 
 on:
   push:
     branches: [main]
     paths-ignore: &docs
       - 'docs/**'
-      - 'plans/**'
       - '**.md'
   pull_request:
     paths-ignore: *docs
@@ -38,12 +34,12 @@ jobs:
 
   deny:
     name: Audit dependencies
-    # Homelab pods have no Docker daemon for cargo-deny's container action, but they have Nix.
-    # cargo and cargo-deny come from this flake's nixpkgs, so flake.lock pins them. Outside the
-    # Nix sandbox, because the advisory check fetches the advisory database.
-    runs-on: homelab
+    # Runs on GitHub-hosted runners so fork PRs never reach the homelab runner.
+    runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check advisories, bans, licenses, and sources
-        run: nix shell --inputs-from . nixpkgs#cargo nixpkgs#cargo-deny --command cargo deny --all-features check
+        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        with:
+          command: check

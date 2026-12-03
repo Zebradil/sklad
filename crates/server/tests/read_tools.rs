@@ -7,12 +7,12 @@
 
 use std::sync::Arc;
 
-use kbmcp_auth::{Scope, Scopes, TokenStore};
-use kbmcp_server::auth_layer::AuthLayer;
-use kbmcp_storage::fs::Root;
-use kbmcp_storage::kb::Kb;
 use reqwest::Client;
 use serde_json::{Value, json};
+use sklad_auth::{Scope, Scopes, TokenStore};
+use sklad_server::auth_layer::AuthLayer;
+use sklad_storage::fs::Root;
+use sklad_storage::kb::Kb;
 use tower::Layer;
 
 struct TestServer {
@@ -46,12 +46,12 @@ async fn spawn_with_fixture() -> TestServer {
     let addr = listener.local_addr().unwrap();
 
     let ct = tokio_util::sync::CancellationToken::new();
-    let server_version = kbmcp_tools::version().to_owned();
+    let server_version = sklad_tools::version().to_owned();
     let r2 = Arc::clone(&root);
     let i2 = Arc::clone(&index);
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
-            Ok(kbmcp_tools::KbMcpHandler::new(
+            Ok(sklad_tools::KbMcpHandler::new(
                 server_version.clone(),
                 Arc::clone(&r2),
                 Arc::clone(&i2),
@@ -65,9 +65,9 @@ async fn spawn_with_fixture() -> TestServer {
     );
 
     let auth = AuthLayer::new(store);
-    let router = kbmcp_server::router::build(
+    let router = sklad_server::router::build(
         auth.layer(mcp_service),
-        kbmcp_server::router::RouterParts::default(),
+        sklad_server::router::RouterParts::default(),
     );
 
     tokio::spawn(async move {

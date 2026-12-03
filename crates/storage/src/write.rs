@@ -7,8 +7,8 @@ use tokio::sync::RwLock as AsyncRwLock;
 
 use fs2::FileExt;
 use git2::Signature;
-use kbmcp_auth::TokenIdentity;
-use kbmcp_framework::PolicySeverity;
+use sklad_auth::TokenIdentity;
+use sklad_framework::PolicySeverity;
 
 use crate::diff;
 use crate::fs::{PathError, Root};

@@ -1,13 +1,13 @@
 //! `kb_grep` — a regex over the lines of every markdown file the definition
 //! does not exclude.
 
-use kbmcp_core::Filter;
-use kbmcp_storage::kb::Kb;
 use regex::RegexBuilder;
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use sklad_core::Filter;
+use sklad_storage::kb::Kb;
 
 use crate::error;
 

@@ -29,14 +29,14 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use kbmcp_auth::{AuthError, ShareStore};
-use kbmcp_core::VaultIndex;
-use kbmcp_domain::frontmatter::Frontmatter;
-use kbmcp_retrieval::{Direction, InLink, SearchQuery};
-use kbmcp_storage::fs::Root;
-use kbmcp_storage::kb::{Kb, Snapshot};
 use maud::{DOCTYPE, Markup, PreEscaped, html};
 use serde::Deserialize;
+use sklad_auth::{AuthError, ShareStore};
+use sklad_core::VaultIndex;
+use sklad_domain::frontmatter::Frontmatter;
+use sklad_retrieval::{Direction, InLink, SearchQuery};
+use sklad_storage::fs::Root;
+use sklad_storage::kb::{Kb, Snapshot};
 
 use assets::STYLESHEET_URL;
 use home::{Home, OpenTask};
@@ -121,7 +121,7 @@ async fn search_page(
     let query = params.q.trim();
     // Archived notes stay out of search, as before the redesign; they are
     // still pages.
-    let filter = kbmcp_core::Filter {
+    let filter = sklad_core::Filter {
         not_path: s
             .settings
             .archive
@@ -420,7 +420,7 @@ fn tag_list(tags: &[String]) -> Markup {
 /// "Home / Projects / Leave GitHub / <title>": the section, then each
 /// ancestor folder, linked when it is a folder note.
 fn breadcrumbs(
-    fw: &kbmcp_framework::Framework,
+    fw: &sklad_framework::Framework,
     entries: &[Entry],
     vault_path: &str,
     title: &str,
@@ -459,7 +459,7 @@ fn time_zone(name: &str) -> TimeZone {
 
 /// Today in the configured zone, the same day `journal_append` writes to.
 fn today(tz_name: &str) -> Date {
-    kbmcp_tools::journal::today_in_tz(tz_name)
+    sklad_tools::journal::today_in_tz(tz_name)
         .parse()
         .unwrap_or_else(|_| jiff::ZonedDateTime::now().date())
 }
@@ -484,7 +484,7 @@ fn relative_day(date: Date, today: Date) -> String {
 fn read_page(root: &Root, vault_path: &str) -> Option<(Frontmatter, String)> {
     let abs = root.resolve(vault_path).ok()?;
     let raw = root.read(&abs).ok()?;
-    kbmcp_domain::frontmatter::parse(&raw).ok()
+    sklad_domain::frontmatter::parse(&raw).ok()
 }
 
 /// Percent-decode a URI path. Traversal is not this function's problem:
@@ -615,9 +615,9 @@ fn share_shell(title: &str, content: Markup) -> Markup {
 
 /// The definition the web unit tests classify against: the test fixture's.
 #[cfg(test)]
-pub(crate) fn test_framework() -> kbmcp_framework::Framework {
+pub(crate) fn test_framework() -> sklad_framework::Framework {
     let vault = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/know-mini");
-    kbmcp_framework::Framework::load(&vault).unwrap()
+    sklad_framework::Framework::load(&vault).unwrap()
 }
 
 #[cfg(test)]

@@ -61,6 +61,6 @@ curl -sS -X POST "$BASE" \
 
 ## Claude.ai Custom Connector
 
-> See `plans/09-deploy-and-oauth.md`. Custom Connectors require a public
-> TLS endpoint (Caddy in front of `kb-mcp`) and OAuth 2.1; sub-plan 09
-> documents the full setup.
+> See [`docs/auth.md`](./auth.md) and [`docs/operations.md`](./operations.md).
+> Custom Connectors require a public TLS endpoint (Caddy in front of `sklad`)
+> and OAuth 2.1.

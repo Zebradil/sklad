@@ -22,7 +22,7 @@
 | `dry_run`       | bool    | `true` if the caller passed `dry_run: true`.                          |
 
 The full request body is **not** logged at INFO. To inspect it, raise the
-filter to TRACE for the offending tool (`RUST_LOG=kbmcp_tools=trace`).
+filter to TRACE for the offending tool (`RUST_LOG=sklad_tools=trace`).
 `args_sha` lets you correlate without re-emitting payloads.
 
 ### Grepping
@@ -96,7 +96,7 @@ Two files matter:
   (see [web.md](./web.md)). Small, copy nightly.
   **Losing it effectively revokes every bearer token and every share link** —
   Claude Code and scripts will start getting 401s and need to re-pair via
-  `kb token create`, and every link handed out stops resolving. Include this file in the off-site rsync (it's already an
+  `sklad token create`, and every link handed out stops resolving. Include this file in the off-site rsync (it's already an
   SQLite file safe to copy while idle; for hot copies, snap via `sqlite3
   .backup` to avoid torn writes).
 - The search index lives in memory and is rebuilt from the KB on boot and
@@ -170,7 +170,7 @@ Two supported topologies share the same image and config:
 
 - **VPS / local** — `deploy/docker/compose.yml` + `deploy/caddy/Caddyfile`
   (Caddy terminates TLS, Logto + Postgres in the same stack). Runbook below.
-- **Homelab k3s** — image pulled from `oci.zebradil.dev/zebradil/know-mcp`
+- **Homelab k3s** — image pulled from `oci.zebradil.dev/zebradil/sklad`
   (published by `.github/workflows/oci.yml`), deployed via the
   [myks-homelab](https://github.com/zebradil/myks-homelab) GitOps repo. TLS +
   IPv6 ingress come from Traefik + cert-manager; Logto + Postgres run as k8s
@@ -178,13 +178,12 @@ Two supported topologies share the same image and config:
   Logto host **must not** sit behind the cluster's Authelia middleware —
   claude.ai cannot pass an interstitial; (2) set `KBMCP_OAUTH__JWKS_URI`
   explicitly to Logto's `/oidc/jwks` (the auto-derived
-  `<issuer>/.well-known/jwks.json` 404s). See
-  `docs/kb-mcp-deploy-plan.md` in the homelab repo.
+  `<issuer>/.well-known/jwks.json` 404s).
 
 ## VPS provisioning runbook (first-time setup)
 
-Sub-plan 09 ships kb-mcp behind Caddy + Logto on a small VPS (1 vCPU /
-1 GB RAM is plenty for a single user). Follow these steps in order.
+`deploy/docker/compose.yml` ships `sklad` behind Caddy + Logto on a small VPS
+(1 vCPU / 1 GB RAM is plenty for a single user). Follow these steps in order.
 
 ### 1. DNS
 
@@ -207,8 +206,8 @@ ssh root@<vps>
 adduser --disabled-password know
 su - know
 
-git clone https://github.com/zebradil/know-mcp.git /srv/know/know-mcp
-cd /srv/know/know-mcp/deploy/docker
+git clone https://github.com/zebradil/sklad.git /srv/know/sklad
+cd /srv/know/sklad/deploy/docker
 
 # Clone the personal KB into the bind-mount path.
 git clone git@github.com:<you>/know.git /srv/know/know-mount
@@ -266,20 +265,20 @@ The server refuses to boot against a directory that is not a ready KB project �
 git repo with a `.gitignore` covering the `.kbmcp.lock.*` / `.kbmcp.tmp.*` sidecar files the
 write pipeline leaves behind — and it must carry a valid `.kb/framework.toml` (the kinds,
 fields and task syntax); a missing or invalid definition stops startup with an error naming
-that file. `kb init` is idempotent and creates whatever is missing (then commits the
+that file. `sklad init` is idempotent and creates whatever is missing (then commits the
 `.gitignore`). Run it once against the mount before bringing the stack up:
 
 ```sh
-docker compose run --rm --entrypoint kb kb init --path /data/know
+docker compose run --rm --entrypoint sklad kb-mcp init --path /data/know
 ```
 
 A freshly cloned KB that predates this tooling only gains the sidecar `.gitignore` entries and
-any missing top-level dirs; existing content is untouched. If you skip this, `kb-mcp` exits at
+any missing top-level dirs; existing content is untouched. If you skip this, `sklad` exits at
 startup listing the unmet requirements.
 
 ### 6. Bring it up
 
-Build the image and load it into Docker as `know-mcp:nix` (needs Nix on an x86_64-linux host):
+Build the image and load it into Docker as `sklad:nix` (needs Nix on an x86_64-linux host):
 
 ```sh
 nix build .#image && ./result | docker load
@@ -293,7 +292,7 @@ The OAuth path covers Claude.ai. Claude Code on a laptop still uses bearer
 tokens — issue one inside the container:
 
 ```sh
-docker compose run --rm --entrypoint kb kb token create \
+docker compose run --rm --entrypoint sklad kb-mcp token create \
   --name bootstrap --scopes kb:read,kb:write
 # kbsk_… (capture this; it's printed once)
 ```
@@ -333,8 +332,8 @@ Cause: the KB directory is not a ready project — missing git repo or the
 `.gitignore` sidecar patterns. The server validates readiness at boot and
 refuses to `git init` silently.
 
-Fix: run `kb init` against the KB path
-(`docker compose run --rm --entrypoint kb kb init --path /data/know`). Idempotent — safe to re-run.
+Fix: run `sklad init` against the KB path
+(`docker compose run --rm --entrypoint sklad kb-mcp init --path /data/know`). Idempotent — safe to re-run.
 
 ### "stale index"
 
@@ -387,7 +386,7 @@ until the next write or a restart.
 
 Symptom: client gets HTTP 401 with `WWW-Authenticate: Bearer`.
 
-Fix: issue a fresh token via `kb token create` and update the client.
+Fix: issue a fresh token via `sklad token create` and update the client.
 
 ### "Caddy stuck on ACME"
 

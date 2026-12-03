@@ -1,10 +1,10 @@
 # Architecture
 
-`kb-mcp` is a single-binary MCP (Model Context Protocol) server that exposes a
-personal Markdown knowledge base — entities, journal pages, tasks — as
-structured tools an LLM can read and (with `kb:write` scope) edit. The server
-talks to a single `git` working tree on disk, indexes it into SQLite for fast
-queries, and commits every mutation.
+`sklad` is a single-binary CLI, web UI, and MCP (Model Context Protocol) server
+that exposes a personal Markdown knowledge base — entities, journal pages,
+tasks — as structured tools an LLM can read and (with `kb:write` scope) edit.
+The server talks to a single `git` working tree on disk, builds an in-memory
+index for fast queries, and commits every mutation.
 
 ```
                 ┌────────────────────────────┐
@@ -53,12 +53,13 @@ queries, and commits every mutation.
 
 ## Crate layout
 
-- `crates/core`, `crates/framework`, `crates/retrieval` — the markdown dialect, the `.kb/framework.toml` definition (kinds, tasks, templates), and the in-memory index (see [plans/redesign/architecture.md](../plans/redesign/architecture.md)).
-- `crates/domain` — `Frontmatter` and the write-path policy scanner.
+- `crates/core`, `crates/framework`, `crates/retrieval` — the markdown dialect, the `.kb/framework.toml` definition (kinds, tasks, templates), and the in-memory index.
+- `crates/domain` — `Frontmatter` parsing.
 - `crates/auth` — token storage (sqlite), bearer parsing, scope model, share-link registry.
 - `crates/storage` — filesystem adapter, the `Kb` snapshot (definition + index), git wrapper, notify watcher, write pipeline.
-- `crates/tools` — MCP tool surface (read tools, write tools, stubs, `kb_health`).
-- `crates/server` — binary entrypoint, axum router builder, config, auth tower layer, Prometheus metrics, health endpoints, read-only HTML surface (`web`, see [web.md](./web.md)).
+- `crates/tools` — MCP tool surface (read tools, write tools, `kb_health`).
+- `crates/server` — server library, axum router builder, config, auth tower layer, Prometheus metrics, health endpoints, read-only HTML surface (`web`, see [web.md](./web.md)).
+- `crates/cli` — the `sklad` binary combining local CLI commands and server admin commands.
 
 ## Request lifecycle
 
@@ -85,9 +86,3 @@ queries, and commits every mutation.
 - **Prometheus metrics**: separate listener on `127.0.0.1:9090` (default).
 - **Liveness/readiness**: `/healthz`, `/readyz` on the main listener.
 - **`kb_health`** admin tool: same data the operator sees, exposed to the LLM.
-
-## Cross-sub-plan summaries
-
-Detailed decisions (with deviations from the original plans) live in
-`plans/01-bootstrap-summary.md` through `plans/08-observability-docs-summary.md`.
-Skim those before changing a load-bearing module.

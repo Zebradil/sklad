@@ -1,7 +1,7 @@
 //! Classification and kind filters (plan 12 §1.3 rules, §7).
 
-use kbmcp_core::{Filter, Op, Where};
 use serde::Serialize;
+use sklad_core::{Filter, Op, Where};
 
 use crate::Framework;
 use crate::def::{Group, KindDef};

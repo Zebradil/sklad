@@ -32,7 +32,7 @@ fn copy(from: &Path, to: &Path) {
 }
 
 fn kb_in(cwd: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_kb"))
+    Command::new(env!("CARGO_BIN_EXE_sklad"))
         .current_dir(cwd)
         .env_remove("KB_ROOT")
         .args(args)
@@ -342,7 +342,7 @@ fn check_exit_codes_and_fix() {
     assert_eq!(code(&out), 1);
     assert_eq!(
         stdout(&out),
-        "AGENTS.md:7: error conventions.stale the generated block differs from the definition; run `kb check --fix`\n"
+        "AGENTS.md:7: error conventions.stale the generated block differs from the definition; run `sklad check --fix`\n"
     );
     let v: Value = serde_json::from_slice(&kb(&fixture(), &["check", "--json"]).stdout).unwrap();
     assert_eq!(v["violations"][0]["rule"], "conventions.stale");
@@ -549,7 +549,7 @@ fn finds_the_root() {
     );
     assert_eq!(json(&out)["out"].as_array().unwrap().len(), 1);
 
-    let out = Command::new(env!("CARGO_BIN_EXE_kb"))
+    let out = Command::new(env!("CARGO_BIN_EXE_sklad"))
         .current_dir("/")
         .env("KB_ROOT", &dir)
         .args(["stats", "--json"])
@@ -562,7 +562,7 @@ fn finds_the_root() {
     assert!(stderr(&out).contains("no vault here"));
 }
 
-/// `KB_ROOT=/path/to/kb cargo test -p kbmcp-cli --release --test cli -- --ignored --nocapture`
+/// `KB_ROOT=/path/to/kb cargo test -p sklad-cli --release --test cli -- --ignored --nocapture`
 /// Prints counts and timings only, never paths or content.
 #[test]
 #[ignore = "reads the real KB at $KB_ROOT"]
@@ -570,7 +570,7 @@ fn real_kb_search_and_links() {
     let root = PathBuf::from(std::env::var("KB_ROOT").expect("KB_ROOT"));
     let run = |args: &[&str]| {
         let started = Instant::now();
-        let out = Command::new(env!("CARGO_BIN_EXE_kb"))
+        let out = Command::new(env!("CARGO_BIN_EXE_sklad"))
             .arg("--root")
             .arg(&root)
             .args(args)
@@ -660,7 +660,7 @@ fn related_shows_values_of_tags_only() {
 #[test]
 fn closed_pipe_exits_quietly() {
     for args in [&["search", "alpha"][..], &["search", "alpha", "--json"]] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_kb"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_sklad"))
             .arg("--root")
             .arg(fixture())
             .args(args)

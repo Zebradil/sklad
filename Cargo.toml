@@ -15,10 +15,10 @@ members = [
 [workspace.package]
 edition = "2024"
 rust-version = "1.94"
-version = "0.3.0"
+version = "0.1.0"
 license = "MIT"
 authors = ["German Lashevich <german.lashevich@gmail.com>"]
-repository = "https://github.com/zebradil/know-mcp"
+repository = "https://github.com/zebradil/sklad"
 publish = false
 
 # Pre-seeded shared deps. Crates opt in per file via `<dep> = { workspace = true }`.
@@ -64,14 +64,14 @@ unicode-normalization = "=0.1.26"
 toml = { version = "=1.2.3", features = ["preserve_order"] }
 tempfile = "=3.27.0"
 toml_edit = { version = "=0.25.21", default-features = false, features = ["parse"] }
-kbmcp-auth = { path = "crates/auth" }
-kbmcp-domain = { path = "crates/domain" }
-kbmcp-storage = { path = "crates/storage" }
-kbmcp-tools = { path = "crates/tools" }
-kbmcp-server = { path = "crates/server" }
-kbmcp-core = { path = "crates/core" }
-kbmcp-framework = { path = "crates/framework" }
-kbmcp-retrieval = { path = "crates/retrieval" }
+sklad-auth = { path = "crates/auth" }
+sklad-domain = { path = "crates/domain" }
+sklad-storage = { path = "crates/storage" }
+sklad-tools = { path = "crates/tools" }
+sklad-server = { path = "crates/server" }
+sklad-core = { path = "crates/core" }
+sklad-framework = { path = "crates/framework" }
+sklad-retrieval = { path = "crates/retrieval" }
 
 [profile.release]
 codegen-units = 1

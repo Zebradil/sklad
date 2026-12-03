@@ -8,10 +8,10 @@ use std::sync::LazyLock;
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use kbmcp_core::VaultIndex;
-use kbmcp_framework::{Framework, Role};
 use maud::{Markup, PreEscaped, html};
 use regex::Regex;
+use sklad_core::VaultIndex;
+use sklad_framework::{Framework, Role};
 
 use super::nav::Entry;
 use super::render::{render_inline, url_path_of};

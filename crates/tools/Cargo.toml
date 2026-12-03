@@ -1,5 +1,5 @@
 [package]
-name = "kbmcp-tools"
+name = "sklad-tools"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,15 +7,15 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "MCP tool surface (kb_search, kb_read, kb_edit, …) for kb-mcp."
+description = "MCP tool surface (kb_search, kb_read, kb_edit, …) for sklad."
 
 [dependencies]
 http = "=1.5.0"
-kbmcp-auth = { workspace = true }
-kbmcp-core = { workspace = true }
-kbmcp-framework = { workspace = true }
-kbmcp-retrieval = { workspace = true }
-kbmcp-storage = { workspace = true }
+sklad-auth = { workspace = true }
+sklad-core = { workspace = true }
+sklad-framework = { workspace = true }
+sklad-retrieval = { workspace = true }
+sklad-storage = { workspace = true }
 regex = { workspace = true }
 rmcp = { workspace = true }
 schemars = { workspace = true }

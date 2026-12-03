@@ -102,10 +102,10 @@ Mint from the browser (below), through the MCP tools (`share_create`,
 `share_list`, `share_revoke`, all `kb:write`), or with the CLI:
 
 ```sh
-kb share create reference/books/rust-book --label "sent to Jane"
-kb share create --label "sent to Jane"   # pick the page from a fuzzy list
-kb share list [--include-revoked]
-kb share revoke <id>
+sklad share create reference/books/rust-book --label "sent to Jane"
+sklad share create --label "sent to Jane"   # pick the page from a fuzzy list
+sklad share list [--include-revoked]
+sklad share revoke <id>
 ```
 
 ### Minting from the browser

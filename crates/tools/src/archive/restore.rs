@@ -5,12 +5,12 @@
 
 use std::path::PathBuf;
 
-use kbmcp_storage::write::{Mutation, WriteError, WriteRequest};
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
+use sklad_storage::write::{Mutation, WriteError, WriteRequest};
 
 use crate::error;
 use crate::write::{WriteCtx, WriteResult, map_write_error};
@@ -27,7 +27,7 @@ pub struct Args {
 
 pub async fn run(
     ctx: &WriteCtx,
-    identity: kbmcp_auth::TokenIdentity,
+    identity: sklad_auth::TokenIdentity,
     args: Args,
 ) -> Result<CallToolResult, ErrorData> {
     let prefix = ctx

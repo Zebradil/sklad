@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use kbmcp_core::{Filter, Op, Where};
 use serde_json::Value;
+use sklad_core::{Filter, Op, Where};
 
 /// A bad argument: exit code 2 (plan 13 §11).
 #[derive(Debug)]

@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use jiff::civil::DateTime;
-use kbmcp_core::{Document, VaultIndex};
 use serde::Serialize;
 use serde_json::Value;
+use sklad_core::{Document, VaultIndex};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::Framework;

@@ -14,8 +14,8 @@ use std::sync::LazyLock;
 
 use comrak::adapters::{SyntaxHighlightMeta, SyntaxHighlighterAdapter};
 use comrak::nodes::{AstNode, NodeValue};
-use kbmcp_core::{Link, VaultIndex, resolve, resolve_href};
 use regex::Regex;
+use sklad_core::{Link, VaultIndex, resolve, resolve_href};
 use syntect::html::{ClassStyle, ClassedHTMLGenerator, css_for_theme_with_class_style};
 use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;

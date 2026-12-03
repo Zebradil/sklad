@@ -13,10 +13,10 @@ pub mod create;
 pub mod list;
 pub mod revoke;
 
-use kbmcp_auth::ShareStore;
 use rmcp::ErrorData;
 use rmcp::model::ErrorCode;
 use serde::Serialize;
+use sklad_auth::ShareStore;
 
 /// Registry plus the public origin that link URLs are built from. The server
 /// cannot infer its own external hostname, so the origin is configuration.
@@ -42,7 +42,7 @@ pub struct ShareView {
 }
 
 impl ShareView {
-    pub fn new(record: &kbmcp_auth::ShareRecord, base_url: &str) -> Self {
+    pub fn new(record: &sklad_auth::ShareRecord, base_url: &str) -> Self {
         Self {
             id: record.id.clone(),
             path: record.path.clone(),

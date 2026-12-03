@@ -11,12 +11,12 @@ pub mod read;
 pub mod related;
 pub mod search;
 
-use kbmcp_core::{Document, Filter, Op, Where};
-use kbmcp_framework::{Role, Scope};
-use kbmcp_storage::fs::Root;
-use kbmcp_storage::kb::Snapshot;
-use kbmcp_storage::write::WriteError;
 use rmcp::ErrorData;
+use sklad_core::{Document, Filter, Op, Where};
+use sklad_framework::{Role, Scope};
+use sklad_storage::fs::Root;
+use sklad_storage::kb::Snapshot;
+use sklad_storage::write::WriteError;
 
 use crate::error;
 use crate::write::map_write_error;
@@ -61,7 +61,7 @@ pub(crate) fn read_file(root: &Root, path: &str) -> Result<(String, String), Err
         return Err(not_found());
     }
     root.read_with_sha(&abs).map_err(|e| match e {
-        kbmcp_storage::fs::PathError::Io(io) if io.kind() == std::io::ErrorKind::InvalidData => {
+        sklad_storage::fs::PathError::Io(io) if io.kind() == std::io::ErrorKind::InvalidData => {
             error::invalid_args("path", "not a UTF-8 text file")
         }
         _ => not_found(),

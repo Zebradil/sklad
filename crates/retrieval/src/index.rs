@@ -9,10 +9,10 @@ use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use kbmcp_core::{Document, Filter, LinkKind, Resolved, Section, Unresolved, VaultIndex, resolve};
 use rust_stemmers::Stemmer;
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
+use sklad_core::{Document, Filter, LinkKind, Resolved, Section, Unresolved, VaultIndex, resolve};
 
 use crate::Error;
 use crate::filter::{Matcher, sort_cmp};

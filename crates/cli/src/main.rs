@@ -11,15 +11,15 @@ use std::process::ExitCode;
 use anyhow::{Context as _, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use jiff::civil::Date;
-use kbmcp_core::{Filter, Vault, Walk};
-use kbmcp_framework::{DEFINITION, Framework, Group, LoadError, Scope};
 use serde::Serialize;
+use sklad_core::{Filter, Vault, Walk};
+use sklad_framework::{DEFINITION, Framework, Group, LoadError, Scope};
 
 use crate::filter::BadArgs;
 
 #[derive(Parser)]
 #[command(
-    name = "kb",
+    name = "sklad",
     version,
     about = "Search, query and check a markdown knowledge base"
 )]
@@ -57,7 +57,7 @@ enum Commands {
     /// The server and its admin commands (`serve`, `init`, `token`,
     /// `share`), configured by `kb-mcp.toml` and `KBMCP_*`, not `--root`.
     #[command(flatten)]
-    Server(kbmcp_server::cli::Command),
+    Server(sklad_server::cli::Command),
 }
 
 /// Filter flags (plan 13 §5); all of them AND together.
@@ -220,14 +220,13 @@ struct Kb {
 impl Kb {
     fn open(root: Option<PathBuf>, json: bool) -> Result<Self> {
         let root = find_root(root)?;
-        let framework =
-            if root.join(DEFINITION).exists() {
-                Some(Framework::load(&root).map_err(|e| {
-                    anyhow::anyhow!("{}\nrun `kb check` for details", load_error(&e))
-                })?)
-            } else {
-                None
-            };
+        let framework = if root.join(DEFINITION).exists() {
+            Some(Framework::load(&root).map_err(|e| {
+                anyhow::anyhow!("{}\nrun `sklad check` for details", load_error(&e))
+            })?)
+        } else {
+            None
+        };
         Ok(Self {
             root,
             framework,
@@ -432,10 +431,10 @@ fn main() -> ExitCode {
     }
 }
 
-fn server(command: kbmcp_server::cli::Command) -> ExitCode {
+fn server(command: sklad_server::cli::Command) -> ExitCode {
     let run = tokio::runtime::Runtime::new()
         .map_err(anyhow::Error::from)
-        .and_then(|rt| rt.block_on(kbmcp_server::cli::run(command)));
+        .and_then(|rt| rt.block_on(sklad_server::cli::run(command)));
     match run {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

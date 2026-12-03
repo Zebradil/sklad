@@ -13,11 +13,11 @@ pub mod write;
 
 use std::sync::Arc;
 
-use kbmcp_auth::{Scope, TokenIdentity};
-use kbmcp_storage::fs::Root;
-use kbmcp_storage::kb::Kb;
 use rmcp::ErrorData;
 use sha2::Digest;
+use sklad_auth::{Scope, TokenIdentity};
+use sklad_storage::fs::Root;
+use sklad_storage::kb::Kb;
 
 use crate::kb::health::HealthState;
 use rmcp::handler::server::router::tool::ToolRouter;
@@ -943,7 +943,7 @@ mod tests {
         let text = handler.get_info().instructions.unwrap();
         eprintln!("instructions: {} bytes\n{text}", text.len());
         assert!(text.len() < 6 * 1024, "{} bytes", text.len());
-        assert!(!text.contains("kb new") && !text.contains("kb check"));
+        assert!(!text.contains("sklad new") && !text.contains("sklad check"));
         // The framework names MCP tools in the conventions; they must exist.
         let re = regex::Regex::new(r"`([a-z]+_[a-z_]+)`").unwrap();
         for name in re.captures_iter(&text).map(|c| c[1].to_owned()) {

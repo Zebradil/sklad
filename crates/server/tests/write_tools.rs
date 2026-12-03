@@ -2,15 +2,15 @@
 
 use std::sync::{Arc, Mutex};
 
-use kbmcp_auth::{Scope, Scopes, ShareStore, TokenStore};
-use kbmcp_server::auth_layer::AuthLayer;
-use kbmcp_storage::fs::Root;
-use kbmcp_storage::git::Repo;
-use kbmcp_storage::kb::Kb;
-use kbmcp_storage::write::WritePipeline;
-use kbmcp_tools::write::WriteCtx;
 use reqwest::Client;
 use serde_json::{Value, json};
+use sklad_auth::{Scope, Scopes, ShareStore, TokenStore};
+use sklad_server::auth_layer::AuthLayer;
+use sklad_storage::fs::Root;
+use sklad_storage::git::Repo;
+use sklad_storage::kb::Kb;
+use sklad_storage::write::WritePipeline;
+use sklad_tools::write::WriteCtx;
 use tower::Layer;
 
 struct TestServer {
@@ -75,17 +75,17 @@ async fn spawn_with(extra: impl FnOnce(&std::path::Path)) -> TestServer {
     let addr = listener.local_addr().unwrap();
 
     let ct = tokio_util::sync::CancellationToken::new();
-    let server_version = kbmcp_tools::version().to_owned();
+    let server_version = sklad_tools::version().to_owned();
     let r2 = Arc::clone(&root);
     let i2 = Arc::clone(&index);
     let wc = write_ctx.clone();
-    let share_ctx = kbmcp_tools::share::ShareCtx {
+    let share_ctx = sklad_tools::share::ShareCtx {
         store: shares.clone(),
         public_base_url: "https://kb.example.test".to_owned(),
     };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
-            Ok(kbmcp_tools::KbMcpHandler::new_with_write(
+            Ok(sklad_tools::KbMcpHandler::new_with_write(
                 server_version.clone(),
                 Arc::clone(&r2),
                 Arc::clone(&i2),
@@ -101,9 +101,9 @@ async fn spawn_with(extra: impl FnOnce(&std::path::Path)) -> TestServer {
     );
 
     let auth = AuthLayer::new(store);
-    let router = kbmcp_server::router::build(
+    let router = sklad_server::router::build(
         auth.layer(mcp_service),
-        kbmcp_server::router::RouterParts::default(),
+        sklad_server::router::RouterParts::default(),
     );
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();
@@ -1068,7 +1068,7 @@ async fn excluded_paths_read_as_missing_for_every_path_tool() {
     let server = spawn_with(seed_private).await;
     let missing = "tickets/know-1_private/artifacts/nothing.md";
     {
-        let repo = kbmcp_storage::git::Repo::open(&server.kb_dir).unwrap();
+        let repo = sklad_storage::git::Repo::open(&server.kb_dir).unwrap();
         let sig = git2::Signature::now("test", "test@example.com").unwrap();
         repo.commit_change(std::path::Path::new(SECRET), "secret", &sig)
             .unwrap();

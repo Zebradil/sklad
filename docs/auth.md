@@ -1,7 +1,7 @@
 # Authentication
 
-Today's deploy uses **bearer tokens** managed by the `kb` CLI. OAuth 2.1
-support is planned in sub-plan 09 (`plans/09-deploy-and-oauth.md`).
+`sklad` supports both **bearer tokens** managed by the CLI and **OAuth 2.1**
+JWT validation for hosted MCP connectors.
 
 ## Token format
 
@@ -16,18 +16,18 @@ kbsk_<8-char-id>_<base64url-no-pad-32-random-bytes>
 
 ## CLI
 
-The `kb` binary manages tokens:
+The `sklad` binary manages tokens:
 
 ```sh
 # Create a token. Plaintext is printed once — capture it now.
-kb token create --name laptop --scopes kb:read,kb:write
+sklad token create --name laptop --scopes kb:read,kb:write
 # kbsk_a1b2c3d4_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 
 # List tokens (no secrets).
-kb token list
+sklad token list
 
 # Revoke a token by id (the 8-char part).
-kb token revoke a1b2c3d4
+sklad token revoke a1b2c3d4
 ```
 
 The DB lives at `state/auth.sqlite` by default (`KBMCP_AUTH_DB_PATH` overrides).
@@ -173,7 +173,7 @@ deployments (no `oauth` section configured) keep the original
 
 ### Revocation contrast
 
-Bearer tokens are revoked instantly via the CLI (`kb token revoke …`)
+Bearer tokens are revoked instantly via the CLI (`sklad token revoke …`)
 because every request hashes against the store. JWTs are **not revocable
 mid-flight** — kb-mcp does no introspection round-trip on the hot path.
 Rely on short access-token lifetimes (~1h) plus refresh-token rotation in

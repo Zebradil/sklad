@@ -1,9 +1,9 @@
-use kbmcp_framework::Violation;
-use kbmcp_storage::write::{WriteError, WriteOutcome};
 use rmcp::ErrorData;
 use rmcp::model::ErrorCode;
 use serde::Serialize;
 use serde_json::json;
+use sklad_framework::Violation;
+use sklad_storage::write::{WriteError, WriteOutcome};
 
 /// Standard payload returned by mutating tools.
 #[derive(Debug, Serialize)]

@@ -5,7 +5,7 @@ mod filter;
 mod index;
 mod text;
 
-use kbmcp_core::Op;
+use sklad_core::Op;
 
 pub use index::{
     Direction, DocRow, InLink, Index, LinkResult, Neighbour, OutLink, RelatedHit, SearchQuery,

@@ -4,11 +4,11 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use kbmcp_storage::write::{Mutation, MutationError, WriteRequest};
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use sklad_storage::write::{Mutation, MutationError, WriteRequest};
 
 use crate::error;
 use crate::write::{WriteCtx, WriteResult, map_write_error};
@@ -43,7 +43,7 @@ pub struct Args {
 
 pub async fn run(
     ctx: &WriteCtx,
-    identity: kbmcp_auth::TokenIdentity,
+    identity: sklad_auth::TokenIdentity,
     args: Args,
 ) -> Result<CallToolResult, ErrorData> {
     if args.edits.is_empty() || args.edits.len() > MAX_EDITS {

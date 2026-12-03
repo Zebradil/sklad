@@ -26,10 +26,10 @@ fn assert_inline_kind(name: &str, schema: serde_json::Value) {
 fn kind_is_an_inline_string_with_no_ref() {
     assert_inline_kind(
         "kb_list",
-        serde_json::to_value(schemars::schema_for!(kbmcp_tools::kb::list::Args)).unwrap(),
+        serde_json::to_value(schemars::schema_for!(sklad_tools::kb::list::Args)).unwrap(),
     );
     assert_inline_kind(
         "kb_create",
-        serde_json::to_value(schemars::schema_for!(kbmcp_tools::kb::create::Args)).unwrap(),
+        serde_json::to_value(schemars::schema_for!(sklad_tools::kb::create::Args)).unwrap(),
     );
 }

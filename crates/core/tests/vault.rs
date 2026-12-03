@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use kbmcp_core::{Document, Error, LinkKind, Resolved, Unresolved, Vault, Walk, resolve};
 use serde_json::json;
+use sklad_core::{Document, Error, LinkKind, Resolved, Unresolved, Vault, Walk, resolve};
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/vault")
@@ -244,7 +244,7 @@ fn honors_gitignore_and_collects_per_file_errors() {
 }
 
 /// Read-only smoke test over a real vault: `KB_ROOT=/path cargo test -p
-/// kbmcp-core -- --ignored`. Prints counts only.
+/// sklad-core -- --ignored`. Prints counts only.
 #[test]
 #[ignore = "needs KB_ROOT"]
 fn parses_the_vault_at_kb_root() {

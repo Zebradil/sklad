@@ -3,13 +3,13 @@
 
 use std::sync::Arc;
 
-use kbmcp_core::{Link, resolve};
-use kbmcp_retrieval::Direction;
-use kbmcp_storage::kb::Kb;
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use sklad_core::{Link, resolve};
+use sklad_retrieval::Direction;
+use sklad_storage::kb::Kb;
 
 use crate::error;
 

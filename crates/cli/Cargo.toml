@@ -1,5 +1,5 @@
 [package]
-name = "kbmcp-cli"
+name = "sklad-cli"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,17 +7,17 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "The local `kb` command over the KB core, framework and retrieval (plan 11)."
+description = "CLI and server binary for sklad."
 
 [[bin]]
-name = "kb"
+name = "sklad"
 path = "src/main.rs"
 
 [dependencies]
-kbmcp-core = { workspace = true }
-kbmcp-framework = { workspace = true }
-kbmcp-retrieval = { workspace = true }
-kbmcp-server = { workspace = true }
+sklad-core = { workspace = true }
+sklad-framework = { workspace = true }
+sklad-retrieval = { workspace = true }
+sklad-server = { workspace = true }
 tokio = { workspace = true }
 anyhow = { workspace = true }
 clap = { workspace = true }

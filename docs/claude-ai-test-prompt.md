@@ -1,6 +1,6 @@
 # Claude.ai release smoke test — `kb-mcp-next` connector
 
-Reusable manual test script for validating a new **know-mcp** release through the
+Reusable manual test script for validating a new **sklad** release through the
 real Claude.ai connector (OAuth + Streamable HTTP), not just `cargo test`.
 
 ## How to use

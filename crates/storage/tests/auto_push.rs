@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use kbmcp_auth::TokenIdentity;
-use kbmcp_auth::scope::{Scope, Scopes};
-use kbmcp_storage::fs::Root;
-use kbmcp_storage::git::Repo;
-use kbmcp_storage::kb::Kb;
-use kbmcp_storage::write::{AutoPushConfig, Mutation, WritePipeline, WriteRequest};
+use sklad_auth::TokenIdentity;
+use sklad_auth::scope::{Scope, Scopes};
+use sklad_storage::fs::Root;
+use sklad_storage::git::Repo;
+use sklad_storage::kb::Kb;
+use sklad_storage::write::{AutoPushConfig, Mutation, WritePipeline, WriteRequest};
 use tempfile::TempDir;
 
 const SEED: &str = "---\nstatus: active\n---\n\n# Doc\n\nseed\n";

@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use kbmcp_core::Document;
+use sklad_core::Document;
 
 use crate::Framework;
 use crate::def::{Condition, KindDef};
@@ -122,7 +122,7 @@ impl Framework {
         if !self.standalone.is_empty() {
             s.push_str(match audience {
                 Audience::Agents => {
-                    "\nStandalone templates (`kb new <name> <title> --path <path>`):"
+                    "\nStandalone templates (`sklad new <name> <title> --path <path>`):"
                 }
                 Audience::Mcp => "\nStandalone templates (`kb_create` with a `path`):",
             });
@@ -203,10 +203,10 @@ impl Framework {
         s.push_str("\n### Commands\n\n");
         match audience {
             Audience::Agents => s.push_str(
-                "- `kb next`: active work items, then open tasks by date.\n\
-                 - `kb new <kind> <title>`: create a unit from its template at the right path.\n\
-                 - `kb check --changed`: validate changed files before committing.\n\
-                 - `kb search <query>`: find sections across the KB.\n",
+                "- `sklad next`: active work items, then open tasks by date.\n\
+                 - `sklad new <kind> <title>`: create a unit from its template at the right path.\n\
+                 - `sklad check --changed`: validate changed files before committing.\n\
+                 - `sklad search <query>`: find sections across the KB.\n",
             ),
             Audience::Mcp => {
                 let _ = write!(
@@ -422,14 +422,14 @@ due = { type = "date", syntax = ["@due({})"] }
             "- `ticket`: `state` (`ready`/`done`, required).",
             "- `ticket`: `state` active (by rank) `ready`; inactive none; done `done`. Required sections, always present even when empty: `## Next action` (non-empty while active). `## Next action` holds the next step.",
             "Checkbox items in any document: `- [ ]` open, `- [x]` done. Metadata follows the text: `@due(YYYY-MM-DD)`.",
-            "- `kb next`",
+            "- `sklad next`",
             "- Before working on a `ticket`, read `tickets/AGENTS.md`.",
         ] {
             assert!(text.contains(want), "missing {want:?} in\n{text}");
         }
         let mcp = fw().conventions(Audience::Mcp);
         assert!(mcp.contains("`kb_next`") && mcp.contains("`kb_create`"));
-        assert!(!mcp.contains("kb check") && !mcp.contains("kb new"));
+        assert!(!mcp.contains("sklad check") && !mcp.contains("sklad new"));
         assert!(mcp.contains("with `kb_read`"));
     }
 

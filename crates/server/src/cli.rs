@@ -4,9 +4,9 @@
 use std::path::PathBuf;
 
 use clap::Subcommand;
-use kbmcp_auth::{Scope, Scopes, ShareStore, TokenStore};
-use kbmcp_storage::bootstrap;
-use kbmcp_storage::fs::Root;
+use sklad_auth::{Scope, Scopes, ShareStore, TokenStore};
+use sklad_storage::bootstrap;
+use sklad_storage::fs::Root;
 
 use crate::config::Config;
 
@@ -281,10 +281,10 @@ fn pick_page(root: &Root) -> anyhow::Result<String> {
 /// The vault's markdown pages the definition lets every component read:
 /// its excludes keep private files out of share links (ADR 0002 §9).
 fn pages(root: &std::path::Path) -> anyhow::Result<Vec<String>> {
-    let framework = kbmcp_framework::Framework::load(root)?;
+    let framework = sklad_framework::Framework::load(root)?;
     let exclude = framework.exclude();
     let exclude: Vec<&str> = exclude.iter().map(String::as_str).collect();
-    Ok(kbmcp_core::Vault::walk(root, &exclude)
+    Ok(sklad_core::Vault::walk(root, &exclude)
         .documents
         .into_iter()
         .map(|d| d.path)
@@ -352,7 +352,7 @@ async fn cmd_share_revoke(store: &ShareStore, id: &str) -> anyhow::Result<()> {
 
 /// Full link URL, or a bare path plus a nudge when `web.public_base_url` is
 /// unset — the server cannot infer its own external hostname.
-fn share_url(record: &kbmcp_auth::ShareRecord, base_url: &str) -> String {
+fn share_url(record: &sklad_auth::ShareRecord, base_url: &str) -> String {
     if base_url.trim().is_empty() {
         format!(
             "/s/{}   (set web.public_base_url to get a full URL)",

@@ -14,8 +14,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use kbmcp_storage::kb::Kb;
 use serde::Serialize;
+use sklad_storage::kb::Kb;
 
 use crate::state::ServerStatus;
 

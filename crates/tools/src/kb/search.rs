@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use kbmcp_core::{Op, Where};
-use kbmcp_retrieval::SearchQuery;
-use kbmcp_storage::kb::Kb;
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use sklad_core::{Op, Where};
+use sklad_retrieval::SearchQuery;
+use sklad_storage::kb::Kb;
 
 use crate::error;
 use crate::views::{Page, SearchHit};

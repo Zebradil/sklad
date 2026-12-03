@@ -34,9 +34,9 @@ on:
 
 env:
   REGISTRY: oci.zebradil.dev
-  IMAGE_NAME: zebradil/know-mcp
+  IMAGE_NAME: zebradil/sklad
   # Name the flake gives the image on `docker load`.
-  LOCAL_IMAGE: know-mcp:nix
+  LOCAL_IMAGE: sklad:nix
   # Publish the dependency build to the binary cache from PRs too, so a
   # dependency bump compiled on its PR is a cache hit on main after merge.
   # Fork PRs get no secrets and so never push. Off until the cache secrets
@@ -64,8 +64,7 @@ jobs:
         with:
           signing-key: ${{ env.PUSH_TO_CACHE == 'true' && secrets.CACHE_SIGNING_KEY || '' }}
 
-      # Only legacyPackages.<system>.public-cache is pushed: this repository is
-      # private and the cache is publicly readable (see flake.nix).
+      # Publish the dependency build so source-only changes reuse compiled crates.
       - name: Build and cache dependencies
         uses: zebradil/nix-ci/.github/actions/build@f28e0fef23c574c570d8d65d0140e6c1ad524263 # v4.4.2
         with:
@@ -96,20 +95,20 @@ jobs:
           docker run --rm -v "$data:/data" --entrypoint /bin/sh "$LOCAL_IMAGE" -c '
             set -eu
             mkdir -p /data/state && touch /data/state/key && chmod 600 /data/state/key
-            kb init --path /data/kb
+            sklad init --path /data/kb
             mkdir -p /data/kb/.kb && echo "version = 1" > /data/kb/.kb/framework.toml'
-          docker run -d --name kb-mcp -v "$data:/data" \
+          docker run -d --name sklad -v "$data:/data" \
             -e KBMCP_LISTEN=0.0.0.0:8080 \
             -e KBMCP_KB_PATH=/data/kb \
             -e KBMCP_AUTH_DB_PATH=/data/auth.sqlite \
             "$LOCAL_IMAGE"
           for _ in $(seq 20); do
-            docker exec kb-mcp wget --quiet --tries=1 --spider http://127.0.0.1:8080/healthz && break
+            docker exec sklad wget --quiet --tries=1 --spider http://127.0.0.1:8080/healthz && break
             sleep 1
           done
-          docker exec kb-mcp wget --quiet --tries=1 --spider http://127.0.0.1:8080/healthz \
-            || { docker logs kb-mcp; exit 1; }
-          docker rm -f kb-mcp
+          docker exec sklad wget --quiet --tries=1 --spider http://127.0.0.1:8080/healthz \
+            || { docker logs sklad; exit 1; }
+          docker rm -f sklad
 
       - name: Compute image tags
         id: meta

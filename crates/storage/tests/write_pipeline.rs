@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use kbmcp_auth::TokenIdentity;
-use kbmcp_auth::scope::{Scope, Scopes};
-use kbmcp_storage::fs::Root;
-use kbmcp_storage::git::Repo;
-use kbmcp_storage::kb::Kb;
-use kbmcp_storage::write::{Mutation, WriteError, WritePipeline, WriteRequest};
+use sklad_auth::TokenIdentity;
+use sklad_auth::scope::{Scope, Scopes};
+use sklad_storage::fs::Root;
+use sklad_storage::git::Repo;
+use sklad_storage::kb::Kb;
+use sklad_storage::write::{Mutation, WriteError, WritePipeline, WriteRequest};
 use tempfile::TempDir;
 
 fn kb(root: &std::path::Path) -> Arc<Kb> {
@@ -504,7 +504,7 @@ async fn apply_mutation_fn_error_yields_mutation_error() {
     let req = WriteRequest {
         path: path.clone(),
         mutation: Mutation::Apply(Box::new(|_: &str| {
-            Err(kbmcp_storage::write::MutationError("bad patch".into()))
+            Err(sklad_storage::write::MutationError("bad patch".into()))
         })),
         expected_sha: None,
         dry_run: false,

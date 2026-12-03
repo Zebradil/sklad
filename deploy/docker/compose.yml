@@ -1,6 +1,6 @@
-# Production deploy: kb-mcp + Caddy (ACME) + Logto (OAuth 2.1 IdP).
-# See plans/09-deploy-and-oauth.md and docs/operations.md for the full
-# runbook. Required env vars (export or place in deploy/docker/.env):
+# Production deploy: sklad + Caddy (ACME) + Logto (OAuth 2.1 IdP).
+# See docs/operations.md for the full runbook. Required env vars (export or
+# place in deploy/docker/.env):
 #
 #   KB_DOMAIN=kb.example.com
 #   AUTH_DOMAIN=auth.example.com
@@ -19,7 +19,7 @@
 services:
   kb-mcp:
     # Built from flake.nix, not by compose: `nix build .#image && ./result | docker load`.
-    image: know-mcp:nix
+    image: sklad:nix
     container_name: kb-mcp
     restart: unless-stopped
     # Allow in-flight `git push` (bounded by GIT_CMD_TIMEOUT=30s in

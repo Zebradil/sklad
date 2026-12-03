@@ -1,7 +1,7 @@
 //! Read-only checks against a real KB, run on demand (plan 13 section 8):
 //!
 //! ```sh
-//! KB_ROOT=~/kb cargo test --release -p kbmcp-retrieval --test eval -- --ignored --nocapture
+//! KB_ROOT=~/kb cargo test --release -p sklad-retrieval --test eval -- --ignored --nocapture
 //! ```
 //!
 //! The walk always skips `artifacts/` and `*secrets*/` directories;
@@ -13,9 +13,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use kbmcp_core::{Document, Vault, VaultIndex};
-use kbmcp_retrieval::{Index, SearchQuery};
 use serde::Deserialize;
+use sklad_core::{Document, Vault, VaultIndex};
+use sklad_retrieval::{Index, SearchQuery};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

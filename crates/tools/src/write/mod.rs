@@ -6,10 +6,10 @@ pub mod response;
 pub use context::WriteCtx;
 pub use response::{WriteResult, map_write_error};
 
-use kbmcp_core::{Document, resolve};
-use kbmcp_framework::{NewError, NewFile, NewOptions, Violation};
-use kbmcp_storage::kb::Snapshot;
 use rmcp::ErrorData;
+use sklad_core::{Document, resolve};
+use sklad_framework::{NewError, NewFile, NewOptions, Violation};
+use sklad_storage::kb::Snapshot;
 
 /// The file `kb new <name> <title>` would write (plan 12 §4), as a tool
 /// error when the definition refuses it.

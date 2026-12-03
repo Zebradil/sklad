@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Instant, SystemTime};
 
-use kbmcp_core::{Document, Vault, VaultIndex};
-use kbmcp_framework::{Framework, LoadError};
-use kbmcp_retrieval::Index;
+use sklad_core::{Document, Vault, VaultIndex};
+use sklad_framework::{Framework, LoadError};
+use sklad_retrieval::Index;
 
 #[derive(Debug, thiserror::Error)]
 pub enum KbError {
@@ -211,7 +211,7 @@ fn log_built(s: &Snapshot, started: Option<Instant>) {
 mod tests {
     use super::*;
 
-    use kbmcp_framework::DEFINITION;
+    use sklad_framework::DEFINITION;
 
     fn vault(definition: &str) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -258,7 +258,7 @@ mod tests {
         assert!(s.doc("templated.md").is_some());
         let hits = s
             .index
-            .search(&kbmcp_retrieval::SearchQuery {
+            .search(&sklad_retrieval::SearchQuery {
                 text: "zanzibar".to_owned(),
                 ..Default::default()
             })

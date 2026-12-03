@@ -50,8 +50,8 @@
               || builtins.match ".*/crates/server/(src/web/[^/]+\\.(css|js)|assets/fonts/[^/]+\\.woff2)" path != null;
           };
           # The whole workspace builds and tests from this: crates embed and
-          # read non-Rust files (migrate's assets, test fixtures), and a server
-          # test checks the tool catalog in docs/.
+          # read non-Rust files (test fixtures), and a server test checks the
+          # tool catalog in docs/.
           checkSrc = pkgs.lib.cleanSourceWith {
             src = ./.;
             name = "source";
@@ -70,8 +70,8 @@
             # source below (import-from-derivation).
             cargoVendorDir = craneLib.vendorCargoDeps { inherit src; };
             strictDeps = true;
-            pname = "kb";
-            cargoExtraArgs = "-p kbmcp-cli";
+            pname = "sklad";
+            cargoExtraArgs = "-p sklad-cli";
             # git2's vendored OpenSSL is built from source by a perl script.
             nativeBuildInputs = [ pkgs.perl ];
             # `checks.test` runs the test suite; the image build doesn't repeat it.
@@ -134,8 +134,8 @@
               '';
             };
           };
-          kbmcp-server-deps = craneLib.buildDepsOnly depsArgs;
-          kbmcp-server = craneLib.buildPackage (commonArgs // { cargoArtifacts = kbmcp-server-deps; });
+          sklad-deps = craneLib.buildDepsOnly depsArgs;
+          sklad = craneLib.buildPackage (commonArgs // { cargoArtifacts = sklad-deps; });
         in
         {
           inherit
@@ -143,8 +143,8 @@
             checkSrc
             commonArgs
             depsArgs
-            kbmcp-server
-            kbmcp-server-deps
+            sklad
+            sklad-deps
             ;
         };
     in
@@ -152,18 +152,18 @@
       packages = forAllSystems (
         { pkgs }:
         let
-          inherit (mkCrane pkgs) kbmcp-server kbmcp-server-deps;
+          inherit (mkCrane pkgs) sklad sklad-deps;
         in
         {
-          inherit kbmcp-server kbmcp-server-deps;
-          default = kbmcp-server;
+          inherit sklad sklad-deps;
+          default = sklad;
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           image = pkgs.dockerTools.streamLayeredImage {
-            name = "know-mcp";
+            name = "sklad";
             tag = "nix";
             contents = [
-              kbmcp-server
+              sklad
               pkgs.cacert
               # auto_push shells out to `git push` over SSH (the ssh binary
               # comes from GIT_SSH_COMMAND, so git itself needs no withSsh).
@@ -172,7 +172,7 @@
               # Healthchecks run `wget --spider` against /healthz.
               pkgs.wget
               # The k3s initContainer runs a `/bin/sh -c` bootstrap script
-              # (cp, chmod, touch, git clone, kb init).
+              # (cp, chmod, touch, git clone, sklad init).
               pkgs.bash
               pkgs.coreutils
               (pkgs.dockerTools.fakeNss.override {
@@ -187,18 +187,18 @@
                 	directory = *
               '')
             ];
-            # /usr/local/bin keeps the paths of the Debian-based image, which
-            # deploy manifests may call by absolute path. HOME must be writable
-            # so git/ssh don't fall back to `/` on a read-only root.
+            # /usr/local/bin keeps stable paths that deploy manifests may call
+            # directly. HOME must be writable so git/ssh don't fall back to `/`
+            # on a read-only root.
             fakeRootCommands = ''
               mkdir -p usr/local/bin home/nonroot tmp
-              ln -s ${kbmcp-server}/bin/kb usr/local/bin/kb
+              ln -s ${sklad}/bin/sklad usr/local/bin/sklad
               chown 65532:65532 home/nonroot
               chmod 1777 tmp
             '';
             config = {
               Entrypoint = [
-                "/usr/local/bin/kb"
+                "/usr/local/bin/sklad"
                 "serve"
               ];
               User = "65532:65532";
@@ -209,7 +209,7 @@
               ];
               ExposedPorts."8080/tcp" = { };
               Labels = {
-                "org.opencontainers.image.source" = "https://github.com/zebradil/know-mcp";
+                "org.opencontainers.image.source" = "https://github.com/zebradil/sklad";
                 "org.opencontainers.image.revision" = self.rev or "dirty";
               };
             };
@@ -217,13 +217,12 @@
         }
       );
 
-      # What CI publishes to the public binary cache (znix.zebradil.dev). This
-      # repository is private, so it holds only the dependency build: compiled
-      # third-party crates and their public sources, never workspace code.
+      # Dependency build published to the binary cache (znix.zebradil.dev) so
+      # source-only changes reuse compiled third-party crates.
       legacyPackages = forAllSystems (
         { pkgs }:
         {
-          public-cache = { inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) kbmcp-server-deps; };
+          public-cache = { inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) sklad-deps; };
         }
       );
 

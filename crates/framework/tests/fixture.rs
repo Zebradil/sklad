@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use jiff::civil::date;
-use kbmcp_core::{Document, Vault, Walk};
-use kbmcp_framework::{Bucket, Framework, NewError, NewOptions, NextOptions, Role};
 use serde_json::json;
+use sklad_core::{Document, Vault, Walk};
+use sklad_framework::{Bucket, Framework, NewError, NewOptions, NextOptions, Role};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/vault")

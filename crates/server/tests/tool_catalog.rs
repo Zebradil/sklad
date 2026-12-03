@@ -6,9 +6,9 @@ use std::path::PathBuf;
 
 fn registered_tool_names() -> Vec<&'static str> {
     let mut names: Vec<&'static str> = Vec::new();
-    names.extend(kbmcp_tools::READ_TOOLS.iter().copied());
-    names.extend(kbmcp_tools::WRITE_TOOLS.iter().copied());
-    names.extend(kbmcp_tools::ADMIN_TOOLS.iter().copied());
+    names.extend(sklad_tools::READ_TOOLS.iter().copied());
+    names.extend(sklad_tools::WRITE_TOOLS.iter().copied());
+    names.extend(sklad_tools::ADMIN_TOOLS.iter().copied());
     names
 }
 

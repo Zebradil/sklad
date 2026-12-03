@@ -1,5 +1,5 @@
 [package]
-name = "kbmcp-storage"
+name = "sklad-storage"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,12 +7,12 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Filesystem + SQLite/FTS5 + notify watcher for kb-mcp."
+description = "Filesystem, git write pipeline, and watcher storage layer for sklad."
 
 [dependencies]
-kbmcp-core = { workspace = true }
-kbmcp-framework = { workspace = true }
-kbmcp-retrieval = { workspace = true }
+sklad-core = { workspace = true }
+sklad-framework = { workspace = true }
+sklad-retrieval = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 serde = { workspace = true }
@@ -27,7 +27,7 @@ git2 = { workspace = true }
 fs2 = { workspace = true }
 hex = { workspace = true }
 similar = { workspace = true }
-kbmcp-auth = { workspace = true }
+sklad-auth = { workspace = true }
 metrics = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]

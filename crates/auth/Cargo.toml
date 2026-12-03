@@ -1,5 +1,5 @@
 [package]
-name = "kbmcp-auth"
+name = "sklad-auth"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Bearer-token + OAuth 2.1 RS auth for kb-mcp."
+description = "Bearer-token and OAuth 2.1 resource-server auth for sklad."
 
 [dependencies]
 sqlx = { workspace = true }

@@ -6,19 +6,19 @@ use crate::health::ReadyState;
 use crate::router::{OauthMetadataRoutes, RouterParts};
 use crate::web::WebState;
 use crate::well_known::{MetadataBody, ProtectedResourceMetadata};
-use kbmcp_auth::{JwksCache, OauthConfig, Scope, ShareStore, TokenStore};
-use kbmcp_storage::fs::Root;
-use kbmcp_storage::git::Repo;
-use kbmcp_storage::kb::Kb;
-use kbmcp_storage::watcher::WatcherSignal;
-use kbmcp_storage::write::{
-    AutoPullConfig, AutoPushConfig, PreflightOutcome, PullOutcome, PullStrategy, WritePipeline,
-};
-use kbmcp_tools::KbMcpHandler;
-use kbmcp_tools::kb::health::HealthState;
-use kbmcp_tools::write::WriteCtx;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use sklad_auth::{JwksCache, OauthConfig, Scope, ShareStore, TokenStore};
+use sklad_storage::fs::Root;
+use sklad_storage::git::Repo;
+use sklad_storage::kb::Kb;
+use sklad_storage::watcher::WatcherSignal;
+use sklad_storage::write::{
+    AutoPullConfig, AutoPushConfig, PreflightOutcome, PullOutcome, PullStrategy, WritePipeline,
+};
+use sklad_tools::KbMcpHandler;
+use sklad_tools::kb::health::HealthState;
+use sklad_tools::write::WriteCtx;
 use tower::Layer;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt;
@@ -30,7 +30,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
 
     config.warn_on_public_bind();
 
-    let server_version = kbmcp_tools::version().to_owned();
+    let server_version = sklad_tools::version().to_owned();
 
     tracing::info!(
         listen = %config.listen,
@@ -65,7 +65,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
 
     // Refuse to start against an uninitialized KB rather than silently
     // `git init`-ing it. The operator runs `kb init` to bootstrap.
-    let unmet = kbmcp_storage::bootstrap::check(root.path());
+    let unmet = sklad_storage::bootstrap::check(root.path());
     if !unmet.is_empty() {
         let details = unmet
             .iter()
@@ -73,7 +73,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
             .collect::<Vec<_>>()
             .join("\n");
         anyhow::bail!(
-            "knowledge base at {} is not initialized:\n{details}\n\nRun `kb init` (path: {}) first.",
+            "knowledge base at {} is not initialized:\n{details}\n\nRun `sklad init` (path: {}) first.",
             config.kb_path.display(),
             config.kb_path.display(),
         );
@@ -93,7 +93,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     let watcher_signal = WatcherSignal::default();
     let last_lag_ms = Arc::clone(&watcher_signal.last_lag_ms);
     if config.watch {
-        kbmcp_storage::watcher::start_watcher(Arc::clone(&kb), Some(watcher_signal))?;
+        sklad_storage::watcher::start_watcher(Arc::clone(&kb), Some(watcher_signal))?;
         tracing::info!("file watcher started");
     } else {
         tracing::info!(
@@ -226,9 +226,9 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         Arc::clone(&last_lag_ms),
     );
 
-    let read_tool_count = kbmcp_tools::READ_TOOLS.len() as u32;
-    let write_tool_count = kbmcp_tools::WRITE_TOOLS.len() as u32;
-    let admin_tool_count = kbmcp_tools::ADMIN_TOOLS.len() as u32;
+    let read_tool_count = sklad_tools::READ_TOOLS.len() as u32;
+    let write_tool_count = sklad_tools::WRITE_TOOLS.len() as u32;
+    let admin_tool_count = sklad_tools::ADMIN_TOOLS.len() as u32;
     tracing::info!(
         read_tools = read_tool_count,
         write_tools = write_tool_count,
@@ -249,7 +249,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     // only wired to a registry when the HTML surface is on — off, they answer
     // "not configured", the same way the write tools do without a write
     // context. A link nothing can serve is worse than no link.
-    let handler_shares = config.web.enabled.then(|| kbmcp_tools::share::ShareCtx {
+    let handler_shares = config.web.enabled.then(|| sklad_tools::share::ShareCtx {
         store: share_store.clone(),
         public_base_url: config.web.public_base_url.clone(),
     });

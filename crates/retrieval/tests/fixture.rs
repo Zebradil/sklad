@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use kbmcp_core::{Filter, LinkKind, Resolved, Unresolved, Vault};
-use kbmcp_retrieval::{Direction, Error, InLink, Index, Neighbour, SearchQuery, SortKey};
 use serde_json::json;
+use sklad_core::{Filter, LinkKind, Resolved, Unresolved, Vault};
+use sklad_retrieval::{Direction, Error, InLink, Index, Neighbour, SearchQuery, SortKey};
 
 fn index() -> Index {
     let walk = Vault::walk(

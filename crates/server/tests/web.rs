@@ -6,13 +6,13 @@
 
 use std::sync::Arc;
 
-use kbmcp_auth::{ShareStore, TokenStore};
-use kbmcp_server::auth_layer::AuthLayer;
-use kbmcp_server::router::RouterParts;
-use kbmcp_server::web::WebState;
-use kbmcp_storage::fs::Root;
-use kbmcp_storage::kb::Kb;
 use reqwest::{Client, Response, StatusCode};
+use sklad_auth::{ShareStore, TokenStore};
+use sklad_server::auth_layer::AuthLayer;
+use sklad_server::router::RouterParts;
+use sklad_server::web::WebState;
+use sklad_storage::fs::Root;
+use sklad_storage::kb::Kb;
 use tower::Layer;
 
 struct TestServer {
@@ -67,12 +67,12 @@ async fn spawn() -> TestServer {
     let addr = listener.local_addr().unwrap();
 
     let ct = tokio_util::sync::CancellationToken::new();
-    let server_version = kbmcp_tools::version().to_owned();
+    let server_version = sklad_tools::version().to_owned();
     let r2 = Arc::clone(&root);
     let i2 = Arc::clone(&index);
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
-            Ok(kbmcp_tools::KbMcpHandler::new(
+            Ok(sklad_tools::KbMcpHandler::new(
                 server_version.clone(),
                 Arc::clone(&r2),
                 Arc::clone(&i2),
@@ -86,7 +86,7 @@ async fn spawn() -> TestServer {
     );
 
     let auth = AuthLayer::new(token_store);
-    let router = kbmcp_server::router::build(
+    let router = sklad_server::router::build(
         auth.layer(mcp_service),
         RouterParts {
             web: Some(WebState {

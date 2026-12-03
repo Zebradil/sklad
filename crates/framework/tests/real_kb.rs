@@ -1,20 +1,21 @@
-//! The fixture's plan-12 definition against the real KB, read-only. Prints
+//! The fixture's definition against a real KB, read-only. Prints
 //! counts only, never paths or contents.
 //!
-//! `KB_ROOT=/path/to/kb cargo test -p kbmcp-framework --test real_kb -- --ignored --nocapture`
+//! `KB_ROOT=/path/to/kb cargo test -p sklad-framework --test real_kb -- --ignored --nocapture`
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use kbmcp_core::Vault;
-use kbmcp_framework::{Audience, Framework, Role};
+use sklad_core::Vault;
+use sklad_framework::{Audience, Framework, Role};
 
 #[test]
 #[ignore = "reads the real KB at $KB_ROOT"]
 fn counts_on_the_real_kb() {
-    let kb = PathBuf::from(
-        std::env::var("KB_ROOT").unwrap_or_else(|_| "/path/to/kb".to_owned()),
-    );
+    let Some(kb) = std::env::var_os("KB_ROOT").map(PathBuf::from) else {
+        eprintln!("KB_ROOT is not set; skipping");
+        return;
+    };
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/vault");
     let fw = Framework::load(&fixture).unwrap();
 

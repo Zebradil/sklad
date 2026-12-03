@@ -5,10 +5,10 @@ use std::io::{ErrorKind, Write as _};
 use std::process::{Command, ExitCode};
 
 use anyhow::{Context as _, Result};
-use kbmcp_core::{LinkKind, Unresolved};
-use kbmcp_framework::{Framework, NewOptions, NextOptions, Severity, Violation};
-use kbmcp_retrieval::{Direction, Index, SearchQuery, SortKey};
 use serde_json::{Map, Value, json};
+use sklad_core::{LinkKind, Unresolved};
+use sklad_framework::{Framework, NewOptions, NextOptions, Severity, Violation};
+use sklad_retrieval::{Direction, Index, SearchQuery, SortKey};
 
 use crate::filter::BadArgs;
 use crate::{
@@ -43,7 +43,7 @@ fn index(kb: &Kb) -> Index {
 }
 
 /// Retrieval errors name a bad glob, filter value or path: all arguments.
-fn bad_args(e: kbmcp_retrieval::Error) -> anyhow::Error {
+fn bad_args(e: sklad_retrieval::Error) -> anyhow::Error {
     BadArgs(e.to_string()).into()
 }
 
@@ -278,7 +278,7 @@ fn next(kb: &Kb, args: &NextArgs) -> Result<()> {
         }
     }
     writeln!(out, "Tasks · {}", next.today)?;
-    let bucket = |b: &kbmcp_framework::Bucket| -> String {
+    let bucket = |b: &sklad_framework::Bucket| -> String {
         serde_json::to_value(b)
             .ok()
             .and_then(|v| v.as_str().map(str::to_owned))
@@ -311,7 +311,7 @@ fn next(kb: &Kb, args: &NextArgs) -> Result<()> {
             .iter()
             .map(|(b, n)| format!("{n} {}", bucket(b)))
             .collect();
-        writeln!(out, "  + {}  (kb next --all)", counts.join(", "))?;
+        writeln!(out, "  + {}  (sklad next --all)", counts.join(", "))?;
     }
     Ok(())
 }
@@ -322,7 +322,7 @@ fn width<'a>(items: impl Iterator<Item = &'a str>) -> usize {
 
 fn check(root: Option<std::path::PathBuf>, json: bool, args: &CheckArgs) -> Result<ExitCode> {
     let root = crate::find_root(root)?;
-    if !root.join(kbmcp_framework::DEFINITION).exists() {
+    if !root.join(sklad_framework::DEFINITION).exists() {
         anyhow::bail!(crate::missing_definition(&root));
     }
     let (framework, mut violations) = match Framework::load(&root) {
@@ -435,7 +435,7 @@ fn new(kb: &Kb, args: &NewArgs) -> Result<()> {
             .map(|(k, v)| (k.to_owned(), v.to_owned()))
             .ok_or_else(|| BadArgs(format!("{flag} {s}: expected KEY=VALUE")).into())
     };
-    let mut bind = kbmcp_framework::Bindings::new();
+    let mut bind = sklad_framework::Bindings::new();
     for b in &args.bind {
         let (k, v) = kv("--bind", b)?;
         bind.insert(k, v);

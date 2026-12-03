@@ -1,12 +1,11 @@
-# Multi-tenant know-mcp — design TODO
+# Multi-tenant sklad — design TODO
 
 > Status: **research / not started.** High-level design only. No code planning yet.
-> Captures the conclusions from the Layer-4 hosting + IdP discussion so they
-> are not lost. Revisit before committing to a shared deployment.
+> Revisit before committing to a shared deployment.
 
 ## Goal
 
-Turn know-mcp from a single-KB personal server into a shared service where:
+Turn sklad from a single-KB personal server into a shared service where:
 
 - **Anyone can register** with a social account (GitHub first; ideally also
   Google / generic OIDC so contributors aren't forced onto one provider).
@@ -30,7 +29,7 @@ These are the facts the design must change, established from the code:
   user→repo mapping.** Auth gates *what* (`kb:read` / `kb:write` / `kb:admin`),
   never *whose* KB.
 - Two parallel auth paths already exist:
-  - **Bearer** (`kbsk_…`) — minted by `kb token create`, no IdP. Used by
+  - **Bearer** (`kbsk_…`) — minted by `sklad token create`, no IdP. Used by
     Claude Code / curl.
   - **OAuth/JWT** — kb-mcp is only a *Resource Server* (RFC 9728): it
     validates JWTs against a JWKS, never mints them. Required because
@@ -45,7 +44,7 @@ not a config flag.
 
 ### Option A — Instance-per-user (process isolation)
 
-One know-mcp process/container per user (or per KB): each with its own
+One sklad process/container per user (or per KB): each with its own
 `KBMCP_KB_PATH`, git remote, index DB, lock files, and its own
 audience/subdomain (e.g. `alice-kb.<domain>/mcp`).
 
@@ -105,7 +104,7 @@ own* git repository means the service must, per tenant:
      start GitHub-only.
    - **User-supplied deploy key / PAT:** simpler to build, worse security
      (long-lived secret custody), and a poor multi-host story.
-3. **Validate + initialize** the repo (`kb init` equivalent: required
+3. **Validate + initialize** the repo (`sklad init` equivalent: required
    dirs, `.gitignore` sidecars) before first serve.
 4. **Store** the mapping {user → repo(s) → credential → audience/instance}.
 

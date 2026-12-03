@@ -4,9 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use kbmcp_core::Document;
-use kbmcp_framework::{Framework, Group};
 use maud::{Markup, PreEscaped, html};
+use sklad_core::Document;
+use sklad_framework::{Framework, Group};
 
 use super::render::url_path_of;
 

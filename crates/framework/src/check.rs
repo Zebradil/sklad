@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
-use kbmcp_core::{Document, LinkKind, Unresolved, VaultIndex, resolve};
 use serde::{Deserialize, Serialize};
+use sklad_core::{Document, LinkKind, Unresolved, VaultIndex, resolve};
 
 use crate::Framework;
 use crate::classify::{Classification, Place, Role};
@@ -440,13 +440,14 @@ impl Framework {
                 None,
                 "conventions.stale",
                 Severity::Error,
-                "no generated conventions block; run `kb check --fix`".to_owned(),
+                "no generated conventions block; run `sklad check --fix`".to_owned(),
             ),
             Ok(Some(range)) if doc.raw[range.clone()] != expected => out.push(
                 line(range.start),
                 "conventions.stale",
                 Severity::Error,
-                "the generated block differs from the definition; run `kb check --fix`".to_owned(),
+                "the generated block differs from the definition; run `sklad check --fix`"
+                    .to_owned(),
             ),
             Ok(Some(_)) => {}
         }

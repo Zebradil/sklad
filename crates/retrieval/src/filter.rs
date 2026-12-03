@@ -6,8 +6,8 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use jiff::Timestamp;
 use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
-use kbmcp_core::{Filter, Op};
 use serde_json::{Map, Value};
+use sklad_core::{Filter, Op};
 
 use crate::Error;
 

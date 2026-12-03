@@ -1,9 +1,9 @@
 //! Checkbox tasks and their metadata tokens (plan 12 §2, mechanism M7).
 
 use jiff::civil::Date;
-use kbmcp_core::Document;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use sklad_core::Document;
 
 use crate::Framework;
 use crate::check::Severity;

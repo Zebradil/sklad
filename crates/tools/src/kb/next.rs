@@ -1,12 +1,12 @@
 //! `kb_next` — `kb next` over the server's snapshot: active work items,
 //! then open tasks in date buckets (plan 12 §3).
 
-use kbmcp_framework::NextOptions;
-use kbmcp_storage::kb::Kb;
 use rmcp::ErrorData;
 use rmcp::model::CallToolResult;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use sklad_framework::NextOptions;
+use sklad_storage::kb::Kb;
 
 use crate::error;
 

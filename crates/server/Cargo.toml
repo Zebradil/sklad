@@ -1,5 +1,5 @@
 [package]
-name = "kbmcp-server"
+name = "sklad-server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,16 +7,16 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Web and MCP server library; `kb serve` runs it."
+description = "Web and MCP server library; `sklad serve` runs it."
 
 [dependencies]
-kbmcp-auth = { workspace = true }
-kbmcp-domain = { workspace = true }
-kbmcp-core = { workspace = true }
-kbmcp-framework = { workspace = true }
-kbmcp-retrieval = { workspace = true }
-kbmcp-storage = { workspace = true }
-kbmcp-tools = { workspace = true }
+sklad-auth = { workspace = true }
+sklad-domain = { workspace = true }
+sklad-core = { workspace = true }
+sklad-framework = { workspace = true }
+sklad-retrieval = { workspace = true }
+sklad-storage = { workspace = true }
+sklad-tools = { workspace = true }
 clap = { workspace = true }
 rmcp = { workspace = true }
 axum = { workspace = true }
@@ -50,10 +50,10 @@ tokio-util = { workspace = true }
 axum = { workspace = true }
 tower = { workspace = true }
 rmcp = { workspace = true }
-kbmcp-auth = { workspace = true }
-kbmcp-domain = { workspace = true }
-kbmcp-storage = { workspace = true }
-kbmcp-tools = { workspace = true }
+sklad-auth = { workspace = true }
+sklad-domain = { workspace = true }
+sklad-storage = { workspace = true }
+sklad-tools = { workspace = true }
 git2 = { workspace = true }
 jiff = { workspace = true }
 insta = { version = "=1.49.0", features = ["json"] }

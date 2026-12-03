@@ -1,5 +1,5 @@
 [package]
-name = "kbmcp-framework"
+name = "sklad-framework"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,10 +7,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "KB framework: kinds as data, tasks, checks, templates (component 1, plan 12)."
+description = "Schema-driven KB framework: kinds as data, tasks, checks, and templates."
 
 [dependencies]
-kbmcp-core = { workspace = true }
+sklad-core = { workspace = true }
 globset = { workspace = true }
 ignore = { workspace = true }
 jiff = { workspace = true }
