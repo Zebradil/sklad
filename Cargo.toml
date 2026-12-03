@@ -61,7 +61,7 @@ globset = "=0.4.22"
 strsim = "=0.11.1"
 rust-stemmers = "=1.2.0"
 unicode-normalization = "=0.1.26"
-toml = { version = "=0.9.12", features = ["preserve_order"] }
+toml = { version = "=1.2.3", features = ["preserve_order"] }
 tempfile = "=3.27.0"
 toml_edit = { version = "=0.25.21", default-features = false, features = ["parse"] }
 kbmcp-auth = { path = "crates/auth" }
