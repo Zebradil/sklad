@@ -402,18 +402,7 @@ fn find_root(arg: Option<PathBuf>) -> Result<PathBuf> {
         .ok_or_else(|| BadArgs(format!("{}: not a directory", root.display())).into())
 }
 
-/// Whether the binary runs under the retired server's name, through the
-/// image's `kbmcp-server` link, where it took no arguments.
-fn invoked_as_server(argv0: Option<&std::ffi::OsStr>) -> bool {
-    argv0
-        .and_then(|a| Path::new(a).file_name())
-        .is_some_and(|name| name == "kbmcp-server")
-}
-
 fn main() -> ExitCode {
-    if invoked_as_server(std::env::args_os().next().as_deref()) {
-        return server(kbmcp_server::cli::Command::Serve);
-    }
     let cli = match Cli::parse() {
         Cli {
             command: Commands::Server(command),
@@ -453,20 +442,5 @@ fn server(command: kbmcp_server::cli::Command) -> ExitCode {
             eprintln!("kb: {e:#}");
             ExitCode::FAILURE
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_old_server_name_means_serve() {
-        let is = |a: &str| invoked_as_server(Some(std::ffi::OsStr::new(a)));
-        assert!(is("/usr/local/bin/kbmcp-server"));
-        assert!(is("kbmcp-server"));
-        assert!(!is("/usr/local/bin/kb"));
-        assert!(!is("kb-mcp"));
-        assert!(!invoked_as_server(None));
     }
 }

@@ -1724,18 +1724,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kbmcp-migrate"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "clap",
- "kbmcp-core",
- "kbmcp-framework",
- "regex",
- "tempfile",
-]
-
-[[package]]
 name = "kbmcp-retrieval"
 version = "0.3.0"
 dependencies = [

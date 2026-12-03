@@ -190,16 +190,9 @@
             # /usr/local/bin keeps the paths of the Debian-based image, which
             # deploy manifests may call by absolute path. HOME must be writable
             # so git/ssh don't fall back to `/` on a read-only root.
-            # shortcut: the retired binary names link to `kb`, so manifests
-            # that call them by absolute path keep working: `kb-mcp <cmd>` is
-            # `kb <cmd>` (clap ignores argv[0]), and `kb` started as
-            # `kbmcp-server` runs `serve`. Drop them once the deploy manifests
-            # call `kb`.
             fakeRootCommands = ''
               mkdir -p usr/local/bin home/nonroot tmp
               ln -s ${kbmcp-server}/bin/kb usr/local/bin/kb
-              ln -s ${kbmcp-server}/bin/kb usr/local/bin/kb-mcp
-              ln -s ${kbmcp-server}/bin/kb usr/local/bin/kbmcp-server
               chown 65532:65532 home/nonroot
               chmod 1777 tmp
             '';

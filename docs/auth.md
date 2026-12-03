@@ -1,6 +1,6 @@
 # Authentication
 
-Today's deploy uses **bearer tokens** managed by the `kb-mcp` CLI. OAuth 2.1
+Today's deploy uses **bearer tokens** managed by the `kb` CLI. OAuth 2.1
 support is planned in sub-plan 09 (`plans/09-deploy-and-oauth.md`).
 
 ## Token format
@@ -16,7 +16,7 @@ kbsk_<8-char-id>_<base64url-no-pad-32-random-bytes>
 
 ## CLI
 
-The `kb-mcp` binary manages tokens:
+The `kb` binary manages tokens:
 
 ```sh
 # Create a token. Plaintext is printed once — capture it now.

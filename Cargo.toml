@@ -10,7 +10,6 @@ members = [
     "crates/framework",
     "crates/retrieval",
     "crates/cli",
-    "crates/migrate",
 ]
 
 [workspace.package]
