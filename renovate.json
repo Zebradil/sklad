@@ -25,6 +25,8 @@
       "description": "Bump the docs-kit package and its reusable workflow together: docs/package.json and .github/workflows/docs.yml pin the same tag, since the workflow runs the help2md the package installs. Last, so it wins over the GitHub Actions group. No release-age delay: an npm-only delay would let the workflow bump land without the package.",
       "matchPackageNames": ["@zebradil/docs-kit", "Zebradil/docs-kit"],
       "groupName": "docs-kit",
+      "groupSlug": "docs-kit",
+      "minimumGroupSize": 2,
       "minimumReleaseAge": "0 days"
     }
   ]
