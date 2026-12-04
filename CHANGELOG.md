@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/Zebradil/sklad/compare/v0.2.0...v0.3.0) (2026-12-04)
+
+
+### chore
+
+* release 0.3.0 ([7ece053](https://github.com/Zebradil/sklad/commit/7ece05354de00f0db362594671d9f761dffef28f))
+
 ## [0.2.0](https://github.com/Zebradil/sklad/compare/v0.1.0...v0.2.0) (2026-12-04)
 
 
