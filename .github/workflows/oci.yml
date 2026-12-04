@@ -85,8 +85,16 @@ jobs:
 
       - name: Build image
         run: |
-          nix build -L .#packages.x86_64-linux.image
-          ./result > "$RUNNER_TEMP/image.tar"
+          set -euo pipefail
+          target=.#packages.x86_64-linux.image
+          if [[ -n "${NIX_CI_STORE:-}" ]]; then
+            image=$(nix build -L --store "$NIX_CI_STORE" --eval-store auto --no-link --print-out-paths "$target")
+            # The runner's pinned SSH store can return unsigned build outputs.
+            nix copy --from "$NIX_CI_STORE" --no-check-sigs "$image"
+          else
+            image=$(nix build -L --no-link --print-out-paths "$target")
+          fi
+          "$image" > "$RUNNER_TEMP/image.tar"
 
       - name: Upload image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
