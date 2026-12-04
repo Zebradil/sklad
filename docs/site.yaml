@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=node_modules/@zebradil/docs-kit/schema/site.schema.json
+name: sklad
+tagline: Markdown + git knowledge base engine with a local CLI, a read-only web view, and a remote MCP server. # guessed: README.md:3-5 shortened to fit 160 chars
+repo: https://github.com/Zebradil/sklad
+theme: default
+
+install:
+  - label: Nix
+    code: nix profile install github:Zebradil/sklad # guessed: flake.nix exports packages.default = sklad; not run
+  - label: Cargo
+    code: cargo install --locked --git https://github.com/Zebradil/sklad sklad-cli # guessed: crate not on crates.io (Cargo.toml publish = false); not run
+
+features:
+  - title: Markdown and git stay the source of truth # guessed: condensed from README.md:7-10
+    body: Notes are plain Markdown with YAML frontmatter in a git working tree. Every write is atomic, committed, and checked for concurrent edits.
+  - title: Your own definition of kinds # guessed: condensed from README.md:7-8
+    body: The KB's .kb/framework.toml defines its kinds, fields, checks, and task syntax; sklad validates the vault against it.
+  - title: Search and query from the CLI # guessed: summarized from sklad --help
+    body: Ranked section search, frontmatter filters, the link graph, and open tasks by date, as text or JSON.
+  - title: Remote MCP server # guessed: condensed from README.md:5 and docs/auth.md:3-4
+    body: Exposes the KB to LLM clients over Streamable HTTP, with bearer tokens or OAuth 2.1 for hosted connectors.
+  - title: Read-only web view and share links # guessed: condensed from README.md:4 and docs/web.md:1-15
+    body: An optional HTML view of the KB, off by default, plus revocable links that share a single page.
+
+components:
+  items:
+    - name: sklad search
+      body: Ranked section hits for a query
+    - name: sklad query
+      body: Documents matching a filter, without ranking
+    - name: sklad links
+      body: Outlinks, backlinks and neighbours of a note
+    - name: sklad next
+      body: Active work items, then open tasks by date bucket
+    - name: sklad check
+      body: Validate the vault against the framework definition
+    - name: sklad new
+      body: Create a unit of a kind, or a file from a standalone template
+    - name: sklad serve
+      body: Run the web and MCP server
+    - name: sklad init
+      body: Initialize a knowledge-base project directory (git repo and .gitignore). Idempotent
+    - name: sklad token
+      body: Manage bearer tokens
+    - name: sklad share
+      body: Manage share links to single KB pages
+
+links:
+  - label: Changelog
+    href: https://github.com/Zebradil/sklad/blob/main/CHANGELOG.md
+
+reference:
+  cli:
+    bin: sklad
+    build: cargo build --release -p sklad-cli
+    path: target/release/sklad
