@@ -3086,7 +3086,7 @@ checksum = "45f82fa313d625dd72aaa65ec0c9f8c95407add0510c1bef3c18ea7257ec34ce"
 
 [[package]]
 name = "sklad-auth"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -3105,7 +3105,7 @@ dependencies = [
 
 [[package]]
 name = "sklad-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3122,7 +3122,7 @@ dependencies = [
 
 [[package]]
 name = "sklad-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hex",
  "ignore",
@@ -3138,7 +3138,7 @@ dependencies = [
 
 [[package]]
 name = "sklad-domain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_norway",
@@ -3147,7 +3147,7 @@ dependencies = [
 
 [[package]]
 name = "sklad-framework"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "globset",
  "ignore",
@@ -3165,7 +3165,7 @@ dependencies = [
 
 [[package]]
 name = "sklad-retrieval"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "globset",
  "jiff",
@@ -3181,7 +3181,7 @@ dependencies = [
 
 [[package]]
 name = "sklad-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3225,7 +3225,7 @@ dependencies = [
 
 [[package]]
 name = "sklad-storage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "fs2",
@@ -3252,7 +3252,7 @@ dependencies = [
 
 [[package]]
 name = "sklad-tools"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.4.3",
  "git2",
