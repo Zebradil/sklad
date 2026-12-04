@@ -54,24 +54,9 @@ async fn kb_search(
 | GET    | `/mcp`     | SSE stream-back (handled by rmcp)    |
 | GET    | `/healthz` | Health check (returns 200 OK)        |
 
-## Tools
+## Tools and configuration
 
-The tool list, with arguments, results and scopes, lives in
-[tool-catalog.md](tool-catalog.md).
-
-## Configuration
-
-Layered via figment: built-in defaults → `sklad.toml` → `SKLAD_*` env vars.
-
-| Field        | Type           | Default           | Env var             |
-|--------------|----------------|-------------------|---------------------|
-| `listen`     | `SocketAddr`   | `127.0.0.1:8080`  | `SKLAD_LISTEN`      |
-| `log_format` | `json\|pretty` | `pretty`          | `SKLAD_LOG_FORMAT`  |
-| `journal_tz` | IANA TZ name   | `UTC`             | `SKLAD_JOURNAL_TZ`  |
-| `inbox_kind` | kind name      | `inbox`           | `SKLAD_INBOX_KIND`  |
-| `journal_kind` | kind name    | `journal`         | `SKLAD_JOURNAL_KIND` |
-
-`inbox_kind` and `journal_kind` name the kinds `inbox_capture` and
-`journal_append` write; the definition has no property that marks them.
-
-Binding to `0.0.0.0` is rejected until sub-plan 09 (TLS/public exposure).
+The [MCP tools reference](src/content/docs/reference/mcp-tools.md) lists every
+tool; the test `crates/server/tests/tool_catalog.rs` fails when a registered
+tool is missing from it. Settings are in the
+[configuration reference](src/content/docs/reference/configuration.md).

@@ -18,7 +18,7 @@ Phases are ordered cheapest/safest → most destructive. Phases marked
 **⚠️ DESTRUCTIVE** create, mutate, archive, or complete real entities. Skip them
 only if running against a KB you care about.
 
-The connector exposes 20 tools (see `docs/tool-catalog.md`). Every tool below
+The connector exposes 20 tools (see `docs/src/content/docs/reference/mcp-tools.md`). Every tool below
 should return real data or a clean structured error — never a crash or timeout.
 
 ---
