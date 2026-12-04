@@ -108,7 +108,7 @@ pub fn start_watcher(kb: Arc<Kb>, signal: Option<WatcherSignal>) -> anyhow::Resu
                 received_at = received_at.min(at);
                 events += 1;
             }
-            metrics::counter!("kbmcp_watcher_events_total", "kind" => "changed").increment(events);
+            metrics::counter!("sklad_watcher_events_total", "kind" => "changed").increment(events);
             kb.rebuild_async().await;
             if let Some(sig) = signal.as_ref() {
                 let lag_ms = received_at.elapsed().as_millis() as u64;

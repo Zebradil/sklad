@@ -1,5 +1,5 @@
 //! CI gate: every registered tool name must appear as a heading entry in
-//! `docs/tool-catalog.md`. If you add a tool to `KbMcpHandler` and forget the
+//! `docs/tool-catalog.md`. If you add a tool to `SkladHandler` and forget the
 //! doc, this test fails.
 
 use std::path::PathBuf;

@@ -41,7 +41,7 @@ async fn spawn_server_with_scopes(scopes: Vec<Scope>) -> TestServer {
     };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
-            Ok(sklad_tools::KbMcpHandler::new(
+            Ok(sklad_tools::SkladHandler::new(
                 server_version.clone(),
                 std::sync::Arc::clone(&root),
                 std::sync::Arc::clone(&index),
@@ -252,7 +252,7 @@ async fn valid_token_returns_200_and_completes_handshake() {
 
     assert_eq!(status, 200);
     let session_id = session_id.expect("session id");
-    assert_eq!(resp["result"]["serverInfo"]["name"], "kb-mcp");
+    assert_eq!(resp["result"]["serverInfo"]["name"], "sklad");
 
     // 2. initialized notification
     let notif = jsonrpc("notifications/initialized", None, None);
@@ -308,7 +308,7 @@ async fn healthz_does_not_require_auth() {
     };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
-            Ok(sklad_tools::KbMcpHandler::new(
+            Ok(sklad_tools::SkladHandler::new(
                 server_version.clone(),
                 std::sync::Arc::clone(&root),
                 std::sync::Arc::clone(&index),
@@ -368,7 +368,7 @@ async fn www_authenticate_header_present_on_401() {
         .headers()
         .get("www-authenticate")
         .expect("WWW-Authenticate header must be present");
-    assert_eq!(www_auth.to_str().unwrap(), r#"Bearer realm="kb-mcp""#);
+    assert_eq!(www_auth.to_str().unwrap(), r#"Bearer realm="sklad""#);
 }
 
 #[tokio::test]

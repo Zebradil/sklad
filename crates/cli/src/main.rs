@@ -55,7 +55,7 @@ enum Commands {
     /// Create a unit of a kind, or a file from a standalone template.
     New(NewArgs),
     /// The server and its admin commands (`serve`, `init`, `token`,
-    /// `share`), configured by `kb-mcp.toml` and `KBMCP_*`, not `--root`.
+    /// `share`), configured by `sklad.toml` and `SKLAD_*`, not `--root`.
     #[command(flatten)]
     Server(sklad_server::cli::Command),
 }

@@ -139,7 +139,7 @@ pub enum PullStrategy {
     /// `rebase`: replay this replica's unpushed local commits on top of the
     /// fetched remote tip. The right fit when both this server and external
     /// writers commit to the same repo. Conflicts abort cleanly and surface
-    /// via `kbmcp_git_pull_conflicts_total`; never leaves conflict markers in
+    /// via `sklad_git_pull_conflicts_total`; never leaves conflict markers in
     /// the working tree.
     Rebase,
 }
@@ -278,8 +278,8 @@ impl Default for Config {
 impl Config {
     pub fn load() -> Result<Self, Box<figment::Error>> {
         let mut cfg: Self = Figment::from(Serialized::defaults(Config::default()))
-            .merge(Toml::file("kb-mcp.toml"))
-            .merge(Env::prefixed("KBMCP_").split("__"))
+            .merge(Toml::file("sklad.toml"))
+            .merge(Env::prefixed("SKLAD_").split("__"))
             .extract()?;
 
         // Fill in OAuth defaults derived from other fields so deployments

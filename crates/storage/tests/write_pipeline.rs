@@ -53,7 +53,7 @@ async fn setup() -> Harness {
         root,
         repo,
         Arc::clone(&kb),
-        "kb-mcp".to_owned(),
+        "sklad".to_owned(),
         "noreply@example.com".to_owned(),
     );
     Harness {

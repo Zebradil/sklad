@@ -177,7 +177,7 @@ impl Kb {
         let started = Instant::now();
         let framework = Framework::load(&self.root).unwrap_or_else(|e| {
             tracing::error!(error = %e, "framework definition invalid; keeping the previous one");
-            metrics::counter!("kbmcp_framework_reload_failures_total").increment(1);
+            metrics::counter!("sklad_framework_reload_failures_total").increment(1);
             self.snapshot().framework.clone()
         });
         let snapshot = Snapshot::build(&self.root, framework);
@@ -196,8 +196,8 @@ impl Kb {
 
 fn log_built(s: &Snapshot, started: Option<Instant>) {
     let stats = s.index.stats();
-    metrics::gauge!("kbmcp_index_entities").set(stats.docs as f64);
-    metrics::gauge!("kbmcp_index_sections").set(stats.sections as f64);
+    metrics::gauge!("sklad_index_entities").set(stats.docs as f64);
+    metrics::gauge!("sklad_index_sections").set(stats.sections as f64);
     tracing::debug!(
         docs = stats.docs,
         sections = stats.sections,

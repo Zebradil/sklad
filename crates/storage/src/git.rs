@@ -89,7 +89,7 @@ impl Repo {
     ///
     /// Retries with exponential backoff when `git2::ErrorCode::Locked` is
     /// returned (index or ref lock held by another process), preventing
-    /// index-lock failures when multiple kb-mcp instances target the same
+    /// index-lock failures when multiple sklad instances target the same
     /// repository.
     pub fn commit_change(
         &self,
@@ -304,7 +304,7 @@ mod tests {
         let repo = Repo::open_or_init(dir.path()).unwrap();
         let file = dir.path().join("hello.md");
         std::fs::write(&file, "# hi\n").unwrap();
-        let sig = Signature::now("kb-mcp", "noreply@example.com").unwrap();
+        let sig = Signature::now("sklad", "noreply@example.com").unwrap();
         let oid = repo
             .commit_change(Path::new("hello.md"), "init", &sig)
             .unwrap();
@@ -315,7 +315,7 @@ mod tests {
     fn log_returns_commits_newest_first_with_path_filter() {
         let dir = TempDir::new().unwrap();
         let repo = Repo::open_or_init(dir.path()).unwrap();
-        let sig = Signature::now("kb-mcp", "noreply@example.com").unwrap();
+        let sig = Signature::now("sklad", "noreply@example.com").unwrap();
 
         std::fs::write(dir.path().join("a.md"), "a1\n").unwrap();
         repo.commit_change(Path::new("a.md"), "add a", &sig)
@@ -372,7 +372,7 @@ mod tests {
         let repo = Repo::open_or_init(dir.path()).unwrap();
         let file_rel = Path::new("to-delete.md");
         let file_abs = dir.path().join(file_rel);
-        let sig = Signature::now("kb-mcp", "noreply@example.com").unwrap();
+        let sig = Signature::now("sklad", "noreply@example.com").unwrap();
 
         // Add the file and commit it.
         std::fs::write(&file_abs, "content\n").unwrap();

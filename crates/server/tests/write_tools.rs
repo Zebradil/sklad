@@ -61,7 +61,7 @@ async fn spawn_with(extra: impl FnOnce(&std::path::Path)) -> TestServer {
         (*root).clone(),
         Arc::new(Mutex::new(raw_repo)),
         Arc::clone(&index),
-        "kb-mcp".to_owned(),
+        "sklad".to_owned(),
         "noreply@example.com".to_owned(),
     );
     let write_ctx = WriteCtx::new(
@@ -85,7 +85,7 @@ async fn spawn_with(extra: impl FnOnce(&std::path::Path)) -> TestServer {
     };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
-            Ok(sklad_tools::KbMcpHandler::new_with_write(
+            Ok(sklad_tools::SkladHandler::new_with_write(
                 server_version.clone(),
                 Arc::clone(&r2),
                 Arc::clone(&i2),

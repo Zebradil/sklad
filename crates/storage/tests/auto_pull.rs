@@ -100,7 +100,7 @@ async fn setup(strategy: PullStrategy) -> Fixture {
         root,
         repo,
         Arc::clone(&kb),
-        "kb-mcp".to_owned(),
+        "sklad".to_owned(),
         "noreply@example.com".to_owned(),
     )
     .with_auto_pull(AutoPullConfig {
@@ -209,7 +209,7 @@ async fn rebase_succeeds_without_git_identity() {
         .unwrap();
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).trim(),
-        "kb-mcp <noreply@example.com>"
+        "sklad <noreply@example.com>"
     );
 }
 

@@ -78,8 +78,8 @@ pub enum ShareAction {
     },
 }
 
-/// Runs one subcommand with the configuration from `kb-mcp.toml` and the
-/// `KBMCP_*` environment.
+/// Runs one subcommand with the configuration from `sklad.toml` and the
+/// `SKLAD_*` environment.
 pub async fn run(command: Command) -> anyhow::Result<()> {
     let config = Config::load()?;
 

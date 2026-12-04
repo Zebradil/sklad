@@ -17,7 +17,7 @@ use crate::error;
 
 /// State shared with the server crate. The server crate constructs an
 /// `Arc<HealthState>` at startup and threads it into the handler via
-/// `KbMcpHandler::new_with_write`.
+/// `SkladHandler::new_with_write`.
 pub struct HealthState {
     pub version: String,
     pub start_time: Instant,

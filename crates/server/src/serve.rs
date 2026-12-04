@@ -16,7 +16,7 @@ use sklad_storage::watcher::WatcherSignal;
 use sklad_storage::write::{
     AutoPullConfig, AutoPushConfig, PreflightOutcome, PullOutcome, PullStrategy, WritePipeline,
 };
-use sklad_tools::KbMcpHandler;
+use sklad_tools::SkladHandler;
 use sklad_tools::kb::health::HealthState;
 use sklad_tools::write::WriteCtx;
 use tower::Layer;
@@ -39,7 +39,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         auth_db = %config.auth_db_path.display(),
         kb_path = %config.kb_path.display(),
         version = %server_version,
-        "starting kb-mcp server",
+        "starting sklad server",
     );
     if let Some(path) = &config.index_db_path {
         tracing::warn!(
@@ -64,7 +64,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     let root = Arc::new(Root::new(config.kb_path.clone())?);
 
     // Refuse to start against an uninitialized KB rather than silently
-    // `git init`-ing it. The operator runs `kb init` to bootstrap.
+    // `git init`-ing it. The operator runs `sklad init` to bootstrap.
     let unmet = sklad_storage::bootstrap::check(root.path());
     if !unmet.is_empty() {
         let details = unmet
@@ -108,8 +108,8 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         (*root).clone(),
         Arc::new(Mutex::new(repo)),
         Arc::clone(&kb),
-        "kb-mcp".to_owned(),
-        "noreply@kb-mcp.local".to_owned(),
+        "sklad".to_owned(),
+        "noreply@sklad.local".to_owned(),
     );
     if config.git.auto_push {
         let cfg = AutoPushConfig {
@@ -138,7 +138,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
             // misconfig (non_zero_exit) from a transient outage (timeout)
             // or missing git binary (spawn_failed).
             metrics::counter!(
-                "kbmcp_git_preflight_total",
+                "sklad_git_preflight_total",
                 "result" => outcome.as_label(),
             )
             .increment(1);
@@ -179,7 +179,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
                 ticker.tick().await;
                 let outcome = pull_pipeline.pull_once().await;
                 metrics::counter!(
-                    "kbmcp_git_pull_total",
+                    "sklad_git_pull_total",
                     "result" => outcome.as_label(),
                 )
                 .increment(1);
@@ -189,11 +189,11 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
                     }
                     PullOutcome::Diverged => {
                         metrics::gauge!("kb_repo_behind_remote").set(1.0);
-                        metrics::counter!("kbmcp_git_pull_conflicts_total").increment(1);
+                        metrics::counter!("sklad_git_pull_conflicts_total").increment(1);
                     }
                     PullOutcome::StuckState => {
                         metrics::gauge!("kb_repo_behind_remote").set(1.0);
-                        metrics::counter!("kbmcp_git_pull_conflicts_total").increment(1);
+                        metrics::counter!("sklad_git_pull_conflicts_total").increment(1);
                         tracing::error!(
                             remote = %remote, branch = %branch,
                             "git auto_pull halted: repo left mid-rebase, manual fix required",
@@ -255,7 +255,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     });
     let mcp_service = StreamableHttpService::new(
         move || {
-            let handler = KbMcpHandler::new_with_write(
+            let handler = SkladHandler::new_with_write(
                 handler_version.clone(),
                 Arc::clone(&handler_root),
                 Arc::clone(&handler_kb),
@@ -406,7 +406,7 @@ fn spawn_samplers(kb_path: std::path::PathBuf) {
             if let Ok(size) =
                 tokio::task::spawn_blocking(move || dir_size(&kp_inner.join(".git"))).await
             {
-                metrics::gauge!("kbmcp_git_repo_size_bytes").set(size as f64);
+                metrics::gauge!("sklad_git_repo_size_bytes").set(size as f64);
             }
         }
     });
