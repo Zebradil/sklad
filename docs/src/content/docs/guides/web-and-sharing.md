@@ -9,6 +9,7 @@ sklad can serve the knowledge base as read-only HTML. It has two tiers: the owne
 
 - A deployed server, see [Deploy with Docker Compose](../deploy/).
 - Access control in front of it. **The owner tier has no authentication of its own: anyone who reaches the listener reads the whole knowledge base.** Put it behind a forward-auth proxy, a VPN, or another network boundary before you enable it. sklad does not read `Remote-User` or other forwarded identity headers.
+- Routes for `/`, the note paths, `/search`, `/links`, and `/s/` at your proxy. The reference Caddyfile in `deploy/caddy/` forwards only `/mcp` and the OAuth metadata, so add the web routes yourself, with share links (`/s/`) open and everything else behind your access control.
 
 ## Enable the web view
 
