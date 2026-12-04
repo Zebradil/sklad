@@ -671,11 +671,6 @@ impl ServerHandler for SkladHandler {
             _ => (None, None),
         };
 
-        // Metric increments. `sklad_request_duration_seconds` is the wall
-        // clock for *every* call; `sklad_tool_calls_total` is per-tool with
-        // outcome label; `sklad_requests_total` is the global outcome
-        // counter; `sklad_write_conflicts_total` + `sklad_policy_hits_total`
-        // fire only on the matching error kinds.
         metrics::histogram!(
             "sklad_request_duration_seconds",
             "tool" => metric_tool,

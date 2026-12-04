@@ -17,7 +17,6 @@ use metrics_exporter_prometheus::{Matcher, PrometheusBuilder};
 pub fn install(listen: SocketAddr) -> anyhow::Result<()> {
     let builder = PrometheusBuilder::new()
         .with_http_listener(listen)
-        // 1ms .. 10s histogram buckets — matches `sklad_request_duration_seconds`.
         .set_buckets_for_metric(
             Matcher::Full("sklad_request_duration_seconds".to_owned()),
             &[
