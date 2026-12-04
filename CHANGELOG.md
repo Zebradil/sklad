@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.1](https://github.com/Zebradil/sklad/compare/v0.3.0...v0.3.1) (2026-12-04)
+
+
+### Fixes
+
+* **ci:** reuse shared Nix store for OCI image ([1fe08aa](https://github.com/Zebradil/sklad/commit/1fe08aa9aeac998555b941a746f1f63b52d060e1))
+
+
+### Documentation
+
+* write the user docs for the docs site ([#7](https://github.com/Zebradil/sklad/issues/7)) ([d309241](https://github.com/Zebradil/sklad/commit/d309241ab0d4efb3311cc4b184d1dad77ea3c588))
+
 ## [0.3.0](https://github.com/Zebradil/sklad/compare/v0.2.0...v0.3.0) (2026-12-04)
 
 
