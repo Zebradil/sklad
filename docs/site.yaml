@@ -17,9 +17,9 @@ features:
     body: The KB's .kb/framework.toml defines its kinds, fields, checks, and task syntax; sklad validates the vault against it.
   - title: Search and query from the CLI # guessed: summarized from sklad --help
     body: Ranked section search, frontmatter filters, the link graph, and open tasks by date, as text or JSON.
-  - title: Remote MCP server # guessed: condensed from README.md:5 and docs/auth.md:3-4
+  - title: Remote MCP server # guessed: condensed from README.md:5 and guides/authentication.md
     body: Exposes the KB to LLM clients over Streamable HTTP, with bearer tokens or OAuth 2.1 for hosted connectors.
-  - title: Read-only web view and share links # guessed: condensed from README.md:4 and docs/web.md:1-15
+  - title: Read-only web view and share links # guessed: condensed from README.md:4 and guides/web-and-sharing.md
     body: An optional HTML view of the KB, off by default, plus revocable links that share a single page.
 
 components:

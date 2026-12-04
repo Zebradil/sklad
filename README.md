@@ -39,8 +39,9 @@ SKLAD_OAUTH__ENABLED=false \
   ./target/debug/sklad serve
 ```
 
-`sklad init` is idempotent; re-run it any time to repair a KB's structure. See
-[`docs/architecture.md`](./docs/architecture.md) for the system map,
-[`docs/operations.md`](./docs/operations.md) for the deploy runbook, and
-[`docs/web.md`](./docs/web.md) for the optional read-only browser view and
-single-page share links (off by default).
+`sklad init` is idempotent; re-run it any time to repair a KB's structure.
+
+The documentation lives at <https://zebradil.github.io/sklad/>: a
+[getting-started tutorial](https://zebradil.github.io/sklad/getting-started/),
+guides for deploying, authenticating clients, and operating the server, and
+references for the CLI, configuration, and MCP tools.

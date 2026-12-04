@@ -1,9 +1,9 @@
-# Tool catalog
+---
+title: MCP tools
+description: Every tool the sklad MCP server exposes, with its arguments, results, errors, and the scope it needs.
+---
 
-This is the canonical list of MCP tools exposed by `sklad` (ADR 0003: generic
-file-like tools at the core, typed tools only where they save real effort). An
-integration test (`crates/server/tests/tool_catalog.rs`) fails CI if any
-registered tool is missing an entry below.
+These are the tools the sklad MCP server exposes: generic, file-like tools at the core, and typed tools only where they save real effort. A test (`crates/server/tests/tool_catalog.rs`) fails CI when a registered tool is missing from this page.
 
 No tool names a kind. Kinds, paths, fields, states and templates come from the
 KB's `.kb/framework.toml`; the server instructions carry the conventions that
@@ -165,21 +165,6 @@ placeholder is left verbatim so the authoring mistake is visible.
 - **Args**: `{ path: string, dry_run?: bool }` (a leading `archive/` is stripped).
 - **Returns**: `WriteResult` with `entity` = `{ restored_path, former_archive_path }`.
 - **Errors**: `-32001` not_found (no archived copy); `-32001` path_denied if the original path already exists.
-
-## Removed in M7
-
-ADR 0003 replaced the typed tools. Their work is done by:
-
-| Removed | Use |
-|---|---|
-| `projects_create`, `people_create`, `areas_create`, `reference_create` | `kb_create` |
-| `*_append_note`, `projects_update_status`, `areas_update_status` | `kb_edit` |
-| `tasks_create`, `tasks_update`, `tasks_complete`, `tasks_move` | `kb_edit` on the task line |
-| `tasks_list_due` | `kb_next` |
-| `kb_get`, `people_get`, `journal_get_today` | `kb_read` (find the path with `kb_search` or `kb_list`) |
-| `journal_get_or_create_today` | `journal_append`, or `kb_create` for the journal kind |
-| `inbox_list` | `kb_list` with the inbox kind |
-| `kb_diff_preview` | `dry_run: true` on any write |
 
 ## Total surface
 
