@@ -1,17 +1,17 @@
-# Build + publish the production image to the self-hosted Harbor OCI registry
-# (oci.zebradil.dev) for consumption by the myks-homelab k3s cluster.
+# Build + publish the production image to GitHub Container Registry
+# (ghcr.io/zebradil/sklad), public alongside the repo; the myks-homelab k3s
+# cluster pulls it from there too.
 #
 # The image is `packages.x86_64-linux.image` from flake.nix: a
 # dockerTools.streamLayeredImage, one layer per store path, so the
-# multi-hundred-MB builder toolchain never reaches the registry (Cloudflare in
-# front of it rejects uploads over 100 MB).
+# multi-hundred-MB builder toolchain never reaches the registry.
 #
 # Triggers: every push to main (→ sha-<short> + latest) and semver tags
 # vX.Y.Z (→ the version tag). Pull requests that can change the image build
 # and smoke-test it without pushing. amd64 only — the k3s nodes are x86_64.
 #
-# Requires repo secrets OCI_REGISTRY_USER / OCI_REGISTRY_PASSWORD (a Harbor
-# robot account with push rights to the `zebradil` project).
+# Pushes with GITHUB_TOKEN. The image's org.opencontainers.image.source label
+# (flake.nix) links the package to this repo.
 
 name: OCI image
 
@@ -33,7 +33,8 @@ on:
   workflow_dispatch:
 
 env:
-  REGISTRY: oci.zebradil.dev
+  REGISTRY: ghcr.io
+  # Hardcoded: ghcr requires lowercase, and github.repository_owner is `Zebradil`.
   IMAGE_NAME: zebradil/sklad
   # Name the flake gives the image on `docker load`.
   LOCAL_IMAGE: sklad:nix
@@ -55,6 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      packages: write
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,8 +127,8 @@ jobs:
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ secrets.OCI_REGISTRY_USER }}
-          password: ${{ secrets.OCI_REGISTRY_PASSWORD }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push image
         if: github.event_name != 'pull_request'

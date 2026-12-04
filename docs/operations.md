@@ -170,7 +170,7 @@ Two supported topologies share the same image and config:
 
 - **VPS / local** — `deploy/docker/compose.yml` + `deploy/caddy/Caddyfile`
   (Caddy terminates TLS, Logto + Postgres in the same stack). Runbook below.
-- **Homelab k3s** — image pulled from `oci.zebradil.dev/zebradil/sklad`
+- **Homelab k3s** — image pulled from `ghcr.io/zebradil/sklad`
   (published by `.github/workflows/oci.yml`), deployed via the
   [myks-homelab](https://github.com/zebradil/myks-homelab) GitOps repo. TLS +
   IPv6 ingress come from Traefik + cert-manager; Logto + Postgres run as k8s
