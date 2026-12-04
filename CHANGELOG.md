@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/Zebradil/sklad/compare/v0.1.0...v0.2.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* finish sklad rename and onboard docs-kit ([#3](https://github.com/Zebradil/sklad/issues/3))
+
+### Refactoring
+
+* finish sklad rename and onboard docs-kit ([#3](https://github.com/Zebradil/sklad/issues/3)) ([600a02e](https://github.com/Zebradil/sklad/commit/600a02ec9613140b4082f8d9beac96d6958a53c7))
+
 ## 0.1.0 (2026-12-03)
 
 
