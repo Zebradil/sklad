@@ -52,7 +52,7 @@ pub async fn readyz(State(state): State<ReadyState>) -> impl IntoResponse {
     // Watcher silence is not treated as a /readyz failure: an idle user
     // produces no events, and we can't distinguish that from a stalled
     // watcher thread without an active probe. Operators rely on the
-    // `kbmcp_watcher_events_total` alert in operations.md instead. We still
+    // `sklad_watcher_events_total` alert in operations.md instead. We still
     // surface the field for consistency with the documented shape.
     let watcher = "ok";
 
@@ -75,7 +75,7 @@ pub async fn readyz(State(state): State<ReadyState>) -> impl IntoResponse {
 mod tests {
     use super::*;
 
-    /// A fresh KB (`kb init` plus a definition, no notes yet) is ready.
+    /// A fresh KB (`sklad init` plus a definition, no notes yet) is ready.
     #[tokio::test]
     async fn an_empty_kb_is_ready() {
         let dir = tempfile::tempdir().unwrap();

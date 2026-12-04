@@ -3,9 +3,9 @@
 # Exercises the real JwksCache / AuthLayer::with_oauth path against tokens
 # minted by an actual Logto instance before committing to a live deploy.
 #
-# kb-mcp itself is NOT in this file: run it on the host (cargo / the debug
-# binary) so that "localhost" means the same thing to kb-mcp, to your curl
-# commands, and to the Logto browser console. Running kb-mcp in a container
+# sklad itself is NOT in this file: run it on the host (cargo / the debug
+# binary) so that "localhost" means the same thing to sklad, to your curl
+# commands, and to the Logto browser console. Running sklad in a container
 # here would reintroduce the issuer-host-vs-fetch-host split that the VPS
 # compose.yml handles with DNS — unnecessary friction for a local dry-run.
 #

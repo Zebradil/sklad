@@ -58,7 +58,7 @@ async fn setup() -> (TempDir, PathBuf, PathBuf, WritePipeline) {
         root,
         repo,
         kb,
-        "kb-mcp".to_owned(),
+        "sklad".to_owned(),
         "noreply@example.com".to_owned(),
     )
     .with_auto_push(AutoPushConfig {

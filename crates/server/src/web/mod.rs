@@ -522,7 +522,7 @@ fn internal_error() -> Response {
 fn view_counted(tier: Tier, path: &str) {
     // Path cardinality is bounded by the size of the KB.
     metrics::counter!(
-        "kbmcp_share_views_total",
+        "sklad_share_views_total",
         "tier" => tier.as_label(),
         "path" => path.to_owned(),
     )
@@ -531,7 +531,7 @@ fn view_counted(tier: Tier, path: &str) {
 
 fn share_failure(reason: &'static str) {
     tracing::debug!(reason, "web: share link lookup failed");
-    metrics::counter!("kbmcp_share_lookup_failures_total", "reason" => reason).increment(1);
+    metrics::counter!("sklad_share_lookup_failures_total", "reason" => reason).increment(1);
 }
 
 // --- templates -----------------------------------------------------------

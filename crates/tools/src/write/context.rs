@@ -47,7 +47,7 @@ impl WriteCtx {
 
 /// Read the live identity passed via the request extensions, falling back to
 /// a placeholder when missing (which only happens in test or admin contexts;
-/// the surrounding scope check in `KbMcpHandler::call_tool` rejects unauth
+/// the surrounding scope check in `SkladHandler::call_tool` rejects unauth
 /// callers before dispatch).
 pub fn identity_or_anonymous(identity: Option<TokenIdentity>) -> TokenIdentity {
     use sklad_auth::scope::Scopes;

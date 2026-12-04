@@ -169,10 +169,10 @@ impl JwksCache {
         let result = self.refresh_inner().await;
         match &result {
             Ok(()) => {
-                metrics::counter!("kbmcp_jwks_refresh_total", "result" => "ok").increment(1);
+                metrics::counter!("sklad_jwks_refresh_total", "result" => "ok").increment(1);
             }
             Err(_) => {
-                metrics::counter!("kbmcp_jwks_refresh_total", "result" => "fail").increment(1);
+                metrics::counter!("sklad_jwks_refresh_total", "result" => "fail").increment(1);
             }
         }
         result
@@ -446,7 +446,7 @@ impl JwksCache {
                 let state = self.state.read().await;
                 if let Some(k) = state.keys.get(kid).cloned() {
                     metrics::counter!(
-                        "kbmcp_jwks_stale_served_total",
+                        "sklad_jwks_stale_served_total",
                         "reason" => "refresh_failed",
                     )
                     .increment(1);
@@ -488,7 +488,7 @@ impl JwksCache {
                 && attempt.elapsed() < UNKNOWN_KID_COOLDOWN
             {
                 metrics::counter!(
-                    "kbmcp_jwks_stale_served_total",
+                    "sklad_jwks_stale_served_total",
                     "reason" => "cooldown",
                 )
                 .increment(1);

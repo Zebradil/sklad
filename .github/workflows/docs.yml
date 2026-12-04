@@ -1,0 +1,8 @@
+name: docs
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read, pages: write, id-token: write }
+jobs:
+  docs:
+    uses: Zebradil/docs-kit/.github/workflows/docs.yml@b02d0071d467b6a2d7b646ecf05567cf2c11f9de # v0.12.0

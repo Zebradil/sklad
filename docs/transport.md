@@ -21,7 +21,7 @@ rmcp = { version = "1", features = ["server", "macros", "transport-streamable-ht
 
 ## Adding a new tool
 
-1. Add a method to `KbMcpHandler` in `crates/tools/src/lib.rs` annotated with
+1. Add a method to `SkladHandler` in `crates/tools/src/lib.rs` annotated with
    `#[rmcp::tool(name = "kb.your_tool", description = "...")]`.
 2. For tools with parameters, define a struct deriving `Deserialize` + `JsonSchema`
    and accept `Parameters<YourStruct>`.
@@ -61,15 +61,15 @@ The tool list, with arguments, results and scopes, lives in
 
 ## Configuration
 
-Layered via figment: built-in defaults → `kb-mcp.toml` → `KBMCP_*` env vars.
+Layered via figment: built-in defaults → `sklad.toml` → `SKLAD_*` env vars.
 
 | Field        | Type           | Default           | Env var             |
 |--------------|----------------|-------------------|---------------------|
-| `listen`     | `SocketAddr`   | `127.0.0.1:8080`  | `KBMCP_LISTEN`      |
-| `log_format` | `json\|pretty` | `pretty`          | `KBMCP_LOG_FORMAT`  |
-| `journal_tz` | IANA TZ name   | `UTC`             | `KBMCP_JOURNAL_TZ`  |
-| `inbox_kind` | kind name      | `inbox`           | `KBMCP_INBOX_KIND`  |
-| `journal_kind` | kind name    | `journal`         | `KBMCP_JOURNAL_KIND` |
+| `listen`     | `SocketAddr`   | `127.0.0.1:8080`  | `SKLAD_LISTEN`      |
+| `log_format` | `json\|pretty` | `pretty`          | `SKLAD_LOG_FORMAT`  |
+| `journal_tz` | IANA TZ name   | `UTC`             | `SKLAD_JOURNAL_TZ`  |
+| `inbox_kind` | kind name      | `inbox`           | `SKLAD_INBOX_KIND`  |
+| `journal_kind` | kind name    | `journal`         | `SKLAD_JOURNAL_KIND` |
 
 `inbox_kind` and `journal_kind` name the kinds `inbox_capture` and
 `journal_append` write; the definition has no property that marks them.

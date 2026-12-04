@@ -98,9 +98,9 @@ jobs:
             sklad init --path /data/kb
             mkdir -p /data/kb/.kb && echo "version = 1" > /data/kb/.kb/framework.toml'
           docker run -d --name sklad -v "$data:/data" \
-            -e KBMCP_LISTEN=0.0.0.0:8080 \
-            -e KBMCP_KB_PATH=/data/kb \
-            -e KBMCP_AUTH_DB_PATH=/data/auth.sqlite \
+            -e SKLAD_LISTEN=0.0.0.0:8080 \
+            -e SKLAD_KB_PATH=/data/kb \
+            -e SKLAD_AUTH_DB_PATH=/data/auth.sqlite \
             "$LOCAL_IMAGE"
           for _ in $(seq 20); do
             docker exec sklad wget --quiet --tries=1 --spider http://127.0.0.1:8080/healthz && break

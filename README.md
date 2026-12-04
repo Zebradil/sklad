@@ -29,13 +29,13 @@ cargo build -p sklad-cli                  # builds sklad
 mkdir -p /tmp/kb/.kb && echo 'version = 1' > /tmp/kb/.kb/framework.toml
 
 # 2. Mint a bearer token.
-KBMCP_AUTH_DB_PATH=/tmp/kb-auth.sqlite \
+SKLAD_AUTH_DB_PATH=/tmp/kb-auth.sqlite \
   ./target/debug/sklad token create --name laptop --scopes kb:read,kb:write
 
 # 3. Run the server.
-KBMCP_KB_PATH=/tmp/kb \
-KBMCP_AUTH_DB_PATH=/tmp/kb-auth.sqlite \
-KBMCP_OAUTH__ENABLED=false \
+SKLAD_KB_PATH=/tmp/kb \
+SKLAD_AUTH_DB_PATH=/tmp/kb-auth.sqlite \
+SKLAD_OAUTH__ENABLED=false \
   ./target/debug/sklad serve
 ```
 

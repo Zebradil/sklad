@@ -130,7 +130,7 @@ fn extract_identity(context: &RequestContext<RoleServer>) -> Option<TokenIdentit
 }
 
 #[derive(Clone)]
-pub struct KbMcpHandler {
+pub struct SkladHandler {
     server_version: String,
     kb: Arc<Kb>,
     root: Arc<Root>,
@@ -143,7 +143,7 @@ pub struct KbMcpHandler {
 }
 
 #[tool_router]
-impl KbMcpHandler {
+impl SkladHandler {
     /// Read-only constructor (legacy / tests).
     pub fn new(server_version: String, root: Arc<Root>, kb: Arc<Kb>, journal_tz: String) -> Self {
         Self {
@@ -439,7 +439,7 @@ impl KbMcpHandler {
     }
 }
 
-impl KbMcpHandler {
+impl SkladHandler {
     /// The KB's conventions for remote agents (plan 12 §5): structure,
     /// fields, states and task syntax from the definition, plus the
     /// `AGENTS.md` sections it names.
@@ -495,10 +495,10 @@ impl KbMcpHandler {
 }
 
 #[tool_handler]
-impl ServerHandler for KbMcpHandler {
+impl ServerHandler for SkladHandler {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("kb-mcp", &self.server_version))
+            .with_server_info(Implementation::new("sklad", &self.server_version))
             .with_protocol_version(ProtocolVersion::V_2025_03_26)
             .with_instructions(instructions(&self.conventions()))
     }
@@ -569,12 +569,12 @@ impl ServerHandler for KbMcpHandler {
                         "insufficient scope",
                     );
                     metrics::counter!(
-                        "kbmcp_requests_total",
+                        "sklad_requests_total",
                         "outcome" => "forbidden",
                     )
                     .increment(1);
                     metrics::counter!(
-                        "kbmcp_tool_calls_total",
+                        "sklad_tool_calls_total",
                         "tool" => metric_tool,
                         "outcome" => "forbidden",
                     )
@@ -604,12 +604,12 @@ impl ServerHandler for KbMcpHandler {
             None => {
                 tracing::warn!(%request_id, tool = %tool_name, "no identity present — rejecting call");
                 metrics::counter!(
-                    "kbmcp_requests_total",
+                    "sklad_requests_total",
                     "outcome" => "unauthorized",
                 )
                 .increment(1);
                 metrics::counter!(
-                    "kbmcp_tool_calls_total",
+                    "sklad_tool_calls_total",
                     "tool" => metric_tool,
                     "outcome" => "unauthorized",
                 )
@@ -671,30 +671,25 @@ impl ServerHandler for KbMcpHandler {
             _ => (None, None),
         };
 
-        // Metric increments. `kbmcp_request_duration_seconds` is the wall
-        // clock for *every* call; `kbmcp_tool_calls_total` is per-tool with
-        // outcome label; `kbmcp_requests_total` is the global outcome
-        // counter; `kbmcp_write_conflicts_total` + `kbmcp_policy_hits_total`
-        // fire only on the matching error kinds.
         metrics::histogram!(
-            "kbmcp_request_duration_seconds",
+            "sklad_request_duration_seconds",
             "tool" => metric_tool,
         )
         .record(duration_secs);
         metrics::counter!(
-            "kbmcp_requests_total",
+            "sklad_requests_total",
             "outcome" => outcome,
         )
         .increment(1);
         metrics::counter!(
-            "kbmcp_tool_calls_total",
+            "sklad_tool_calls_total",
             "tool" => metric_tool,
             "outcome" => outcome,
         )
         .increment(1);
         if outcome == "conflict" {
             metrics::counter!(
-                "kbmcp_write_conflicts_total",
+                "sklad_write_conflicts_total",
                 "tool" => metric_tool,
             )
             .increment(1);
@@ -702,7 +697,7 @@ impl ServerHandler for KbMcpHandler {
         if outcome == "policy_violation" {
             let cat = policy_category.as_deref().unwrap_or("unknown");
             metrics::counter!(
-                "kbmcp_policy_hits_total",
+                "sklad_policy_hits_total",
                 "category" => cat.to_owned(),
             )
             .increment(1);
@@ -850,7 +845,7 @@ fn extract_write_fields(result: &CallToolResult) -> (Option<String>, Option<Stri
 mod tests {
     use super::*;
 
-    fn test_handler() -> (tempfile::TempDir, KbMcpHandler) {
+    fn test_handler() -> (tempfile::TempDir, SkladHandler) {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(".kb/templates")).unwrap();
         std::fs::write(dir.path().join(".kb/templates/memo.md"), "# {{title}}\n").unwrap();
@@ -861,7 +856,7 @@ mod tests {
         .unwrap();
         let root = Arc::new(Root::new(dir.path().to_path_buf()).unwrap());
         let kb = Arc::new(Kb::load(dir.path()).unwrap());
-        let handler = KbMcpHandler::new("0.0.1-test".into(), root, kb, "UTC".into());
+        let handler = SkladHandler::new("0.0.1-test".into(), root, kb, "UTC".into());
         (dir, handler)
     }
 
@@ -874,7 +869,7 @@ mod tests {
     fn handler_has_correct_server_info() {
         let (_dir, handler) = test_handler();
         let info = handler.get_info();
-        assert_eq!(info.server_info.name, "kb-mcp");
+        assert_eq!(info.server_info.name, "sklad");
         // The definition's conventions follow the tool-surface text.
         assert!(info.instructions.unwrap().contains("Notes"));
     }
@@ -939,7 +934,7 @@ mod tests {
             .join("../server/tests/fixtures/know-mini");
         let root = Arc::new(Root::new(dir.clone()).unwrap());
         let kb = Arc::new(Kb::load(&dir).unwrap());
-        let handler = KbMcpHandler::new("0.0.1-test".into(), root, kb, "UTC".into());
+        let handler = SkladHandler::new("0.0.1-test".into(), root, kb, "UTC".into());
         let text = handler.get_info().instructions.unwrap();
         eprintln!("instructions: {} bytes\n{text}", text.len());
         assert!(text.len() < 6 * 1024, "{} bytes", text.len());

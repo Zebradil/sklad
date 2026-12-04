@@ -17,10 +17,10 @@
 #   ../../state-mount   — auth/index sqlite + git-key, owned by UID 65532
 
 services:
-  kb-mcp:
+  sklad:
     # Built from flake.nix, not by compose: `nix build .#image && ./result | docker load`.
     image: sklad:nix
-    container_name: kb-mcp
+    container_name: sklad
     restart: unless-stopped
     # Allow in-flight `git push` (bounded by GIT_CMD_TIMEOUT=30s in
     # write.rs) to finish before SIGKILL on `docker compose down`. Without
@@ -43,16 +43,16 @@ services:
       - ../../state-mount:/data/state
     environment:
       - RUST_LOG=info
-      - KBMCP_LISTEN=0.0.0.0:8080
-      - KBMCP_KB_PATH=/data/know
-      - KBMCP_AUTH_DB_PATH=/data/state/auth.sqlite
-      - KBMCP_LOG_FORMAT=json
+      - SKLAD_LISTEN=0.0.0.0:8080
+      - SKLAD_KB_PATH=/data/know
+      - SKLAD_AUTH_DB_PATH=/data/state/auth.sqlite
+      - SKLAD_LOG_FORMAT=json
       # Git auto_push (sub-plan 09). Defaults match the runbook; override
       # any of these in the deploy `.env` (e.g. AUTO_PUSH=false to disable
       # push, GIT_BRANCH=staging to push a non-main branch).
-      - KBMCP_GIT__AUTO_PUSH=${AUTO_PUSH:-true}
-      - KBMCP_GIT__REMOTE=${GIT_REMOTE:-origin}
-      - KBMCP_GIT__BRANCH=${GIT_BRANCH:-main}
+      - SKLAD_GIT__AUTO_PUSH=${AUTO_PUSH:-true}
+      - SKLAD_GIT__REMOTE=${GIT_REMOTE:-origin}
+      - SKLAD_GIT__BRANCH=${GIT_BRANCH:-main}
       # SSH known_hosts MUST be pre-seeded out of band before first boot:
       #   ssh-keyscan -H -t ed25519,rsa github.com > state-mount/known_hosts
       # (verify the fingerprint against https://api.github.com/meta).
@@ -62,14 +62,14 @@ services:
       - GIT_SSH_COMMAND=ssh -i /data/state/git-key -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/data/state/known_hosts
       # OAuth 2.1 Resource Server (sub-plan 09). The `:?` form makes
       # `docker compose up` abort with a clear error when these vars are
-      # missing rather than booting kb-mcp with `iss=https:///oidc`,
+      # missing rather than booting sklad with `iss=https:///oidc`,
       # which would restart-loop on the main.rs bail-out check.
-      - KBMCP_OAUTH__ENABLED=true
+      - SKLAD_OAUTH__ENABLED=true
       # NOTE: `/oidc` is the Logto issuer path. Other IdPs use different
       # paths — Authentik: `/application/o/<slug>/`, Auth0: `/`. Override
-      # KBMCP_OAUTH__ISSUER directly when swapping the IdP.
-      - KBMCP_OAUTH__ISSUER=https://${AUTH_DOMAIN:?AUTH_DOMAIN must be set}/oidc
-      - KBMCP_OAUTH__AUDIENCE=https://${KB_DOMAIN:?KB_DOMAIN must be set}/mcp
+      # SKLAD_OAUTH__ISSUER directly when swapping the IdP.
+      - SKLAD_OAUTH__ISSUER=https://${AUTH_DOMAIN:?AUTH_DOMAIN must be set}/oidc
+      - SKLAD_OAUTH__AUDIENCE=https://${KB_DOMAIN:?KB_DOMAIN must be set}/mcp
     healthcheck:
       # `/healthz` is the real liveness signal added in sub-plan 08 —
       # checks that the HTTP listener is serving, not just that the binary
@@ -97,7 +97,7 @@ services:
       - AUTH_DOMAIN=${AUTH_DOMAIN}
       - ADMIN_EMAIL=${ADMIN_EMAIL}
     depends_on:
-      - kb-mcp
+      - sklad
       - logto
     networks:
       - edge

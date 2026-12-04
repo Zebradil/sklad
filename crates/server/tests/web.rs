@@ -72,7 +72,7 @@ async fn spawn() -> TestServer {
     let i2 = Arc::clone(&index);
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
-            Ok(sklad_tools::KbMcpHandler::new(
+            Ok(sklad_tools::SkladHandler::new(
                 server_version.clone(),
                 Arc::clone(&r2),
                 Arc::clone(&i2),

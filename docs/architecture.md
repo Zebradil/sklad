@@ -26,7 +26,7 @@ index for fast queries, and commits every mutation.
                               │  TokenIdentity injected
                 ┌─────────────▼──────────────┐
                 │  rmcp StreamableHttpService│
-                │   + KbMcpHandler           │
+                │   + SkladHandler           │
                 │   (scope check + audit log)│
                 └──────┬──────────────┬──────┘
                        │              │
@@ -67,7 +67,7 @@ index for fast queries, and commits every mutation.
 2. `AuthLayer` looks up the token in `state/auth.sqlite`, verifies its
    Argon2id hash, and injects `TokenIdentity` (token id + scopes) into
    request extensions.
-3. `rmcp` dispatches to `KbMcpHandler::call_tool`, which:
+3. `rmcp` dispatches to `SkladHandler::call_tool`, which:
    - looks up the required scope for the tool name
    - rejects insufficient scopes with `-32001`
    - hashes the JSON args (`args_sha`) for audit correlation

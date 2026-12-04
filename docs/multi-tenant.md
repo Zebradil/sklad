@@ -31,7 +31,7 @@ These are the facts the design must change, established from the code:
 - Two parallel auth paths already exist:
   - **Bearer** (`kbsk_…`) — minted by `sklad token create`, no IdP. Used by
     Claude Code / curl.
-  - **OAuth/JWT** — kb-mcp is only a *Resource Server* (RFC 9728): it
+  - **OAuth/JWT** — sklad is only a *Resource Server* (RFC 9728): it
     validates JWTs against a JWKS, never mints them. Required because
     **Claude.ai's Custom Connector mandates OAuth 2.1 + Dynamic Client
     Registration** — it refuses bearer tokens.
@@ -45,7 +45,7 @@ not a config flag.
 ### Option A — Instance-per-user (process isolation)
 
 One sklad process/container per user (or per KB): each with its own
-`KBMCP_KB_PATH`, git remote, index DB, lock files, and its own
+`SKLAD_KB_PATH`, git remote, index DB, lock files, and its own
 audience/subdomain (e.g. `alice-kb.<domain>/mcp`).
 
 - **Pros:** near-zero code change; isolation is a hard process/FS boundary;

@@ -260,8 +260,8 @@ fn auth_error_response(
                 "WWW-Authenticate value not header-safe; falling back to bare realm \
                  (OAuth discovery broken until oauth.resource_metadata_url is fixed)"
             );
-            metrics::counter!("kbmcp_www_authenticate_fallback_total").increment(1);
-            HeaderValue::from_static(r#"Bearer realm="kb-mcp""#)
+            metrics::counter!("sklad_www_authenticate_fallback_total").increment(1);
+            HeaderValue::from_static(r#"Bearer realm="sklad""#)
         });
         response
             .headers_mut()
@@ -274,12 +274,12 @@ fn auth_error_response(
 /// Build the `WWW-Authenticate` value. When the request hit the OAuth path
 /// and a resource-metadata URL is configured, append the `resource_metadata`
 /// parameter so MCP clients can discover the AS via RFC 9728. Bearer-only
-/// failures keep the original kb-mcp realm string for backward compat.
+/// failures send the bare realm: there is no metadata URL to advertise.
 pub fn www_authenticate_value(method: AuthMethod, resource_metadata_url: Option<&str>) -> String {
     match (method, resource_metadata_url) {
         (AuthMethod::OAuth, Some(url)) => {
-            format!(r#"Bearer realm="kb-mcp", resource_metadata="{url}""#)
+            format!(r#"Bearer realm="sklad", resource_metadata="{url}""#)
         }
-        _ => r#"Bearer realm="kb-mcp""#.to_owned(),
+        _ => r#"Bearer realm="sklad""#.to_owned(),
     }
 }

@@ -116,7 +116,7 @@ pub const DENY_PREFIXES: &[&str] = &[".git", ".kb", ".obsidian", ".trash"];
 
 /// Auto-push hook: shells out to `git push <remote> <branch>` after each
 /// successful commit. Failures are logged at WARN, increment the
-/// `kbmcp_git_auto_push_failures_total` counter, and naturally surface via
+/// `sklad_git_auto_push_failures_total` counter, and naturally surface via
 /// `kb_health.kb_repo_unpushed_commits` (which counts commits ahead of the
 /// remote-tracking branch). The pipeline never retries inline.
 #[derive(Debug, Clone)]
@@ -342,13 +342,13 @@ impl WritePipeline {
                     tracing::debug!(
                         "auto_push: another push in flight; flagged for trailing re-run"
                     );
-                    metrics::counter!("kbmcp_git_auto_push_coalesced_total").increment(1);
+                    metrics::counter!("sklad_git_auto_push_coalesced_total").increment(1);
                     return;
                 }
                 Err(std::sync::TryLockError::Poisoned(poisoned)) => {
                     tracing::warn!("auto_push lock poisoned by prior panic; recovering");
                     metrics::counter!(
-                        "kbmcp_git_auto_push_failures_total",
+                        "sklad_git_auto_push_failures_total",
                         "reason" => "lock_poisoned",
                     )
                     .increment(1);
@@ -372,7 +372,7 @@ impl WritePipeline {
                 if result.is_err() {
                     tracing::error!("auto_push task panicked");
                     metrics::counter!(
-                        "kbmcp_git_auto_push_failures_total",
+                        "sklad_git_auto_push_failures_total",
                         "reason" => "panic",
                     )
                     .increment(1);
@@ -383,7 +383,7 @@ impl WritePipeline {
                 if !push_dirty.load(Ordering::Acquire) {
                     break;
                 }
-                metrics::counter!("kbmcp_git_auto_push_trailing_total").increment(1);
+                metrics::counter!("sklad_git_auto_push_trailing_total").increment(1);
             }
         });
     }
@@ -924,7 +924,7 @@ impl WritePipeline {
                 return Err(WriteError::NotFound(rel_str.clone()));
             }
             parent.join(format!(
-                ".kbmcp.lock.{}",
+                ".sklad.lock.{}",
                 abs_path
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())
@@ -1147,7 +1147,7 @@ impl WritePipeline {
                     // with the same (reused) PID won't block writes indefinitely.
                     let tmp_path = loop {
                         let uid = SEQ.fetch_add(1, Ordering::Relaxed);
-                        let path = parent_dir.join(format!(".kbmcp.tmp.{stem}.{pid}.{uid}"));
+                        let path = parent_dir.join(format!(".sklad.tmp.{stem}.{pid}.{uid}"));
                         match create_no_follow(&path) {
                             Ok(mut tmp) => {
                                 use std::io::Write;
@@ -1254,9 +1254,9 @@ fn run_git_push(workdir: &Path, cfg: &AutoPushConfig) -> bool {
     match run_with_timeout(cmd, GIT_CMD_TIMEOUT) {
         Ok(out) if out.status.success() => {
             tracing::debug!(remote = %cfg.remote, branch = %cfg.branch, "auto_push ok");
-            // Success counter paired with `kbmcp_git_auto_push_failures_total`
+            // Success counter paired with `sklad_git_auto_push_failures_total`
             // so SLO math can compute a push success rate.
-            metrics::counter!("kbmcp_git_auto_push_total").increment(1);
+            metrics::counter!("sklad_git_auto_push_total").increment(1);
             true
         }
         Ok(out) => {
@@ -1268,7 +1268,7 @@ fn run_git_push(workdir: &Path, cfg: &AutoPushConfig) -> bool {
                 stderr = %stderr,
                 "auto_push failed (kb_health.kb_repo_unpushed_commits will reflect this)",
             );
-            metrics::counter!("kbmcp_git_auto_push_failures_total", "reason" => "non_zero_exit")
+            metrics::counter!("sklad_git_auto_push_failures_total", "reason" => "non_zero_exit")
                 .increment(1);
             false
         }
@@ -1279,7 +1279,7 @@ fn run_git_push(workdir: &Path, cfg: &AutoPushConfig) -> bool {
                 "spawn"
             };
             tracing::warn!(error = %e, reason, "auto_push failed");
-            metrics::counter!("kbmcp_git_auto_push_failures_total", "reason" => reason)
+            metrics::counter!("sklad_git_auto_push_failures_total", "reason" => reason)
                 .increment(1);
             false
         }
@@ -1548,7 +1548,7 @@ fn write_no_follow(
     let pid = std::process::id();
     loop {
         let uid = SEQ.fetch_add(1, Ordering::Relaxed);
-        let tmp_path = parent_dir.join(format!(".kbmcp.tmp.{stem}.{pid}.{uid}"));
+        let tmp_path = parent_dir.join(format!(".sklad.tmp.{stem}.{pid}.{uid}"));
         match create_no_follow(&tmp_path) {
             Ok(mut tmp) => {
                 use std::io::Write;

@@ -3,12 +3,12 @@
 ## Claude Code
 
 ```sh
-claude mcp add --transport http kb-mcp \
+claude mcp add --transport http sklad \
   --header "Authorization=Bearer kbsk_a1b2c3d4_…" \
   http://127.0.0.1:8080/mcp
 ```
 
-After registering, `claude mcp list` should show `kb-mcp ✓`. Tools appear as
+After registering, `claude mcp list` should show `sklad ✓`. Tools appear as
 `kb_search`, `kb_edit`, etc. inside Claude Code.
 
 ## mcp-cli

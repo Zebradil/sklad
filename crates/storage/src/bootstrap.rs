@@ -2,7 +2,7 @@
 //! before the server will operate on it, plus an idempotent initializer.
 //!
 //! The server validates these at boot (read-only [`check`]) and refuses to
-//! start if any are unmet, instructing the operator to run `kb init`
+//! start if any are unmet, instructing the operator to run `sklad init`
 //! (which calls [`init`]). The requirement list is intentionally data-driven
 //! so new requirements can be added in one place.
 
@@ -14,9 +14,9 @@ use crate::git::Repo;
 
 /// Patterns the KB `.gitignore` must contain so the write pipeline's sidecar
 /// marker files never appear as untracked noise or get swept into `git add`.
-/// See `write.rs`: `.kbmcp.lock.<name>` advisory locks and
-/// `.kbmcp.tmp.<stem>.<pid>.<uid>` atomic-write temp files.
-const GITIGNORE_PATTERNS: &[&str] = &[".kbmcp.lock.*", ".kbmcp.tmp.*"];
+/// See `write.rs`: `.sklad.lock.<name>` advisory locks and
+/// `.sklad.tmp.<stem>.<pid>.<uid>` atomic-write temp files.
+const GITIGNORE_PATTERNS: &[&str] = &[".sklad.lock.*", ".sklad.tmp.*"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum BootstrapError {
@@ -144,7 +144,7 @@ fn fix_gitignore(root: &Path) -> Result<(), BootstrapError> {
         content.push('\n');
     }
     if content.is_empty() {
-        content.push_str("# kb-mcp sidecar files (managed by `kb init`)\n");
+        content.push_str("# sklad sidecar files (managed by `sklad init`)\n");
     }
     for p in to_add {
         content.push_str(p);
@@ -172,8 +172,8 @@ fn commit_gitignore_if_changed(root: &Path) -> Result<bool, BootstrapError> {
     if repo.status_clean_for(rel) {
         return Ok(false);
     }
-    let sig = Signature::now("kb-mcp", "noreply@kb-mcp.local")?;
-    repo.commit_change(rel, "chore: kb init (.gitignore)", &sig)?;
+    let sig = Signature::now("sklad", "noreply@sklad.local")?;
+    repo.commit_change(rel, "chore: sklad init (.gitignore)", &sig)?;
     Ok(true)
 }
 

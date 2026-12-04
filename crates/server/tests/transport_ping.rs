@@ -35,7 +35,7 @@ async fn spawn_server() -> TestServer {
     };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
-            Ok(sklad_tools::KbMcpHandler::new(
+            Ok(sklad_tools::SkladHandler::new(
                 server_version.clone(),
                 std::sync::Arc::clone(&root),
                 std::sync::Arc::clone(&index),
@@ -143,7 +143,7 @@ async fn mcp_handshake_and_ping() {
     assert_eq!(init_resp["jsonrpc"], "2.0");
     assert_eq!(init_resp["id"], 1);
     assert!(init_resp["result"]["capabilities"]["tools"].is_object());
-    assert_eq!(init_resp["result"]["serverInfo"]["name"], "kb-mcp");
+    assert_eq!(init_resp["result"]["serverInfo"]["name"], "sklad");
 
     // 2. notifications/initialized (no id — it's a notification)
     let notif = jsonrpc("notifications/initialized", None, None);
@@ -267,7 +267,7 @@ async fn healthz_returns_200() {
     };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
-            Ok(sklad_tools::KbMcpHandler::new(
+            Ok(sklad_tools::SkladHandler::new(
                 server_version.clone(),
                 std::sync::Arc::clone(&root),
                 std::sync::Arc::clone(&index),

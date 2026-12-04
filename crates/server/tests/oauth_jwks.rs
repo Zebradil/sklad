@@ -146,7 +146,7 @@ async fn spawn_oauth_server() -> OauthTestServer {
     };
     let mcp_service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
         move || {
-            Ok(sklad_tools::KbMcpHandler::new(
+            Ok(sklad_tools::SkladHandler::new(
                 server_version.clone(),
                 std::sync::Arc::clone(&root),
                 std::sync::Arc::clone(&index),
@@ -278,7 +278,7 @@ async fn valid_jwt_completes_handshake_and_ping() {
         post_rpc(&client, &server.url, &init_request(), None, Some(&token)).await;
     assert_eq!(status, 200, "initialize: {resp}");
     let session_id = session_id.expect("session id");
-    assert_eq!(resp["result"]["serverInfo"]["name"], "kb-mcp");
+    assert_eq!(resp["result"]["serverInfo"]["name"], "sklad");
 
     // 2. initialized notification
     let notif = jsonrpc("notifications/initialized", None, None);
@@ -314,7 +314,7 @@ fn assert_advertises_metadata(headers: &reqwest::header::HeaderMap) {
         .expect("WWW-Authenticate present")
         .to_str()
         .unwrap();
-    assert!(www.contains(r#"realm="kb-mcp""#), "realm missing: {www}");
+    assert!(www.contains(r#"realm="sklad""#), "realm missing: {www}");
     assert!(
         www.contains(&format!(r#"resource_metadata="{RESOURCE_METADATA_URL}""#)),
         "resource_metadata missing: {www}"

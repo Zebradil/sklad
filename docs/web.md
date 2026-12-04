@@ -22,7 +22,7 @@ enabled = true
 public_base_url = "https://kb.example.com"
 ```
 
-or `KBMCP_WEB__ENABLED=true`, `KBMCP_WEB__PUBLIC_BASE_URL=https://kb.example.com`.
+or `SKLAD_WEB__ENABLED=true`, `SKLAD_WEB__PUBLIC_BASE_URL=https://kb.example.com`.
 
 `public_base_url` is required when enabled — the server cannot infer its own
 external hostname, and without it a minted link has no URL to send.
@@ -157,7 +157,7 @@ other sites, and anchors within the page itself, stay clickable. It carries
 **Every failure on `/s/<id>` is the same 404** — unknown id, revoked link,
 malformed id, and a page whose file is gone are byte-identical from outside, so
 nobody can probe which links or pages exist. The distinction is recorded in
-`kbmcp_share_lookup_failures_total{reason}` and the logs only. The accepted
+`sklad_share_lookup_failures_total{reason}` and the logs only. The accepted
 cost: a recipient holding a revoked link cannot tell revocation from deletion.
 
 ## Backups

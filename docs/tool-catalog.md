@@ -1,6 +1,6 @@
 # Tool catalog
 
-This is the canonical list of MCP tools exposed by `kb-mcp` (ADR 0003: generic
+This is the canonical list of MCP tools exposed by `sklad` (ADR 0003: generic
 file-like tools at the core, typed tools only where they save real effort). An
 integration test (`crates/server/tests/tool_catalog.rs`) fails CI if any
 registered tool is missing an entry below.

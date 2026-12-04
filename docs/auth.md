@@ -9,7 +9,7 @@ JWT validation for hosted MCP connectors.
 kbsk_<8-char-id>_<base64url-no-pad-32-random-bytes>
 ```
 
-- The `kbsk_` prefix marks it as a kb-mcp secret key.
+- The `kbsk_` prefix marks it as a sklad secret key.
 - The 8-char id is stored in plaintext in the DB and used for O(1) lookup.
 - The 32-byte secret is hashed with Argon2id (`Argon2::default()` params:
   m=19 MiB, t=2, p=1) and the hash is stored. The plaintext is never logged.
@@ -30,7 +30,7 @@ sklad token list
 sklad token revoke a1b2c3d4
 ```
 
-The DB lives at `state/auth.sqlite` by default (`KBMCP_AUTH_DB_PATH` overrides).
+The DB lives at `state/auth.sqlite` by default (`SKLAD_AUTH_DB_PATH` overrides).
 
 ## Scopes
 
@@ -56,7 +56,7 @@ Content-Type: application/json
 Failure modes:
 
 - Missing / malformed / unknown / revoked token → HTTP 401 with
-  `WWW-Authenticate: Bearer realm="kb-mcp"`.
+  `WWW-Authenticate: Bearer realm="sklad"`.
 - Authenticated but the token lacks the required scope → JSON-RPC error
   `-32001` (`forbidden: tool X requires scope Y`).
 
@@ -64,7 +64,7 @@ Failure modes:
 
 Public deployments (`https://kb.<domain>/mcp`) need an authorization server
 that browsers can reach so Claude.ai can complete the
-authorization-code-with-PKCE flow. kb-mcp acts as a **Resource Server**
+authorization-code-with-PKCE flow. sklad acts as a **Resource Server**
 per RFC 9728 and the MCP authentication spec — it does not mint tokens
 itself, it validates JWTs minted by an external IdP. Bearer tokens (`kbsk_…`)
 keep working in parallel so Claude Code over SSH/loopback is unaffected.
@@ -107,20 +107,20 @@ The resulting access token is presented to `/mcp` as
 
 ### Token validation
 
-For each request, kb-mcp:
+For each request, sklad:
 
 1. Dispatches by prefix: tokens starting with `kbsk_` hit the bearer
    store; everything else is treated as a JWT.
 2. Reads the `kid` from the JWT header, looks it up in the cached JWKS,
-   and refreshes the cache (`KBMCP_OAUTH__JWKS_REFRESH_SECONDS`, default
+   and refreshes the cache (`SKLAD_OAUTH__JWKS_REFRESH_SECONDS`, default
    900s) if the key is unknown.
 3. Verifies the signature and enforces:
    - signing alg in {RS256, RS384, RS512, PS256, PS384, PS512, ES256,
      ES384, EdDSA} — every asymmetric alg `jsonwebtoken` supports. The
      accepted alg is pinned per `kid` from the JWKS, so an attacker
      cannot downgrade an RS-bound key to HS256.
-   - `iss` matches `KBMCP_OAUTH__ISSUER`
-   - `aud` contains `KBMCP_OAUTH__AUDIENCE` (the canonical MCP URL, e.g.
+   - `iss` matches `SKLAD_OAUTH__ISSUER`
+   - `aud` contains `SKLAD_OAUTH__AUDIENCE` (the canonical MCP URL, e.g.
      `https://kb.<domain>/mcp`)
    - `exp` is in the future and `nbf` is in the past (10s leeway)
 4. Parses `scope` (space-separated, per RFC 8693) into the same
@@ -129,7 +129,7 @@ For each request, kb-mcp:
 
 ### Configuration
 
-Set in `kb-mcp.toml` or via env vars (figment uses `__` as the nesting
+Set in `sklad.toml` or via env vars (figment uses `__` as the nesting
 separator):
 
 ```toml
@@ -144,23 +144,23 @@ audience = "https://kb.example.com/mcp"
 Or:
 
 ```
-KBMCP_OAUTH__ENABLED=true
-KBMCP_OAUTH__ISSUER=https://auth.example.com/oidc
-KBMCP_OAUTH__AUDIENCE=https://kb.example.com/mcp
+SKLAD_OAUTH__ENABLED=true
+SKLAD_OAUTH__ISSUER=https://auth.example.com/oidc
+SKLAD_OAUTH__AUDIENCE=https://kb.example.com/mcp
 ```
 
 ### 401 behavior
 
-When the JWT path rejects a request, kb-mcp emits:
+When the JWT path rejects a request, sklad emits:
 
 ```
-WWW-Authenticate: Bearer realm="kb-mcp",
+WWW-Authenticate: Bearer realm="sklad",
   resource_metadata="https://kb.<domain>/.well-known/oauth-protected-resource/mcp"
 ```
 
 This lets a fresh MCP client discover the AS on a cold start. Bearer-only
-deployments (no `oauth` section configured) keep the original
-`Bearer realm="kb-mcp"` value for backward compatibility.
+deployments (no `oauth` section configured) send the bare
+`Bearer realm="sklad"`, since there is no metadata to point at.
 
 ### Failure modes
 
@@ -175,7 +175,7 @@ deployments (no `oauth` section configured) keep the original
 
 Bearer tokens are revoked instantly via the CLI (`sklad token revoke …`)
 because every request hashes against the store. JWTs are **not revocable
-mid-flight** — kb-mcp does no introspection round-trip on the hot path.
+mid-flight** — sklad does no introspection round-trip on the hot path.
 Rely on short access-token lifetimes (~1h) plus refresh-token rotation in
 the AS instead. If you need immediate revocation for a specific user,
 disable the user in the AS *and* wait out the access-token TTL.
