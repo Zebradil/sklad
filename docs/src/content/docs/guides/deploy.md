@@ -7,7 +7,7 @@ The repository ships a reference stack in `deploy/docker/compose.yml`: sklad, Ca
 
 ## Prerequisites
 
-- An x86_64 Linux host with Docker Compose and Nix. The image is built with Nix, not by Compose.
+- An x86_64 Linux host with Docker Compose. The compose file runs the image tagged `sklad:nix`; you load it yourself, from the published image or a Nix build.
 - Two DNS names pointing at the host, here `kb.example.com` for sklad and `auth.example.com` for Logto. Create them before the first start: Caddy requests certificates as soon as it starts.
 - A git remote for the knowledge base that the server may push to.
 
@@ -51,16 +51,19 @@ Compose derives sklad's settings from these: the OAuth issuer `https://auth.exam
 
 Other sklad settings go into the `environment` list of the `sklad` service as `SKLAD_*` variables. Nested keys use a double underscore, such as `SKLAD_GIT__AUTO_PUSH`; a single underscore is silently ignored. The [configuration reference](../../reference/configuration/) lists them all.
 
-## 4. Build the image
+## 4. Load the image
 
-From the root of the sklad checkout, build the image and load it into Docker as `sklad:nix`. The remaining commands run from `deploy/docker/`:
+Each release is published as `ghcr.io/zebradil/sklad:<version>` for linux/amd64. Pull a release, such as `0.3.0` (see the [releases](https://github.com/Zebradil/sklad/releases)), and tag it as `sklad:nix`, the name the compose file uses. The remaining commands run from `deploy/docker/`:
 
 ```sh
-nix build .#image && ./result | docker load
+docker pull ghcr.io/zebradil/sklad:<version>
+docker tag ghcr.io/zebradil/sklad:<version> sklad:nix
 cd deploy/docker
 ```
 
-Build before the next step: `docker compose run` uses whatever `sklad:nix` is loaded, and an older image writes older `.gitignore` patterns that the new server rejects.
+To build the image from the checkout instead, run `nix build .#image && ./result | docker load` from its root.
+
+Load the image before the next step: `docker compose run` uses whatever `sklad:nix` is loaded, and an older image writes older `.gitignore` patterns that the new server rejects.
 
 ## 5. Initialize the knowledge base
 
@@ -104,17 +107,18 @@ This stack was not started while writing this page: it needs an x86_64 Linux hos
 
 ## Upgrade
 
-From the root of the sklad checkout, rebuild and reload the image, run `sklad init` again, and recreate the service:
+Load the new image, run `sklad init` again, and recreate the service. From the root of the sklad checkout:
 
 ```sh
 git pull
-nix build .#image && ./result | docker load
+docker pull ghcr.io/zebradil/sklad:<version>
+docker tag ghcr.io/zebradil/sklad:<version> sklad:nix
 cd deploy/docker
 docker compose run --rm --entrypoint sklad sklad init --path /data/know
 docker compose up -d sklad
 ```
 
-Running containers do not update themselves; the image's system packages only get security fixes when you rebuild.
+Running containers do not update themselves; the image's system packages only get security fixes with a new image.
 
 ### From kb-mcp
 
@@ -122,5 +126,5 @@ Releases before 0.2.0 ran as `kb-mcp` with `KBMCP_*` variables, `kb-mcp.toml`, `
 
 1. Stop and remove the old container first: `docker stop kb-mcp && docker rm kb-mcp`. Compose does not remove it once the service is renamed.
 2. Rename `KBMCP_` to `SKLAD_` in your environment files, and `kb-mcp.toml` to `sklad.toml`.
-3. Build, initialize, and start as above, then `docker compose restart caddy` to pick up the `sklad:8080` upstream.
+3. Load the image, initialize, and start as above, then `docker compose restart caddy` to pick up the `sklad:8080` upstream.
 4. Rename `kbmcp_` to `sklad_` in alert rules and dashboards.
