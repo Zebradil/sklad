@@ -25,7 +25,7 @@ const MCP_READ: &str = "kb_read";
 /// Who reads the conventions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Audience {
-    /// The local agent, through the `AGENTS.md` block: `kb` commands.
+    /// The local agent, through the `AGENTS.md` block: `sklad` commands.
     Agents,
     /// A remote agent, through the MCP server instructions: MCP tools.
     Mcp,

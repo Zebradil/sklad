@@ -74,7 +74,7 @@ project = { type = "ref", kind = "project" }
 
 [kinds.ticket.state]
 field    = "state"
-active   = ["in-progress", "ready", "blocked"]   # order = kb next rank
+active   = ["in-progress", "ready", "blocked"]   # order = sklad next rank
 inactive = ["intake"]
 done     = ["done"]
 
@@ -131,7 +131,7 @@ label = "Journal"
 description = "Daily working log. One-off tasks may live here."
 file = "journal/{yyyy}/{mm}/{yyyy}-{mm}-{dd}.md"
 template = "daily"
-new = { unique = true }   # kb new returns the existing file
+new = { unique = true }   # sklad new returns the existing file
 
 [kinds.journal.fields]
 tags = { type = "tags" }
@@ -156,7 +156,7 @@ description = "Brainstorming and meeting notes."
 markers  = { " " = "open", "/" = "in-progress", "x" = "done", "X" = "done", "-" = "cancelled" }
 open     = ["open", "in-progress"]
 done     = ["done"]                # these need a done date
-high     = ["highest", "high"]     # priorities kb next lists without a date
+high     = ["highest", "high"]     # priorities sklad next lists without a date
 aliases  = "warn"        # severity for a non-canonical token (none defined)
 tag      = '#[A-Za-z][\w/-]*'
 

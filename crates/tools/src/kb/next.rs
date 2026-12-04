@@ -1,4 +1,4 @@
-//! `kb_next` — `kb next` over the server's snapshot: active work items,
+//! `kb_next` — `sklad next` over the server's snapshot: active work items,
 //! then open tasks in date buckets (plan 12 §3).
 
 use rmcp::ErrorData;

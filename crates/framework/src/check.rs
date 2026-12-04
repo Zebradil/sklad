@@ -1,4 +1,4 @@
-//! `kb check` rules (plan 12 §4).
+//! `sklad check` rules (plan 12 §4).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;

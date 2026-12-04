@@ -33,7 +33,7 @@ Three commands cover day-to-day writing: `sklad new` puts a note in the right pl
    A `--set` value is checked against the field's type before anything is written; an invalid one fails with exit status 2:
 
    ```text
-   kb: `status`: `status` must be one of active, paused, done
+   sklad: `status`: `status` must be one of active, paused, done
    ```
 
 3. For a standalone template, which belongs to no kind, give the target with `--path`:

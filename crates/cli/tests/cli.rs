@@ -1,4 +1,4 @@
-//! Runs the `kb` binary against the synthetic vault in `tests/fixtures/vault`.
+//! Runs the `sklad` binary against the synthetic vault in `tests/fixtures/vault`.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

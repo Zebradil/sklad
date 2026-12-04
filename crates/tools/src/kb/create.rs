@@ -1,4 +1,4 @@
-//! `kb_create` — `kb new` as one commit: a unit of any kind, or a
+//! `kb_create` — `sklad new` as one commit: a unit of any kind, or a
 //! standalone template, at the path the definition gives (plan 12 §4).
 
 use std::collections::BTreeMap;
@@ -96,7 +96,7 @@ pub async fn run(
             "only markdown files can be created",
         ));
     }
-    // As `kb new` does (plan 12 §4 step 6): errors refuse, the rest is
+    // As `sklad new` does (plan 12 §4 step 6): errors refuse, the rest is
     // reported.
     let (errors, violations): (Vec<_>, Vec<_>) = crate::write::check(&s, &file.path, &content)
         .into_iter()

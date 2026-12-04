@@ -1,5 +1,5 @@
 //! `kb_edit` — ordered `str_replace` edits to one existing file, as one
-//! commit, with the `kb check` findings for the result.
+//! commit, with the `sklad check` findings for the result.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

@@ -272,7 +272,7 @@ async fn policy_blocks_openai_key() {
 }
 
 /// The write path scans every file, markdown or not: `[policy] include`
-/// narrows only what `kb check` reports.
+/// narrows only what `sklad check` reports.
 #[tokio::test]
 async fn policy_scans_paths_outside_include() {
     let h = setup().await;

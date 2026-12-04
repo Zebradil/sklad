@@ -145,9 +145,9 @@ pub struct KindDef {
     pub file: Option<Pattern>,
     pub dir: Option<Pattern>,
     pub entry: Option<String>,
-    /// The form `kb new` creates.
+    /// The form `sklad new` creates.
     pub new_form: Form,
-    /// `kb new` returns the existing unit instead of failing.
+    /// `sklad new` returns the existing unit instead of failing.
     pub unique: bool,
     pub template: Option<String>,
     pub guide: Option<String>,
@@ -278,7 +278,7 @@ impl Framework {
 
     /// The `[policy]` scan of `content`, the file at `path`: empty when
     /// `[policy] include` does not cover `path`. Allowlist and severities
-    /// apply; `kb check` reports the same hits as `policy.<category>`.
+    /// apply; `sklad check` reports the same hits as `policy.<category>`.
     pub fn policy_scan(&self, path: &str, content: &str) -> Vec<crate::PolicyHit> {
         if self.policy.include.is_match(path) {
             self.policy.scan(content)
@@ -288,7 +288,7 @@ impl Framework {
     }
 
     /// The `[policy]` scan of `content` whatever its path: `include` only
-    /// narrows what `kb check` reports, while a server write is always
+    /// narrows what `sklad check` reports, while a server write is always
     /// scanned. Allowlist and severities apply.
     pub fn policy_scan_any(&self, content: &str) -> Vec<crate::PolicyHit> {
         self.policy.scan(content)
@@ -1235,7 +1235,7 @@ mod tests {
         let hits = fw.policy_scan("notes/a.md", "mail someone@example.org\n");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].severity, crate::PolicySeverity::Warn);
-        // `*` stays within one segment, as in `kb check`.
+        // `*` stays within one segment, as in `sklad check`.
         assert!(
             fw.policy_scan("notes/sub/a.md", "someone@example.org")
                 .is_empty()
