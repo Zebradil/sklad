@@ -14,12 +14,14 @@ fn registered_tool_names() -> Vec<&'static str> {
 
 fn catalog_path() -> PathBuf {
     // Tests run from the crate root (crates/server).
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/content/docs/reference/mcp-tools.md")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/src/content/docs/reference/mcp-tools.md")
 }
 
 #[test]
 fn every_registered_tool_has_a_catalog_entry() {
-    let catalog = std::fs::read_to_string(catalog_path()).expect("docs/src/content/docs/reference/mcp-tools.md must exist");
+    let catalog = std::fs::read_to_string(catalog_path())
+        .expect("docs/src/content/docs/reference/mcp-tools.md must exist");
 
     let names = registered_tool_names();
     assert!(!names.is_empty(), "registered tool list is empty");

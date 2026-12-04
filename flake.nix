@@ -61,7 +61,11 @@
               || pkgs.lib.hasPrefix (toString ./crates) path
               || builtins.elem path [
                 (toString ./docs)
-                (toString ./docs/tool-catalog.md)
+                (toString ./docs/src)
+                (toString ./docs/src/content)
+                (toString ./docs/src/content/docs)
+                (toString ./docs/src/content/docs/reference)
+                (toString ./docs/src/content/docs/reference/mcp-tools.md)
               ];
           };
           commonArgs = {
