@@ -259,7 +259,17 @@ $EDITOR .env
 > tags), but stale running containers do not auto-update. Plan a redeploy
 > cadence (e.g. monthly, plus immediate on critical CVEs).
 
-### 5. Initialize the KB project
+### 5. Build the image
+
+Build the image and load it into Docker as `sklad:nix` (needs Nix on an x86_64-linux host).
+Build before `sklad init` below: `docker compose run` uses whatever `sklad:nix` is loaded, and
+an older image writes older `.gitignore` patterns that the new server then rejects.
+
+```sh
+nix build .#image && ./result | docker load
+```
+
+### 6. Initialize the KB project
 
 The server refuses to boot against a directory that is not a ready KB project — it must be a
 git repo with a `.gitignore` covering the `.sklad.lock.*` / `.sklad.tmp.*` sidecar files the
@@ -276,17 +286,14 @@ A freshly cloned KB that predates this tooling only gains the sidecar `.gitignor
 any missing top-level dirs; existing content is untouched. If you skip this, `sklad` exits at
 startup listing the unmet requirements.
 
-### 6. Bring it up
-
-Build the image and load it into Docker as `sklad:nix` (needs Nix on an x86_64-linux host):
+### 7. Bring it up
 
 ```sh
-nix build .#image && ./result | docker load
 docker compose up -d sklad logto-db logto caddy
 docker compose logs -f caddy   # watch ACME issuance
 ```
 
-### 7. First bearer token (bootstrap)
+### 8. First bearer token (bootstrap)
 
 The OAuth path covers Claude.ai. Claude Code on a laptop still uses bearer
 tokens — issue one inside the container:
@@ -297,7 +304,7 @@ docker compose run --rm --entrypoint sklad sklad token create \
 # kbsk_… (capture this; it's printed once)
 ```
 
-### 8. Configure Logto + Claude.ai
+### 9. Configure Logto + Claude.ai
 
 Open `https://auth.<domain>` in a browser; complete Logto's first-run
 wizard. Create an API resource with identifier
@@ -308,7 +315,7 @@ add a Custom Connector pointing at `https://kb.<domain>/mcp`; the
 browser completes the OAuth flow and the connector should list all 32
 tools within a few seconds.
 
-### 9. Verify
+### 10. Verify
 
 ```sh
 curl -s https://kb.<domain>/healthz                         # → ok
@@ -319,6 +326,35 @@ In a Claude.ai conversation, run `kb_ping`, `kb_search "test"`, and
 `inbox_capture` with a benign body. Verify the commit appeared on the git
 remote within a few seconds (`git log -1 origin/main` from the KB
 checkout).
+
+## Upgrading from kb-mcp
+
+Releases before the rename ran as `kb-mcp` and used `KBMCP_*` variables, `kb-mcp.toml`,
+`kbmcp_*` metrics and `.kbmcp.lock.*` write locks. The old and new servers lock different
+files, so never run both against the same KB checkout: concurrent writes would overwrite each
+other. Cut over in this order:
+
+1. Stop and remove the old container, before anything else. `docker compose up` does not
+   remove the old `kb-mcp` service once the compose file no longer names it.
+
+   ```sh
+   docker stop kb-mcp && docker rm kb-mcp
+   ```
+
+2. Update this checkout, then rename every `KBMCP_` variable in `.env` and any override file
+   to `SKLAD_`, and `kb-mcp.toml` to `sklad.toml` if you use one. The server ignores the old
+   names and falls back to defaults.
+3. Build and load the new image ([step 5](#5-build-the-image)).
+4. Run `sklad init` against the mount ([step 6](#6-initialize-the-kb-project)) to add the
+   `.sklad.*` patterns to the KB's `.gitignore`; the server refuses to start without them.
+5. Start the stack, and restart Caddy so it picks up the new `sklad:8080` upstream:
+
+   ```sh
+   docker compose up -d sklad logto-db logto caddy
+   docker compose restart caddy
+   ```
+
+6. Rename `kbmcp_` to `sklad_` in alert rules and dashboards.
 
 ## Common failures
 
