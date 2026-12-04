@@ -1,5 +1,5 @@
 //! The server's subcommands as a library, so a binary can add them to its
-//! own command line (plan 11 D4: `kb serve`, `kb token`, …).
+//! own command line (plan 11 D4: `sklad serve`, `sklad token`, …).
 
 use std::path::PathBuf;
 

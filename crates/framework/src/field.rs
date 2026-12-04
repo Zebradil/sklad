@@ -43,7 +43,7 @@ pub struct FieldDef {
     pub pattern: Option<String>,
     /// `ref` target kind.
     pub kind: Option<String>,
-    /// A path-pattern string `kb new` fills from its bindings.
+    /// A path-pattern string `sklad new` fills from its bindings.
     pub default: Option<String>,
     pub(crate) regex: Option<Regex>,
     pub(crate) default_pattern: Option<crate::pattern::Pattern>,

@@ -11,7 +11,7 @@ use sklad_core::{Document, resolve};
 use sklad_framework::{NewError, NewFile, NewOptions, Violation};
 use sklad_storage::kb::Snapshot;
 
-/// The file `kb new <name> <title>` would write (plan 12 §4), as a tool
+/// The file `sklad new <name> <title>` would write (plan 12 §4), as a tool
 /// error when the definition refuses it.
 pub fn new_unit(
     s: &Snapshot,
@@ -47,7 +47,7 @@ pub fn now_in(tz: &str) -> jiff::ZonedDateTime {
         .unwrap_or_else(|_| now.with_time_zone(jiff::tz::TimeZone::UTC))
 }
 
-/// The `kb check` violations of `path` if it held `content`, with the rest
+/// The `sklad check` violations of `path` if it held `content`, with the rest
 /// of the vault as `s` has it. Empty for a file that is not markdown.
 pub fn check(s: &Snapshot, path: &str, content: &str) -> Vec<Violation> {
     if !path.ends_with(".md") {

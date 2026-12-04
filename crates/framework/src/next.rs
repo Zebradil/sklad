@@ -1,4 +1,4 @@
-//! `kb next`: active work items, then open tasks in date buckets (plan 12
+//! `sklad next`: active work items, then open tasks in date buckets (plan 12
 //! §3).
 
 use std::collections::{BTreeMap, HashMap};

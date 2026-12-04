@@ -22,7 +22,7 @@ pub struct WriteResult {
     /// Tool-specific detail, such as where `archive_move` put the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entity: Option<serde_json::Value>,
-    /// `kb check` findings for the file as written (or as it would be,
+    /// `sklad check` findings for the file as written (or as it would be,
     /// under `dry_run`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub violations: Vec<Violation>,

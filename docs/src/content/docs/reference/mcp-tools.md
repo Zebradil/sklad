@@ -58,9 +58,9 @@ write into a hidden or excluded path the same way (`-32001` not_found).
 - **Errors**: `-32603` internal.
 
 ### `kb_next`
-- **Description**: `kb next` on the server: active work items (kinds with `state` and `next`) with their next action, then open tasks in buckets `overdue`, `today`, `in-progress`, `upcoming`, `priority`; `stale` and `later` are counted unless `all`.
+- **Description**: `sklad next` on the server: active work items (kinds with `state` and `next`) with their next action, then open tasks in buckets `overdue`, `today`, `in-progress`, `upcoming`, `priority`; `stale` and `later` are counted unless `all`.
 - **Args**: `{ all?: bool, horizon?: number (days, default 7), today?: string (YYYY-MM-DD, default today in `journal_tz`), limit?: number, in?: string (a file or directory) }`
-- **Returns**: the `kb next --json` shape: `{ today, tickets, tasks, hidden }`.
+- **Returns**: the `sklad next --json` shape: `{ today, tickets, tasks, hidden }`.
 - **Errors**: `-32602` invalid date.
 
 ### `kb_backlinks`
@@ -89,11 +89,11 @@ accept `dry_run: bool` and return `WriteResult`:
 `pushed` is present when a commit was made and auto-push is enabled: the write
 waits for its `git push`, and `false` means the commit is saved on the server
 but has not reached the remote (the write itself still succeeded).
-`violations` lists the `kb check` findings (`{path, line, rule, severity,
+`violations` lists the `sklad check` findings (`{path, line, rule, severity,
 message}`) for the file as written. `kb_create` refuses error-level findings;
 `kb_edit` only reports them, so an agent can fix them with further edits.
 The policy scan runs on every write, whatever `[policy] include` says (that
-key narrows only `kb check`): a blocking hit on a changed line refuses it.
+key narrows only `sklad check`): a blocking hit on a changed line refuses it.
 The pipeline creates missing parent directories itself, never through a
 symlink or inside an excluded directory.
 Common errors: `-32001` path_denied/not_found, `-32002` conflict (stale
@@ -106,10 +106,10 @@ Templates are rendered with `{{var}}` substitution (`{{title}}`, `{{date}}`,
 placeholder is left verbatim so the authoring mistake is visible.
 
 ### `kb_create`
-- **Description**: `kb new` as one commit: a unit of a kind, or a standalone template at a given path. The path comes from the kind's pattern, the content from its template.
+- **Description**: `sklad new` as one commit: a unit of a kind, or a standalone template at a given path. The path comes from the kind's pattern, the content from its template.
 - **Args**: `{ kind: string, title: string, bind?: {string: string}, set?: {string: any}, path?: string, body?: string, dry_run?: bool }` — the advertised schema lists the definition's kinds and standalone templates as `kind`'s enum. `bind` fills path placeholders (`slug`, which defaults to the title's slug; `path`, the directory prefix of a `{path}` pattern; `handle`, …). `set` fills frontmatter fields, checked against the kind's schema. `body` is appended below the rendered template.
 - **Returns**: `WriteResult` with `violations` (warnings and infos only).
-- **Errors**: `-32602` for a path that is not markdown, an unknown kind, an unbound placeholder, a taken path (its other form and its archive mirror count), a field the schema rejects, or a result (template plus body) that fails the KB's error-level checks, as `kb new` refuses it. A `unique` kind whose unit exists (today's journal entry, say) is refused too: edit that file with `kb_edit`.
+- **Errors**: `-32602` for a path that is not markdown, an unknown kind, an unbound placeholder, a taken path (its other form and its archive mirror count), a field the schema rejects, or a result (template plus body) that fails the KB's error-level checks, as `sklad new` refuses it. A `unique` kind whose unit exists (today's journal entry, say) is refused too: edit that file with `kb_edit`.
 
 ### `kb_edit`
 - **Description**: Change one existing markdown file with ordered `str_replace` edits, as one commit. Cannot create, move or delete files. Violations are reported, never refused, so a broken file can be repaired step by step.

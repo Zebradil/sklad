@@ -1,4 +1,4 @@
-//! `kb`: the local command over the KB (plan 11): retrieval over any vault,
+//! `sklad`: the local command over the KB (plan 11): retrieval over any vault,
 //! and the framework commands when `.kb/framework.toml` exists.
 
 mod commands;
@@ -251,7 +251,7 @@ impl Kb {
         let exclude: Vec<&str> = exclude.iter().map(String::as_str).collect();
         let walk = Vault::walk(&self.root, &exclude);
         for e in &walk.errors {
-            eprintln!("kb: warning: {e}");
+            eprintln!("sklad: warning: {e}");
         }
         if frontmatter_warnings {
             for e in walk
@@ -259,7 +259,7 @@ impl Kb {
                 .iter()
                 .filter_map(|d| d.frontmatter_error.as_ref())
             {
-                eprintln!("kb: warning: {}:{}: invalid frontmatter", e.path, e.line);
+                eprintln!("sklad: warning: {}:{}: invalid frontmatter", e.path, e.line);
             }
         }
         walk
@@ -409,7 +409,7 @@ fn main() -> ExitCode {
         } => return server(command),
         cli => cli,
     };
-    // `kb check` exits 1 only for violations, so its own failures take 2.
+    // `sklad check` exits 1 only for violations, so its own failures take 2.
     let failure = if matches!(cli.command, Commands::Check(_)) {
         2
     } else {
@@ -425,7 +425,7 @@ fn main() -> ExitCode {
             if broken_pipe {
                 return ExitCode::SUCCESS;
             }
-            eprintln!("kb: {e:#}");
+            eprintln!("sklad: {e:#}");
             ExitCode::from(if e.is::<BadArgs>() { 2 } else { failure })
         }
     }
@@ -438,7 +438,7 @@ fn server(command: sklad_server::cli::Command) -> ExitCode {
     match run {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("kb: {e:#}");
+            eprintln!("sklad: {e:#}");
             ExitCode::FAILURE
         }
     }

@@ -1,4 +1,4 @@
-//! Templates and `kb new` (plan 12 §4).
+//! Templates and `sklad new` (plan 12 §4).
 
 use std::collections::BTreeMap;
 
@@ -56,7 +56,7 @@ pub enum NewError {
 }
 
 impl Framework {
-    /// The file `kb new <name> <title>` writes: a unit of kind `name`, or
+    /// The file `sklad new <name> <title>` writes: a unit of kind `name`, or
     /// the standalone template `name` at `opts.path`. `files` are the
     /// vault's files (`Walk::files`), for collisions and `fm.ref`.
     pub fn new_unit(

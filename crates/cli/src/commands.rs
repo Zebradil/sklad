@@ -394,7 +394,7 @@ fn fix_conventions(kb: &Kb, fw: &Framework) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("{name}:{}: {e}", e.line))?;
     if new != old {
         std::fs::write(&file, new).with_context(|| file.display().to_string())?;
-        eprintln!("kb: updated the conventions block in {name}");
+        eprintln!("sklad: updated the conventions block in {name}");
     }
     Ok(())
 }

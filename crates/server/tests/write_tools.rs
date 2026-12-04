@@ -725,7 +725,7 @@ async fn kb_create_refuses_what_the_definition_refuses() {
     }
 }
 
-/// Error-level findings refuse the create, as `kb new` does; the rest are
+/// Error-level findings refuse the create, as `sklad new` does; the rest are
 /// reported.
 #[tokio::test]
 async fn kb_create_refuses_errors_and_reports_the_rest() {
@@ -764,7 +764,7 @@ async fn kb_create_refuses_errors_and_reports_the_rest() {
     assert_eq!(rules, [&json!("link.noncanonical")], "{s}");
 }
 
-/// Only markdown is written: the policy scan and `kb check` cover it.
+/// Only markdown is written: the policy scan and `sklad check` cover it.
 #[tokio::test]
 async fn kb_edit_and_kb_create_write_markdown_only() {
     let server = spawn_with(|dir| std::fs::write(dir.join("notes.txt"), "plain\n").unwrap()).await;

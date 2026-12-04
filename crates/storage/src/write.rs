@@ -525,7 +525,7 @@ impl WritePipeline {
     }
 
     /// The definition's `[policy]` scan over the lines a write adds, on every
-    /// path (`[policy] include` narrows only `kb check`): a blocking hit
+    /// path (`[policy] include` narrows only `sklad check`): a blocking hit
     /// refuses the write, a warning is logged. No added lines, no scan, so
     /// deleting a secret always works.
     fn policy_check(&self, rel: &str, content: &str, changed: &[usize]) -> Result<(), WriteError> {
