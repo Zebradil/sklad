@@ -21,6 +21,9 @@ sklad-server = { workspace = true }
 tokio = { workspace = true }
 anyhow = { workspace = true }
 clap = { workspace = true }
+anstream = { workspace = true }
+anstyle = { workspace = true }
+terminal_size = { workspace = true }
 jiff = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
