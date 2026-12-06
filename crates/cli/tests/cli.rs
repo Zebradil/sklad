@@ -312,7 +312,10 @@ fn next_lists_tickets_and_tasks() {
         "{text}"
     );
     assert!(text.contains("next: Write the rotation script."));
-    assert!(text.contains("Tasks · 2026-11-26\n  overdue\n    2026-"), "{text}");
+    assert!(
+        text.contains("Tasks · 2026-11-26\n  overdue\n    2026-"),
+        "{text}"
+    );
     assert!(text.contains("\n  upcoming\n    "), "{text}");
     assert!(!text.contains('\x1b'), "no styles when piped: {text}");
 
