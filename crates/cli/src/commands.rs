@@ -4,10 +4,11 @@
 use std::io::{ErrorKind, Write as _};
 use std::process::{Command, ExitCode};
 
+use anstyle::{AnsiColor, Style};
 use anyhow::{Context as _, Result};
 use serde_json::{Map, Value, json};
 use sklad_core::{LinkKind, Unresolved};
-use sklad_framework::{Framework, NewOptions, NextOptions, Severity, Violation};
+use sklad_framework::{Bucket, Framework, NewOptions, NextOptions, Severity, Violation};
 use sklad_retrieval::{Direction, Index, SearchQuery, SortKey};
 
 use crate::filter::BadArgs;
@@ -76,18 +77,23 @@ fn search(kb: &Kb, args: &SearchArgs) -> Result<()> {
             h.path,
             h.lines.0,
             h.lines.1,
-            short(&h.snippet)
+            short(&h.snippet, SNIPPET_CHARS)
         )?;
     }
     Ok(())
 }
 
-fn short(text: &str) -> String {
+fn short(text: &str, max: usize) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    match text.char_indices().nth(SNIPPET_CHARS) {
-        Some((cut, _)) => format!("{}…", &text[..cut]),
-        None => text,
+    if text.chars().count() <= max {
+        return text;
     }
+    // One column goes to the ellipsis.
+    let cut = text
+        .char_indices()
+        .nth(max.saturating_sub(1))
+        .map_or(0, |(i, _)| i);
+    format!("{}…", &text[..cut])
 }
 
 fn query(kb: &Kb, args: &QueryArgs) -> Result<()> {
@@ -260,9 +266,13 @@ fn next(kb: &Kb, args: &NextArgs) -> Result<()> {
     if kb.json {
         return kb.print_json(&next);
     }
-    let mut out = std::io::stdout().lock();
+    // anstream drops the styles when stdout is not a terminal or NO_COLOR is set.
+    let mut out = anstream::stdout().lock();
+    let cols = terminal_cols();
+    let bold = Style::new().bold();
+    let dim = Style::new().dimmed();
     if !next.tickets.is_empty() {
-        writeln!(out, "Tickets")?;
+        writeln!(out, "{bold}Tickets{bold:#}")?;
         let state_w = width(next.tickets.iter().map(|t| t.state.as_str()));
         let title_w = width(next.tickets.iter().map(|t| t.title.as_str()));
         for t in &next.tickets {
@@ -271,39 +281,83 @@ fn next(kb: &Kb, args: &NextArgs) -> Result<()> {
                 Some(c) if c.unit_path != t.path => format!("{}/", c.unit_path),
                 _ => t.path.clone(),
             };
-            writeln!(out, "  {:state_w$}  {:title_w$}  {unit}", t.state, t.title)?;
+            let s = state_style(&t.state);
+            writeln!(
+                out,
+                "  {s}{:state_w$}{s:#}  {bold}{:title_w$}{bold:#}  {dim}{unit}{dim:#}",
+                t.state, t.title
+            )?;
             if let Some(action) = &t.next_action {
-                writeln!(out, "  {:state_w$}  next: {}", "", short(action))?;
+                let room = cols.map_or(SNIPPET_CHARS, |c| c.saturating_sub(state_w + 10).max(20));
+                let action = short(action, room);
+                writeln!(out, "  {:state_w$}  {dim}next:{dim:#} {action}", "")?;
             }
         }
     }
-    writeln!(out, "Tasks · {}", next.today)?;
+    writeln!(out, "{bold}Tasks · {}{bold:#}", next.today)?;
     let bucket = |b: &sklad_framework::Bucket| -> String {
         serde_json::to_value(b)
             .ok()
             .and_then(|v| v.as_str().map(str::to_owned))
             .unwrap_or_default()
     };
-    let buckets: Vec<String> = next.tasks.iter().map(|t| bucket(&t.bucket)).collect();
-    let bucket_w = width(buckets.iter().map(String::as_str));
+    let dates: Vec<String> = next
+        .tasks
+        .iter()
+        .map(|t| {
+            t.task
+                .due
+                .or(t.task.scheduled)
+                .map_or_else(String::new, |d| d.to_string())
+        })
+        .collect();
+    let locations: Vec<String> = next
+        .tasks
+        .iter()
+        .map(|t| format!("{}:{}", t.task.path, t.task.line))
+        .collect();
+    let date_w = width(dates.iter().map(String::as_str));
     let prio_w = width(
         next.tasks
             .iter()
             .map(|t| t.task.priority.as_deref().unwrap_or("")),
     );
-    let text_w = width(next.tasks.iter().map(|t| t.task.text.as_str()));
-    for (t, b) in next.tasks.iter().zip(&buckets) {
-        let date = t
-            .task
-            .due
-            .or(t.task.scheduled)
-            .map_or_else(String::new, |d| d.to_string());
+    let loc_w = width(locations.iter().map(String::as_str));
+    let mut text_w = width(next.tasks.iter().map(|t| t.task.text.as_str()));
+    if let Some(cols) = cols {
+        // Six for the indent and the gap after the text; two per present column.
+        let fixed = 6
+            + loc_w
+            + [date_w, prio_w]
+                .iter()
+                .filter(|&&w| w > 0)
+                .map(|w| w + 2)
+                .sum::<usize>();
+        text_w = text_w.min(cols.saturating_sub(fixed).max(20));
+    }
+    let mut current = None;
+    for ((t, date), loc) in next.tasks.iter().zip(&dates).zip(&locations) {
+        if current != Some(t.bucket) {
+            current = Some(t.bucket);
+            let s = bucket_style(t.bucket);
+            writeln!(out, "  {s}{}{s:#}", bucket(&t.bucket))?;
+        }
+        write!(out, "    ")?;
+        if date_w > 0 {
+            let s = if t.bucket == Bucket::Overdue {
+                bucket_style(Bucket::Overdue)
+            } else {
+                Style::new()
+            };
+            write!(out, "{s}{date:date_w$}{s:#}  ")?;
+        }
         let prio = t.task.priority.as_deref().unwrap_or("");
-        writeln!(
-            out,
-            "  {b:bucket_w$}  {date:10}  {prio:prio_w$}  {:text_w$}  {}:{}",
-            t.task.text, t.task.path, t.task.line
-        )?;
+        if prio_w > 0 {
+            let s = priority_style(prio);
+            write!(out, "{s}{prio:prio_w$}{s:#}  ")?;
+        }
+        let text = short(&t.task.text, text_w);
+        writeln!(out, "{text:text_w$}  {dim}{loc}{dim:#}")?;
     }
     if !next.hidden.is_empty() {
         let counts: Vec<String> = next
@@ -311,9 +365,48 @@ fn next(kb: &Kb, args: &NextArgs) -> Result<()> {
             .iter()
             .map(|(b, n)| format!("{n} {}", bucket(b)))
             .collect();
-        writeln!(out, "  + {}  (sklad next --all)", counts.join(", "))?;
+        writeln!(
+            out,
+            "  {dim}+ {}  (sklad next --all){dim:#}",
+            counts.join(", ")
+        )?;
     }
     Ok(())
+}
+
+/// Columns of the terminal on stdout; `None` when piped, so nothing is cut.
+fn terminal_cols() -> Option<usize> {
+    terminal_size::terminal_size_of(std::io::stdout()).map(|(w, _)| usize::from(w.0))
+}
+
+fn state_style(state: &str) -> Style {
+    // The definition names the states; these are the shipped ones.
+    match state {
+        "in-progress" => AnsiColor::Yellow.on_default().bold(),
+        "ready" => AnsiColor::Green.on_default(),
+        "blocked" => AnsiColor::Red.on_default(),
+        _ => Style::new().dimmed(),
+    }
+}
+
+fn bucket_style(b: Bucket) -> Style {
+    match b {
+        Bucket::Overdue => AnsiColor::Red.on_default().bold(),
+        Bucket::Today => AnsiColor::Yellow.on_default().bold(),
+        Bucket::InProgress => AnsiColor::Cyan.on_default().bold(),
+        Bucket::Upcoming => AnsiColor::Blue.on_default().bold(),
+        Bucket::Priority => AnsiColor::Magenta.on_default().bold(),
+        Bucket::Stale | Bucket::Later => Style::new().dimmed(),
+    }
+}
+
+fn priority_style(p: &str) -> Style {
+    match p {
+        "highest" => AnsiColor::Red.on_default().bold(),
+        "high" => AnsiColor::Red.on_default(),
+        "medium" => AnsiColor::Yellow.on_default(),
+        _ => Style::new().dimmed(),
+    }
 }
 
 fn width<'a>(items: impl Iterator<Item = &'a str>) -> usize {

@@ -94,12 +94,18 @@ Tickets
                next: Run the migration dry run and compare counts.
   ready        Another ticket  tickets/know-12_another/
 Tasks · 2026-11-25
-  overdue      2026-11-20  high     File the upstream issue  projects/alpha.md:13
-  in-progress                       Draft the outline        projects/alpha.md:15
-  upcoming     2026-11-26           Renew the certificate    areas/household.md:7
-  priority                 highest  Plan the next step       projects/alpha.md:14
+  overdue
+    2026-11-20  high     File the upstream issue  projects/alpha.md:13
+  in-progress
+                         Draft the outline        projects/alpha.md:15
+  upcoming
+    2026-11-26           Renew the certificate    areas/household.md:7
+  priority
+                highest  Plan the next step       projects/alpha.md:14
   + 1 stale, 3 later  (sklad next --all)
 ```
+
+In a terminal the states, buckets and priorities are coloured, and task text and next actions are cut to fit the window. Piped output stays plain and uncut; `NO_COLOR` turns the colours off.
 
 Work items are the units of kinds with a `next` summary, in an active state, ranked by the order of the state's `active` list. Each shows the first line of its summary section.
 

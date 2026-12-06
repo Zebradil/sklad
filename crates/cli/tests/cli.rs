@@ -296,11 +296,12 @@ fn next_lists_tickets_and_tasks() {
         ),
         "{text}"
     );
-    // The location column lines up after the task text.
+    // Tasks sit under their bucket; the location column lines up after the
+    // task text across buckets.
     let task_lines: Vec<&str> = text
         .lines()
         .skip_while(|l| !l.starts_with("Tasks"))
-        .skip(1)
+        .filter(|l| l.starts_with("    "))
         .collect();
     assert_eq!(task_lines.len(), 4, "{text}");
     let column = |l: &str| l.rfind("  ").unwrap();
@@ -311,7 +312,12 @@ fn next_lists_tickets_and_tasks() {
         "{text}"
     );
     assert!(text.contains("next: Write the rotation script."));
-    assert!(text.contains("Tasks · 2026-11-26\n  overdue "));
+    assert!(
+        text.contains("Tasks · 2026-11-26\n  overdue\n    2026-"),
+        "{text}"
+    );
+    assert!(text.contains("\n  upcoming\n    "), "{text}");
+    assert!(!text.contains('\x1b'), "no styles when piped: {text}");
 
     let v = json(&kb(
         &fixture(),
