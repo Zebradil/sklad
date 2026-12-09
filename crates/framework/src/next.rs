@@ -432,6 +432,31 @@ priority = { type = "enum", values = ["highest", "high", "medium", "low", "lowes
     }
 
     #[test]
+    fn member_owner_priority_outranks_due_date() {
+        let docs = [
+            doc("tickets/a/TICKET.md", "---\npriority: high\n---\n# Ay\n"),
+            doc(
+                "tickets/a/LOG.md",
+                "---\npriority: low\n---\n- [ ] member task @due(2026-11-25)\n",
+            ),
+            doc("notes/n.md", "- [ ] earlier due @due(2026-11-20)\n"),
+        ];
+        let next = fw().next(&docs, date(2026, 11, 26), &NextOptions::default());
+        let got: Vec<_> = next
+            .tasks
+            .iter()
+            .map(|t| (t.bucket, t.task.text.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (Bucket::Overdue, "member task"),
+                (Bucket::Overdue, "earlier due"),
+            ]
+        );
+    }
+
+    #[test]
     fn owner_priority_default_must_be_a_priority() {
         let def = DEF.replace("default = \"medium\"", "default = \"meh\"");
         let err = Framework::from_source(&def, BTreeMap::new()).unwrap_err();
