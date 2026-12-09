@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.2](https://github.com/Zebradil/sklad/compare/v0.3.1...v0.3.2) (2026-12-09)
+
+
+### Features
+
+* **cli:** style sklad next for humans ([#11](https://github.com/Zebradil/sklad/issues/11)) ([41c40cf](https://github.com/Zebradil/sklad/commit/41c40cfe9fcebbff509c941b769fc7d39a9c36f9))
+* **next:** rank tasks by their owner's priority ([#14](https://github.com/Zebradil/sklad/issues/14)) ([c8c34ab](https://github.com/Zebradil/sklad/commit/c8c34ab0bb9cc85a2a82a6acf24a60e6d6d9dbc8))
+
 ## [0.3.1](https://github.com/Zebradil/sklad/compare/v0.3.0...v0.3.1) (2026-12-04)
 
 
