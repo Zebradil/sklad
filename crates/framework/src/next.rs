@@ -101,10 +101,7 @@ pub struct Owner {
 
 impl Framework {
     pub fn next(&self, docs: &[Document], today: Date, opts: &NextOptions) -> Next {
-        let titles: HashMap<&str, &str> = docs
-            .iter()
-            .map(|d| (d.path.as_str(), d.title.as_str()))
-            .collect();
+        let by_path: HashMap<&str, &Document> = docs.iter().map(|d| (d.path.as_str(), d)).collect();
         let within = |p: &str| opts.within.as_deref().is_none_or(|w| within(p, w));
         let mut tickets = Vec::new();
         let mut tasks = Vec::new();
@@ -118,10 +115,12 @@ impl Framework {
             {
                 tickets.push(ticket);
             }
-            let owner = self.owner(&doc.path).map(|o| Owner {
-                title: titles
-                    .get(o.entry.as_str())
-                    .map_or(o.id.clone(), |t| (*t).to_owned()),
+            let owner_entry = self
+                .owner(&doc.path)
+                .map(|o| (by_path.get(o.entry.as_str()).copied(), o));
+            let owner_rank = self.owner_rank(owner_entry.as_ref().and_then(|(d, _)| *d));
+            let owner = owner_entry.map(|(entry, o)| Owner {
+                title: entry.map_or(o.id.clone(), |d| d.title.clone()),
                 kind: o.kind,
                 id: o.id,
             });
@@ -133,18 +132,22 @@ impl Framework {
                     *hidden.entry(bucket).or_insert(0) += 1;
                     continue;
                 }
-                tasks.push(NextTask {
-                    task,
-                    bucket,
-                    owner: owner.clone(),
-                });
+                tasks.push((
+                    owner_rank,
+                    NextTask {
+                        task,
+                        bucket,
+                        owner: owner.clone(),
+                    },
+                ));
             }
         }
         tickets.sort_by(|a, b| (a.rank, &a.path).cmp(&(b.rank, &b.path)));
-        let rank = |t: &NextTask| {
+        let rank = |(owner_rank, t): &(usize, NextTask)| {
             let def = self.tasks.as_ref();
             (
                 t.bucket,
+                *owner_rank,
                 t.task.due.or(t.task.scheduled).is_none(),
                 t.task.due.or(t.task.scheduled),
                 t.task
@@ -157,6 +160,7 @@ impl Framework {
             )
         };
         tasks.sort_by_cached_key(rank);
+        let mut tasks: Vec<NextTask> = tasks.into_iter().map(|(_, t)| t).collect();
         if let Some(limit) = opts.limit {
             tasks.truncate(limit);
         }
@@ -205,6 +209,22 @@ impl Framework {
             next_action,
             fields,
         })
+    }
+
+    /// The owner's `[tasks] owner_priority` on the task priority scale; 0
+    /// ranks highest. Without that setting every owner ranks the same.
+    fn owner_rank(&self, entry: Option<&Document>) -> usize {
+        let Some(def) = self.tasks.as_ref() else {
+            return 0;
+        };
+        let Some(o) = def.owner_priority.as_ref() else {
+            return 0;
+        };
+        entry
+            .and_then(|d| d.frontmatter.get(&o.field)?.as_str())
+            .and_then(|v| def.priority_rank(v))
+            .or_else(|| def.priority_rank(&o.default))
+            .unwrap_or(0)
     }
 
     /// `None` for a task that is not open.
@@ -273,6 +293,7 @@ file = "notes/{slug}.md"
 markers = { " " = "open", "/" = "in-progress", "x" = "done" }
 open = ["open", "in-progress"]
 high = ["highest", "high"]
+owner_priority = { field = "priority", default = "medium" }
 [tasks.fields]
 due = { type = "date", syntax = ["@due({})"] }
 scheduled = { type = "date", syntax = ["@scheduled({})"] }
@@ -378,6 +399,45 @@ priority = { type = "enum", values = ["highest", "high", "medium", "low", "lowes
         assert_eq!(
             (owner.kind.as_str(), owner.title.as_str()),
             ("note", "Note")
+        );
+    }
+
+    #[test]
+    fn owner_priority_outranks_task_priority() {
+        let mut docs = docs();
+        docs.push(doc(
+            "notes/low.md",
+            "---\npriority: low\n---\n# Low\n\n- [ ] low owner @priority(highest)\n",
+        ));
+        docs.push(doc(
+            "notes/high.md",
+            "---\npriority: high\n---\n# High\n\n- [ ] high owner @priority(high)\n",
+        ));
+        docs.push(doc(
+            "notes/odd.md",
+            "---\npriority: whenever\n---\n# Odd\n\n- [ ] odd owner @priority(highest)\n",
+        ));
+        let next = fw().next(&docs, date(2026, 11, 26), &NextOptions::default());
+        let got: Vec<&str> = next
+            .tasks
+            .iter()
+            .filter(|t| t.bucket == Bucket::Priority)
+            .map(|t| t.task.text.as_str())
+            .collect();
+        // notes/n.md has no priority and, like `whenever`, counts as medium.
+        assert_eq!(
+            got,
+            ["high owner", "odd owner", "important", "begun", "low owner"]
+        );
+    }
+
+    #[test]
+    fn owner_priority_default_must_be_a_priority() {
+        let def = DEF.replace("default = \"medium\"", "default = \"meh\"");
+        let err = Framework::from_source(&def, BTreeMap::new()).unwrap_err();
+        assert!(
+            err.to_string().contains("`meh` is not a priority value"),
+            "{err}"
         );
     }
 

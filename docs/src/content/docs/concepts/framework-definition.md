@@ -158,6 +158,7 @@ A `[templates.<name>]` table declares a standalone template that belongs to no k
 | `open` | Open states; the first means not started |
 | `done` | States that close a task; a task in one of them needs a `done` date (`task.done_date`) |
 | `high` | Priority values that `sklad next` lists even without a date |
+| `owner_priority` | `{ field = "<name>", default = "<value>" }`: a frontmatter field of the unit that owns a task, such as a project's `priority`, read on the task priority scale. Within a bucket, `sklad next` ranks tasks by it before their own priority. `default` stands for a unit without the field or with a value not on the scale |
 | `aliases` | Severity of `task.alias`, a token in a non-canonical spelling; default `warn` |
 | `tag` | Regular expression for inline tags |
 

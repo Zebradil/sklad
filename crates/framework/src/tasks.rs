@@ -85,11 +85,23 @@ pub(crate) struct RawTasks {
     /// Priority values that count as high in `next` (ADR 0001 §6).
     #[serde(default)]
     high: Vec<String>,
+    owner_priority: Option<OwnerPriority>,
     #[serde(default = "warn")]
     aliases: Severity,
     tag: Option<String>,
     #[serde(default)]
     fields: Ordered<RawTaskField>,
+}
+
+/// `[tasks] owner_priority`: a frontmatter field of the unit that owns a
+/// task, ranked on the task priority scale. `next` sorts by it within a
+/// bucket, so a project's priority outranks its tasks' own.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OwnerPriority {
+    pub field: String,
+    /// Stands for an owner without the field, or with a value off the scale.
+    pub default: String,
 }
 
 fn warn() -> Severity {
@@ -136,6 +148,7 @@ pub(crate) struct TasksDef {
     pub open: Vec<String>,
     pub done: Vec<String>,
     pub high: Vec<String>,
+    pub owner_priority: Option<OwnerPriority>,
     pub aliases: Severity,
     pub tag: Option<String>,
     tag_re: Option<Regex>,
@@ -263,11 +276,20 @@ impl TasksDef {
         for v in raw.high.iter().filter(|v| !priorities.contains(v)) {
             ctx.error(&["tasks", "high"], format!("`{v}` is not a priority value"));
         }
+        if let Some(o) = raw.owner_priority.as_ref()
+            && !priorities.contains(&o.default)
+        {
+            ctx.error(
+                &["tasks", "owner_priority"],
+                format!("`{}` is not a priority value", o.default),
+            );
+        }
         Self {
             markers,
             open: raw.open,
             done: raw.done,
             high: raw.high,
+            owner_priority: raw.owner_priority,
             aliases: raw.aliases,
             tag: raw.tag,
             tag_re,
