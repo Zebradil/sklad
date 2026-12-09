@@ -121,6 +121,8 @@ Open tasks fall into buckets:
 | `stale` | Scheduled more than 14 days ago |
 | `later` | Everything else, including tasks whose start date is in the future |
 
+Within a bucket, tasks sort by the owning unit's priority when `[tasks] owner_priority` is set, then by date, then by their own priority.
+
 `stale` and `later` show only as counts. `--all` lists them, along with inactive work items. Adjust the view with `--horizon <days>`, `--limit <n>`, `--today YYYY-MM-DD`, and `--in <path>` to look at one project or ticket.
 
 The [`new`](../../reference/cli/sklad-new/), [`check`](../../reference/cli/sklad-check/), and [`next`](../../reference/cli/sklad-next/) references list every flag.
