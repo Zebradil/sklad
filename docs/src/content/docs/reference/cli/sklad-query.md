@@ -15,7 +15,7 @@ Options:
       --sort <KEY[:desc]>  Order by a frontmatter key, `KEY` or `KEY:desc`; default: path
       --fields <KEYS>      Frontmatter keys to print per document
       --json               Print JSON instead of text
-      --limit <LIMIT>      [default: 100]
+      --limit <LIMIT>      Maximum number of matching documents to return [default: 100]
       --path <GLOB>        Only paths matching this glob (repeatable; any of them)
       --not-path <GLOB>    Skip paths matching this glob (repeatable)
       --where <PREDICATE>  A frontmatter predicate `KEY OP VALUE`, OP one of eq = in nin != exists missing lt < lte <= gt > gte >= (repeatable)

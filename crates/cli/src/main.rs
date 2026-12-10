@@ -96,6 +96,7 @@ struct SearchArgs {
     /// Query words; every word is optional, more matches rank higher.
     #[arg(required = true)]
     query: Vec<String>,
+    /// Maximum number of section hits to return.
     #[arg(long, default_value_t = 10)]
     limit: usize,
     /// At most this many hits per document; 0 for no cap.
@@ -113,6 +114,7 @@ struct QueryArgs {
     /// Frontmatter keys to print per document.
     #[arg(long, value_delimiter = ',', value_name = "KEYS")]
     fields: Vec<String>,
+    /// Maximum number of matching documents to return.
     #[arg(long, default_value_t = 100)]
     limit: usize,
     #[command(flatten)]
@@ -121,6 +123,7 @@ struct QueryArgs {
 
 #[derive(Args)]
 struct LinksArgs {
+    /// Path to the note whose links are listed.
     path: String,
     /// Backlinks only.
     #[arg(long = "in")]
@@ -141,7 +144,9 @@ struct LinksArgs {
 
 #[derive(Args)]
 struct RelatedArgs {
+    /// Path to the note to find related notes for.
     path: String,
+    /// Maximum number of related notes to return.
     #[arg(long, default_value_t = 10)]
     limit: usize,
 }
@@ -182,6 +187,7 @@ struct CheckArgs {
 struct NewArgs {
     /// A kind, or a standalone template.
     name: String,
+    /// Title to use when filling the note template.
     title: Option<String>,
     /// Default: the slug of the title.
     #[arg(long)]
