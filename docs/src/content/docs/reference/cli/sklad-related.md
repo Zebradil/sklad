@@ -11,10 +11,10 @@ Notes near this one by links and shared frontmatter values
 Usage: sklad related [OPTIONS] <PATH>
 
 Arguments:
-  <PATH>
+  <PATH>  Path to the note to find related notes for
 
 Options:
-      --limit <LIMIT>  [default: 10]
+      --limit <LIMIT>  Maximum number of related notes to return [default: 10]
       --root <DIR>     The vault root. Default: $KB_ROOT, else the nearest ancestor of the current directory that holds `.kb/` or `.git` [alias: --vault]
       --json           Print JSON instead of text
   -h, --help           Print help

@@ -11,7 +11,7 @@ Outlinks, backlinks and neighbours of a note
 Usage: sklad links [OPTIONS] <PATH>
 
 Arguments:
-  <PATH>
+  <PATH>  Path to the note whose links are listed
 
 Options:
       --in          Backlinks only

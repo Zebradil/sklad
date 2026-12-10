@@ -12,7 +12,7 @@ Usage: sklad new [OPTIONS] <NAME> [TITLE]
 
 Arguments:
   <NAME>   A kind, or a standalone template
-  [TITLE]
+  [TITLE]  Title to use when filling the note template
 
 Options:
       --root <DIR>         The vault root. Default: $KB_ROOT, else the nearest ancestor of the current directory that holds `.kb/` or `.git` [alias: --vault]

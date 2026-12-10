@@ -14,7 +14,7 @@ Arguments:
   <QUERY>...  Query words; every word is optional, more matches rank higher
 
 Options:
-      --limit <LIMIT>      [default: 10]
+      --limit <LIMIT>      Maximum number of section hits to return [default: 10]
       --root <DIR>         The vault root. Default: $KB_ROOT, else the nearest ancestor of the current directory that holds `.kb/` or `.git` [alias: --vault]
       --json               Print JSON instead of text
       --per-doc <PER_DOC>  At most this many hits per document; 0 for no cap [default: 3]
