@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.3](https://github.com/Zebradil/sklad/compare/v0.3.2...v0.3.3) (2026-12-10)
+
+
+### Documentation
+
+* account for unpushed KB backups ([#17](https://github.com/Zebradil/sklad/issues/17)) ([7e97933](https://github.com/Zebradil/sklad/commit/7e97933a458da936b25bf2533e155f87bfdf4c11))
+* describe undocumented sklad options ([#16](https://github.com/Zebradil/sklad/issues/16)) ([a9d0a33](https://github.com/Zebradil/sklad/commit/a9d0a334e44960aaf5dea30b8706a548baa90e37))
+
 ## [0.3.2](https://github.com/Zebradil/sklad/compare/v0.3.1...v0.3.2) (2026-12-09)
 
 
