@@ -34,12 +34,12 @@ jobs:
 
   deny:
     name: Audit dependencies
-    # Runs on GitHub-hosted runners so fork PRs never reach the homelab runner.
-    runs-on: ubuntu-latest
+    # Fork pull requests run on GitHub-hosted runners.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'homelab' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Nix
+        uses: zebradil/nix-ci/.github/actions/setup-nix@f28e0fef23c574c570d8d65d0140e6c1ad524263 # v4.4.2
       - name: Check advisories, bans, licenses, and sources
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
-        with:
-          command: check
+        run: nix develop --no-write-lock-file --command cargo deny --log-level warn --all-features check
