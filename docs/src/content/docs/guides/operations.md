@@ -93,7 +93,7 @@ The interval must lie between 30 and 86400 seconds, default 300; a value outside
 | --- | --- |
 | The token database, `auth_db_path` (default `state/auth.sqlite`) | Bearer tokens and share links. Losing it revokes all of them. Copy it with `sqlite3 auth.sqlite ".backup <target>"` while the server runs. |
 | The deploy key, `state/git-key` | Lets the server push. Keep it with your other private keys. |
-| The knowledge base | A git repository; with `auto_push` its remote already holds every commit. |
+| The knowledge base | Use the remote as a copy of the last successfully pushed commit. Keep a backup of the local checkout if `kb_health` reports unpushed commits. |
 
 The search index lives in memory and is rebuilt on start, so there is nothing to back up for it.
 
