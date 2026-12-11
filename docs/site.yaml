@@ -1,8 +1,16 @@
 # yaml-language-server: $schema=node_modules/@zebradil/docs-kit/schema/site.schema.json
 name: sklad
-tagline: Markdown + git knowledge base engine with a local CLI, a read-only web view, and a remote MCP server. # guessed: README.md:3-5 shortened to fit 160 chars
+tagline: Schema-driven Markdown + Git knowledge base.
+description: "Schema-driven Markdown + Git knowledge base. One vault, three ways in: a local CLI, a web view with ranked search, and a remote MCP server for your agents."
 repo: https://github.com/Zebradil/sklad
-theme: default
+theme: ./src/theme.css
+logo: { light: ./src/assets/mark-on-light.svg, dark: ./src/assets/mark-on-dark.svg }
+art: ./src/assets/hero.html
+head:
+  - { tag: meta, attrs: { property: "og:image", content: "https://zebradil.github.io/sklad/og.png" } }
+  - { tag: meta, attrs: { property: "og:image:width", content: "1280" } }
+  - { tag: meta, attrs: { property: "og:image:height", content: "640" } }
+  - { tag: meta, attrs: { name: "twitter:card", content: "summary_large_image" } }
 
 install:
   - label: Nix
@@ -10,17 +18,20 @@ install:
   - label: Cargo
     code: cargo install --locked --git https://github.com/Zebradil/sklad sklad-cli # guessed: crate not on crates.io (Cargo.toml publish = false); not run
 
+sections:
+  - { file: ./src/landing/ways-in.astro, after: install }
+
 features:
-  - title: Markdown and git stay the source of truth # guessed: condensed from README.md:7-10
-    body: Notes are plain Markdown with YAML frontmatter in a git working tree. Every write is atomic, committed, and checked for concurrent edits.
-  - title: Your own definition of kinds # guessed: condensed from README.md:7-8
-    body: The KB's .kb/framework.toml defines its kinds, fields, checks, and task syntax; sklad validates the vault against it.
-  - title: Search and query from the CLI # guessed: summarized from sklad --help
-    body: Ranked section search, frontmatter filters, the link graph, and open tasks by date, as text or JSON.
-  - title: Remote MCP server # guessed: condensed from README.md:5 and guides/authentication.md
-    body: Exposes the KB to LLM clients over Streamable HTTP, with bearer tokens or OAuth 2.1 for hosted connectors.
-  - title: Read-only web view and share links # guessed: condensed from README.md:4 and guides/web-and-sharing.md
-    body: An optional HTML view of the KB, off by default, plus revocable links that share a single page.
+  - title: Remote MCP server
+    body: Agents search, read and write your vault over Streamable HTTP, with bearer tokens or OAuth 2.1 for hosted connectors. Every write lands as a git commit.
+  - title: Ranked, typo-tolerant search
+    body: Stemmed section search that forgives typos, the same index in the CLI, the web view and over MCP.
+  - title: Markdown and git stay the source of truth
+    body: Plain Markdown with YAML frontmatter in a git working tree. Every write is atomic, committed, and checked for concurrent edits.
+  - title: Your own definition of kinds
+    body: The vault's `.kb/framework.toml` defines its kinds, fields, checks and task syntax; sklad validates the vault against it.
+  - title: Read-only web view and share links
+    body: Browse and search the vault in a browser, off by default, and share a single page by a revocable link.
 
 components:
   items:
