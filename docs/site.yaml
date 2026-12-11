@@ -22,7 +22,7 @@ install:
     code: cargo install --locked --git https://github.com/Zebradil/sklad sklad-cli # guessed: crate not on crates.io (Cargo.toml publish = false); not run
 
 sections:
-  - { file: ./src/landing/ways-in.astro, after: install }
+  - { file: ./src/landing/ways-in.astro, after: hero }
 
 features:
   - title: Remote MCP server
