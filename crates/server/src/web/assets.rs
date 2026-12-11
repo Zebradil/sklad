@@ -90,7 +90,8 @@ static CSS: LazyLock<String> = LazyLock::new(|| {
 
 /// Versioned URL of the stylesheet. The query string changes whenever the CSS
 /// does, which is what lets the response be cached as immutable.
-pub static STYLESHEET_URL: LazyLock<String> = LazyLock::new(|| versioned(STYLESHEET, CSS.as_bytes()));
+pub static STYLESHEET_URL: LazyLock<String> =
+    LazyLock::new(|| versioned(STYLESHEET, CSS.as_bytes()));
 
 /// Versioned URL of the favicon, for the same reason.
 pub static FAVICON_URL: LazyLock<String> = LazyLock::new(|| versioned(FAVICON_NAME, FAVICON));
