@@ -177,6 +177,8 @@ pub const ICON_MENU: PreEscaped<&str> = PreEscaped(
 
 /// The sklad tile mark: shelves drawn as an S, one amber crate. The tile and
 /// the muted crate take their colours from the stylesheet, per theme.
+/// A copy of the shapes in `docs/src/assets/mark-on-light.svg`, the mark's
+/// source.
 const BRAND_MARK: PreEscaped<&str> = PreEscaped(
     r##"<svg class="brand-mark" aria-hidden="true" width="28" height="28" viewBox="0 0 64 64"><rect class="tile" width="64" height="64" rx="14"/><g fill="#F3F1EA"><rect x="14" y="11" width="36" height="5" rx="1"/><rect x="14" y="11" width="5" height="24" rx="1"/><rect x="14" y="30" width="36" height="5" rx="1"/><rect x="45" y="30" width="5" height="24" rx="1"/><rect x="14" y="49" width="36" height="5" rx="1"/><rect x="22" y="20" width="10" height="10" rx="1"/><rect x="32" y="39" width="10" height="10" rx="1"/></g><rect x="34" y="23" width="7" height="7" rx="1" fill="#F0A43A"/><rect class="crate" x="23" y="42" width="7" height="7" rx="1"/></svg>"##,
 );
