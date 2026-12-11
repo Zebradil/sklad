@@ -11,6 +11,7 @@
   --ok-bg: #e3f2e7; --ok-fg: #1f6b37; --ok-dot: #2f9a52;
   --high-bg: #fbe9d9; --high-fg: #8a3d07;
   --mark: #fde68a;
+  --brand-tile: #16191e; --brand-crate: #7d8593;
   --sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -26,6 +27,7 @@
     --ok-bg: #1d2c22; --ok-fg: #9fd8ad; --ok-dot: #6fcf8a;
     --high-bg: #3a2a1a; --high-fg: #f5bd84;
     --mark: #6b5310;
+    --brand-tile: #262b33; --brand-crate: #828a97;
   }
 }
 :root[data-theme=dark] {
@@ -39,6 +41,7 @@
   --ok-bg: #1d2c22; --ok-fg: #9fd8ad; --ok-dot: #6fcf8a;
   --high-bg: #3a2a1a; --high-fg: #f5bd84;
   --mark: #6b5310;
+  --brand-tile: #262b33; --brand-crate: #828a97;
 }
 
 /* --- base ---------------------------------------------------------------- */
@@ -93,8 +96,11 @@ input[type=checkbox] { accent-color: var(--link); margin: 0 0.5rem 0 0; }
 .sidebar a:hover { color: var(--fg); text-decoration: none; }
 .brand { display: flex; align-items: center; gap: 0.6rem; padding: 0.25rem 0.5rem; font-weight: 600; font-size: 0.95rem; }
 .sidebar .brand { color: var(--fg); }
-.brand-mark { width: 1.4rem; height: 1.4rem; border-radius: 6px; background: var(--link); color: var(--bg);
-  display: inline-flex; align-items: center; justify-content: center; font: 600 0.72rem var(--mono); }
+.brand-mark { flex: none; }
+.brand-mark .tile { fill: var(--brand-tile); }
+.brand-mark .crate { fill: var(--brand-crate); }
+.wordmark { font: 600 1.15rem/1 "Space Grotesk", var(--sans); letter-spacing: -0.02em; }
+.brand-sub { margin-left: auto; font-weight: 400; font-size: 0.8rem; color: var(--muted); }
 .sidebar .close { display: none; }
 .search { position: relative; margin: 0; }
 .search svg { position: absolute; left: 0.7rem; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }

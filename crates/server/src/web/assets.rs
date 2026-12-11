@@ -1,4 +1,5 @@
-//! Static assets for both tiers: the stylesheet and the bundled fonts.
+//! Static assets for both tiers: the stylesheet, the bundled fonts and the
+//! favicon.
 //!
 //! Served under `/s/assets/` rather than a top-level prefix so that whatever
 //! edge rule already lets share recipients reach `/s/<id>` lets them fetch the
@@ -20,6 +21,11 @@ const STYLE: &str = include_str!("style.css");
 /// Name of the stylesheet under `/s/assets/`.
 const STYLESHEET: &str = "kb.css";
 
+const FAVICON: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/favicon.svg"));
+
+/// Name of the favicon under `/s/assets/`.
+const FAVICON_NAME: &str = "favicon.svg";
+
 macro_rules! font {
     ($name:literal) => {
         (
@@ -31,7 +37,7 @@ macro_rules! font {
 
 /// Fonts by file name. Subsetting follows Google Fonts: a browser downloads a
 /// file only when the page holds a character inside its `unicode-range`.
-const FONTS: [(&str, &[u8]); 9] = [
+const FONTS: [(&str, &[u8]); 10] = [
     font!("geist-latin-wght-normal.woff2"),
     font!("geist-latin-wght-italic.woff2"),
     font!("geist-latin-ext-wght-normal.woff2"),
@@ -41,6 +47,7 @@ const FONTS: [(&str, &[u8]); 9] = [
     font!("geist-mono-latin-wght-normal.woff2"),
     font!("geist-mono-latin-ext-wght-normal.woff2"),
     font!("geist-mono-cyrillic-wght-normal.woff2"),
+    font!("space-grotesk-latin-wght-normal.woff2"),
 ];
 
 const LATIN: &str = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,\
@@ -54,17 +61,20 @@ const CYRILLIC: &str = "U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116";
 /// highlighting colours. Built once per process.
 static CSS: LazyLock<String> = LazyLock::new(|| {
     let mut css = String::new();
-    let faces = [
-        ("Geist", "geist", "normal"),
-        ("Geist", "geist", "italic"),
-        ("Geist Mono", "geist-mono", "normal"),
+    let all = [
+        ("latin", LATIN),
+        ("latin-ext", LATIN_EXT),
+        ("cyrillic", CYRILLIC),
     ];
-    for (family, stem, style) in faces {
-        for (subset, range) in [
-            ("latin", LATIN),
-            ("latin-ext", LATIN_EXT),
-            ("cyrillic", CYRILLIC),
-        ] {
+    // Space Grotesk sets only the "sklad" wordmark, which is Latin.
+    let faces = [
+        ("Geist", "geist", "normal", &all[..]),
+        ("Geist", "geist", "italic", &all[..]),
+        ("Geist Mono", "geist-mono", "normal", &all[..]),
+        ("Space Grotesk", "space-grotesk", "normal", &all[..1]),
+    ];
+    for (family, stem, style, subsets) in faces {
+        for &(subset, range) in subsets {
             let _ = writeln!(
                 css,
                 "@font-face {{ font-family: \"{family}\"; font-style: {style}; font-weight: 100 900; \
@@ -80,16 +90,23 @@ static CSS: LazyLock<String> = LazyLock::new(|| {
 
 /// Versioned URL of the stylesheet. The query string changes whenever the CSS
 /// does, which is what lets the response be cached as immutable.
-pub static STYLESHEET_URL: LazyLock<String> = LazyLock::new(|| {
-    let digest = Sha256::digest(CSS.as_bytes());
+pub static STYLESHEET_URL: LazyLock<String> = LazyLock::new(|| versioned(STYLESHEET, CSS.as_bytes()));
+
+/// Versioned URL of the favicon, for the same reason.
+pub static FAVICON_URL: LazyLock<String> = LazyLock::new(|| versioned(FAVICON_NAME, FAVICON));
+
+fn versioned(name: &str, body: &[u8]) -> String {
+    let digest = Sha256::digest(body);
     let version: String = digest[..6].iter().map(|b| format!("{b:02x}")).collect();
-    format!("/s/assets/{STYLESHEET}?v={version}")
-});
+    format!("/s/assets/{name}?v={version}")
+}
 
 /// `GET /s/assets/<name>`. An unknown name is a plain 404.
 pub async fn asset(AxumPath(name): AxumPath<String>) -> Response {
     let (content_type, body): (&str, &'static [u8]) = if name == STYLESHEET {
         ("text/css; charset=utf-8", CSS.as_bytes())
+    } else if name == FAVICON_NAME {
+        ("image/svg+xml", FAVICON)
     } else if let Some((_, bytes)) = FONTS.iter().find(|(file, _)| *file == name) {
         ("font/woff2", *bytes)
     } else {
@@ -99,8 +116,8 @@ pub async fn asset(AxumPath(name): AxumPath<String>) -> Response {
         StatusCode::OK,
         [
             ("content-type", content_type),
-            // Fonts never change under a name; the stylesheet's URL carries
-            // its content hash.
+            // Fonts never change under a name; the stylesheet's and the
+            // favicon's URLs carry their content hash.
             ("cache-control", "public, max-age=31536000, immutable"),
         ],
         body,
@@ -124,7 +141,8 @@ mod tests {
     }
 
     #[test]
-    fn stylesheet_url_is_versioned() {
+    fn stylesheet_and_favicon_urls_are_versioned() {
         assert!(STYLESHEET_URL.starts_with("/s/assets/kb.css?v="));
+        assert!(FAVICON_URL.starts_with("/s/assets/favicon.svg?v="));
     }
 }
