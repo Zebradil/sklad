@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=node_modules/@zebradil/docs-kit/schema/site.schema.json
 name: sklad
-tagline: Schema-driven Markdown + Git knowledge base.
-description: "Schema-driven Markdown + Git knowledge base. One vault, three ways in: a local CLI, a web view with ranked search, and a remote MCP server for your agents."
+tagline: &tagline Schema-driven Markdown + Git knowledge base.
+subtitle: *tagline
+description: "One vault, three ways in: a local CLI, a web view with ranked search, and a remote MCP server for your agents."
 repo: https://github.com/Zebradil/sklad
 theme: ./src/theme.css
 logo: { light: ./src/assets/mark-on-light.svg, dark: ./src/assets/mark-on-dark.svg }
@@ -27,7 +28,7 @@ features:
   - title: Remote MCP server
     body: Agents search, read and write your vault over Streamable HTTP, with bearer tokens or OAuth 2.1 for hosted connectors. Every write lands as a git commit.
   - title: Ranked, typo-tolerant search
-    body: Stemmed section search that forgives typos, the same index in the CLI, the web view and over MCP.
+    body: Stemmed section search that forgives typos, the same search engine in the CLI, the web view and over MCP.
   - title: Markdown and git stay the source of truth
     body: Plain Markdown with YAML frontmatter in a git working tree. Every write is atomic, committed, and checked for concurrent edits.
   - title: Your own definition of kinds
