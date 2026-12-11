@@ -67,17 +67,24 @@ static CSS: LazyLock<String> = LazyLock::new(|| {
         ("cyrillic", CYRILLIC),
     ];
     // Space Grotesk sets only the "sklad" wordmark, which is Latin.
+    // Weight ranges are the variable fonts' own axes.
     let faces = [
-        ("Geist", "geist", "normal", &all[..]),
-        ("Geist", "geist", "italic", &all[..]),
-        ("Geist Mono", "geist-mono", "normal", &all[..]),
-        ("Space Grotesk", "space-grotesk", "normal", &all[..1]),
+        ("Geist", "geist", "normal", "100 900", &all[..]),
+        ("Geist", "geist", "italic", "100 900", &all[..]),
+        ("Geist Mono", "geist-mono", "normal", "100 900", &all[..]),
+        (
+            "Space Grotesk",
+            "space-grotesk",
+            "normal",
+            "300 700",
+            &all[..1],
+        ),
     ];
-    for (family, stem, style, subsets) in faces {
+    for (family, stem, style, weight, subsets) in faces {
         for &(subset, range) in subsets {
             let _ = writeln!(
                 css,
-                "@font-face {{ font-family: \"{family}\"; font-style: {style}; font-weight: 100 900; \
+                "@font-face {{ font-family: \"{family}\"; font-style: {style}; font-weight: {weight}; \
                  font-display: swap; src: url(/s/assets/{stem}-{subset}-wght-{style}.woff2) format(\"woff2\"); \
                  unicode-range: {range}; }}"
             );

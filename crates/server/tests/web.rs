@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use reqwest::{Client, Response, StatusCode};
+use sha2::Digest;
 use sklad_auth::{ShareStore, TokenStore};
 use sklad_server::auth_layer::AuthLayer;
 use sklad_server::router::RouterParts;
@@ -168,16 +169,17 @@ fn location(resp: &Response) -> String {
 
 /// Strip the volatile parts of a rendered page so a snapshot asserts
 /// structure, not the ephemeral port the test happened to bind, the day it
-/// ran (every relative date sits in a `<time>`), or the stylesheet's hash.
+/// ran (every relative date sits in a `<time>`), or the stylesheet's and the
+/// favicon's hashes.
 fn mask(html: &str, base: &str) -> String {
     let time = regex::Regex::new(r#"<time([^>]*?) datetime="[^"]*">[^<]*</time>"#).unwrap();
     // Stale-group ages are counted from the real today, so they grow daily.
     let age = regex::Regex::new(r#"<span class="age">[^<]*</span>"#).unwrap();
-    let version = regex::Regex::new(r"kb\.css\?v=[0-9a-f]+").unwrap();
+    let version = regex::Regex::new(r"(kb\.css|favicon\.svg)\?v=[0-9a-f]+").unwrap();
     let html = html.replace(base, "http://[server]");
     let html = time.replace_all(&html, "<time$1>[time]</time>");
     let html = age.replace_all(&html, r#"<span class="age">[age]</span>"#);
-    version.replace_all(&html, "kb.css?v=[hash]").into_owned()
+    version.replace_all(&html, "$1?v=[hash]").into_owned()
 }
 
 // --- owner tier -----------------------------------------------------------
@@ -459,6 +461,26 @@ async fn assets_are_served_with_long_lived_caching() {
     let css = css.text().await.unwrap();
     assert!(css.contains("@font-face"), "{css}");
     assert!(css.contains(".hl-"), "highlighting colours missing");
+
+    let href = body
+        .split(r#"<link rel="icon" href=""#)
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("page links its favicon")
+        .to_owned();
+    let version = href
+        .strip_prefix("/s/assets/favicon.svg?v=")
+        .expect("favicon URL is versioned")
+        .to_owned();
+    let icon = server.get(&href).await;
+    assert_eq!(icon.status(), StatusCode::OK);
+    assert_eq!(icon.headers()["content-type"], "image/svg+xml");
+    let icon = icon.bytes().await.unwrap();
+    let digest = hex::encode(sha2::Sha256::digest(&icon));
+    assert!(
+        digest.starts_with(&version),
+        "{version} is not the hash of the served favicon"
+    );
 
     let font = server.get("/s/assets/geist-latin-wght-normal.woff2").await;
     assert_eq!(font.status(), StatusCode::OK);

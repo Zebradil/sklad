@@ -293,6 +293,11 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .xref { border-bottom: 1px dotted var(--faint); cursor: help; }
 
 /* --- narrow screens ------------------------------------------------------ */
+/* The top bar needs about 19em with the subtitle; em here follows the browser's
+   font size setting, so larger text drops it sooner. */
+@media (max-width: 22em) {
+  .topbar .brand-sub { display: none; }
+}
 @media (max-width: 72rem) {
   .page, :root[data-wide] .page { grid-template-columns: minmax(0, 1fr); }
   .toc { display: none; }
