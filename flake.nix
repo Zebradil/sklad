@@ -39,15 +39,15 @@
           craneLib = (crane.mkLib pkgs).overrideToolchain (
             p: p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml
           );
-          # Cargo sources, plus the web UI's stylesheet, script, and fonts,
-          # which the server embeds with include_str!/include_bytes!.
+          # Cargo sources, plus the web UI's stylesheet, script, fonts, and
+          # favicon, which the server embeds with include_str!/include_bytes!.
           src = pkgs.lib.cleanSourceWith {
             src = ./.;
             name = "source";
             filter =
               path: type:
               craneLib.filterCargoSources path type
-              || builtins.match ".*/crates/server/(src/web/[^/]+\\.(css|js)|assets/fonts/[^/]+\\.woff2)" path != null;
+              || builtins.match ".*/crates/server/(src/web/[^/]+\\.(css|js)|assets/(fonts/[^/]+\\.woff2|favicon\\.svg))" path != null;
           };
           # The whole workspace builds and tests from this: crates embed and
           # read non-Rust files (test fixtures), and a server test checks the

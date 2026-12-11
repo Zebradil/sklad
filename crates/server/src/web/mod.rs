@@ -38,7 +38,7 @@ use sklad_retrieval::{Direction, InLink, SearchQuery};
 use sklad_storage::fs::Root;
 use sklad_storage::kb::{Kb, Snapshot};
 
-use assets::STYLESHEET_URL;
+use assets::{FAVICON_URL, STYLESHEET_URL};
 use home::{Home, OpenTask};
 use nav::{Entry, ICON_MENU, brand, folder_label, search_form, sidebar};
 use render::{Tier, first_heading, render, url_path_of, without_first_heading};
@@ -556,6 +556,7 @@ fn head(title: &str) -> Markup {
             // URLs must not put the note into an index.
             meta name="robots" content="noindex, nofollow";
             title { (title) }
+            link rel="icon" href=(FAVICON_URL.as_str()) type="image/svg+xml";
             link rel="stylesheet" href=(STYLESHEET_URL.as_str());
             // Before first paint, so a stored choice never flashes the
             // other theme.
