@@ -16,7 +16,9 @@ head:
   - { tag: meta, attrs: { name: "twitter:card", content: "summary_large_image" } }
 
 install:
-  - label: Nix
+  - label: Nix (run)
+    code: nix run github:Zebradil/sklad -- --help # guessed: flake.nix exports packages.default = sklad (pname sklad); not run
+  - label: Nix (profile)
     code: nix profile install github:Zebradil/sklad # guessed: flake.nix exports packages.default = sklad; not run
   - label: Cargo
     code: cargo install --locked --git https://github.com/Zebradil/sklad sklad-cli # guessed: crate not on crates.io (Cargo.toml publish = false); not run
