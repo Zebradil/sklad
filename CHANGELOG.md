@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.4](https://github.com/Zebradil/sklad/compare/v0.3.3...v0.3.4) (2026-12-11)
+
+
+### Features
+
+* **web:** sklad mark, wordmark and favicon ([#20](https://github.com/Zebradil/sklad/issues/20)) ([2eaa328](https://github.com/Zebradil/sklad/commit/2eaa32894f8672eeb91b5f2535af468772624a0a))
+
+
+### Documentation
+
+* apply the sklad brand to the docs site ([#19](https://github.com/Zebradil/sklad/issues/19)) ([882a235](https://github.com/Zebradil/sklad/commit/882a235e562bcf42cea459a1d3288ef371472707))
+* show nix run as the default install tab ([#22](https://github.com/Zebradil/sklad/issues/22)) ([9d36bcf](https://github.com/Zebradil/sklad/commit/9d36bcfe81125c4484e49e3ea59eb2ef6751a474))
+
 ## [0.3.3](https://github.com/Zebradil/sklad/compare/v0.3.2...v0.3.3) (2026-12-10)
 
 
