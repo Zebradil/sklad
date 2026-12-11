@@ -5,6 +5,8 @@ description: "Schema-driven Markdown + Git knowledge base. One vault, three ways
 repo: https://github.com/Zebradil/sklad
 theme: ./src/theme.css
 logo: { light: ./src/assets/mark-on-light.svg, dark: ./src/assets/mark-on-dark.svg }
+icon: ./src/assets/icon.svg
+footer: sklad · MIT licensed
 art: ./src/assets/hero.html
 head:
   - { tag: meta, attrs: { property: "og:image", content: "https://zebradil.github.io/sklad/og.png" } }
