@@ -125,7 +125,7 @@ async fn search_page(
         .settings
         .archive
         .iter()
-        .map(|a| format!("{}/**", globset::escape(a)))
+        .map(|a| format!("{a}/**"))
         .collect();
     let run = |filter| {
         s.index.search(&SearchQuery {

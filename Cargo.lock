@@ -3193,7 +3193,6 @@ dependencies = [
  "dialoguer",
  "figment",
  "git2",
- "globset",
  "hex",
  "insta",
  "jiff",

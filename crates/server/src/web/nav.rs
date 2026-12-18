@@ -198,6 +198,9 @@ pub fn brand() -> Markup {
 /// are not notes): one section per kind, in definition order, then the
 /// archive.
 pub fn sidebar(fw: &Framework, entries: &[Entry], current: &str) -> Markup {
+    // The vault path itself: once `.md` is gone, `projects/finished.md`
+    // reads like the folder `projects/finished/`.
+    let in_archive = fw.archive_prefix().is_some_and(|p| current.starts_with(p));
     let current = current.strip_suffix(".md").unwrap_or(current);
     let current = current.strip_suffix("/index").unwrap_or(current);
     let sections: Vec<(&str, bool, Node)> = fw
@@ -227,8 +230,12 @@ pub fn sidebar(fw: &Framework, entries: &[Entry], current: &str) -> Markup {
     });
     let sections = sections
         .iter()
-        .flat_map(|(label, open, root)| root.children.values().map(move |s| (*label, *open, s)))
-        .chain(archive.map(|s| ("Archive", false, s)));
+        .flat_map(|(label, open, root)| {
+            root.children
+                .values()
+                .map(move |s| (*label, *open || s.contains(current), s))
+        })
+        .chain(archive.map(|s| ("Archive", in_archive, s)));
 
     html! {
         nav #nav ."sidebar" aria-label="Knowledge base" {
@@ -239,7 +246,7 @@ pub fn sidebar(fw: &Framework, entries: &[Entry], current: &str) -> Markup {
             (brand())
             (search_form("", true))
             @for (label, open, section) in sections {
-                details ."section" open[open || section.contains(current)] {
+                details ."section" open[open] {
                     summary {
                         // A section folder's own `index.md` links from its label.
                         @match section.link {
@@ -489,6 +496,9 @@ mod tests {
         let open = r#"<details class="section" open><summary><span>Archive</span>"#;
 
         let html = sidebar(&fw, &entries, "projects/live.md").into_string();
+        assert!(html.contains(closed), "{html}");
+        // A live file named like the prefix folder is not archived.
+        let html = sidebar(&fw, &entries, "projects/finished.md").into_string();
         assert!(html.contains(closed), "{html}");
         let html = sidebar(&fw, &entries, "projects/finished/old.md").into_string();
         assert!(html.contains(open), "{html}");

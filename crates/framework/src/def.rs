@@ -594,6 +594,8 @@ pub(crate) fn tests_ctx() -> Ctx<'static> {
     Ctx::new("")
 }
 
+const GLOB_CHARS: [char; 7] = ['*', '?', '[', ']', '{', '}', '\\'];
+
 pub(crate) fn glob(pattern: &str) -> Result<Glob, globset::Error> {
     GlobBuilder::new(pattern).literal_separator(true).build()
 }
@@ -742,6 +744,17 @@ fn compile(
             "archive prefix",
             a.prefix.trim_end_matches('/'),
         );
+        // Filters splice the prefix into globs; a literal folder name keeps
+        // every such glob correct without escaping (`\` escapes on Unix only).
+        if a.prefix.contains(GLOB_CHARS) {
+            ctx.error(
+                &["archive", "prefix"],
+                format!(
+                    "archive prefix `{}` must not contain glob characters (`*?[]{{}}\\`)",
+                    a.prefix
+                ),
+            );
+        }
     }
     if let Some(c) = &raw.conventions {
         ctx.rel_path(
@@ -1216,6 +1229,18 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(err.errors[0].line, Some(4), "{err}");
         assert!(err.errors[0].message.contains("labl"), "{err}");
+    }
+
+    #[test]
+    fn archive_prefix_must_be_literal() {
+        for prefix in ["old[1]/", "old\\\\1/", "a*/"] {
+            let err =
+                load(&format!("version = 1\n[archive]\nprefix = \"{prefix}\"\n")).unwrap_err();
+            assert!(
+                err.errors[0].message.contains("glob characters"),
+                "{prefix}: {err}"
+            );
+        }
     }
 
     #[test]
