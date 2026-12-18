@@ -137,7 +137,7 @@ For a directory unit, `[kinds.<name>.members]` describes the other files in the 
 | Table | Keys |
 | --- | --- |
 | `[vault]` | `docs`: globs for prose files (README, agent guides) whose links are checked but which belong to no kind. `templates`: the templates directory, default `.kb/templates`. `exclude`: paths no component ever reads, such as private directories. |
-| `[archive]` | `prefix`: a directory that mirrors the kind layout for finished units, such as `archive/`. `done_outside`: the severity of `place.done_outside`, a unit in a done state left outside the archive; default `info`. |
+| `[archive]` | `prefix`: a directory that mirrors the kind layout for finished units, such as `archive/`. It must be a literal path: glob characters (`*?[]{}`) and `\` are an error. `done_outside`: the severity of `place.done_outside`, a unit in a done state left outside the archive; default `info`. |
 | `[conventions]` | `agents_file`: the file that holds the generated conventions block. `mcp_include`: hand-written headings from that file that the MCP server also serves. |
 | `[policy]` | The scan for secrets and personal data: `include` (globs `sklad check` scans), `allowlist`, and `severity` per category (`secret`, `phone_number`, `email_address`, `physical_address`), each `warn` or `block`. Server writes are scanned whatever their path. |
 | `[check]` | `severity`: per-rule overrides, `info`, `warn`, or `error`, keyed by rule name. An unknown rule name is an error. |

@@ -195,8 +195,12 @@ pub fn brand() -> Markup {
 }
 
 /// The sidebar for a page at `current` (a vault path, or `""` on pages that
-/// are not notes): one section per kind, in definition order.
+/// are not notes): one section per kind, in definition order, then the
+/// archive.
 pub fn sidebar(fw: &Framework, entries: &[Entry], current: &str) -> Markup {
+    // The vault path itself: once `.md` is gone, `projects/finished.md`
+    // reads like the folder `projects/finished/`.
+    let in_archive = fw.archive_prefix().is_some_and(|p| current.starts_with(p));
     let current = current.strip_suffix(".md").unwrap_or(current);
     let current = current.strip_suffix("/index").unwrap_or(current);
     let sections: Vec<(&str, bool, Node)> = fw
@@ -213,6 +217,25 @@ pub fn sidebar(fw: &Framework, entries: &[Entry], current: &str) -> Markup {
             (kind.label.as_str(), kind.nav.open, root)
         })
         .collect();
+    let mut archived = Node::default();
+    for entry in entries.iter().filter(|e| e.archived) {
+        archived.insert(entry);
+    }
+    // The prefix may be nested (`projects/finished/`): the section is the
+    // prefix's own node, not its first segment.
+    let archive = fw.archive_prefix().and_then(|p| {
+        p.trim_end_matches('/')
+            .split('/')
+            .try_fold(&archived, |node, part| node.children.get(part))
+    });
+    let sections = sections
+        .iter()
+        .flat_map(|(label, open, root)| {
+            root.children
+                .values()
+                .map(move |s| (*label, *open || s.contains(current), s))
+        })
+        .chain(archive.map(|s| ("Archive", in_archive, s)));
 
     html! {
         nav #nav ."sidebar" aria-label="Knowledge base" {
@@ -222,12 +245,17 @@ pub fn sidebar(fw: &Framework, entries: &[Entry], current: &str) -> Markup {
             a ."close" href="#_" aria-label="Close menu" { (ICON_CLOSE) }
             (brand())
             (search_form("", true))
-            @for (label, open, root) in &sections {
-                @for section in root.children.values() {
-                    details ."section" open[*open || section.contains(current)] {
-                        summary { span { (label) } span ."n" { (section.count()) } }
-                        (children(fw, section, current, dated(fw, section), "tree"))
+            @for (label, open, section) in sections {
+                details ."section" open[open] {
+                    summary {
+                        // A section folder's own `index.md` links from its label.
+                        @match section.link {
+                            Some(entry) => a href=(url_path_of(&entry.path)) { (label) },
+                            None => span { (label) },
+                        }
+                        span ."n" { (section.count()) }
                     }
+                    (children(fw, section, current, dated(fw, section), "tree"))
                 }
             }
             a ."side-link" href="/links" { (super::ICON_LINK) "Shared links" }
@@ -409,12 +437,70 @@ mod tests {
     }
 
     #[test]
-    fn unclassified_and_archived_notes_stay_out_of_the_tree() {
+    fn unclassified_notes_stay_out_and_archived_ones_get_their_own_section() {
         let mut archived = entry("archive/projects/old.md", "Old");
         archived.archived = true;
         let entries = [entry("README.md", "Readme"), archived];
-        let html = sidebar(&test_framework(), &entries, "").into_string();
+        let fw = test_framework();
+        let html = sidebar(&fw, &entries, "").into_string();
         assert!(!html.contains("Readme"), "{html}");
-        assert!(!html.contains("Old"), "{html}");
+        assert!(!html.contains("<summary><span>Projects"), "{html}");
+        assert!(html.contains("<summary><span>Archive</span>"), "{html}");
+        assert!(html.contains(r#"href="/archive/projects/old""#), "{html}");
+        assert!(!html.contains("<details class=\"section\" open"), "{html}");
+        // Opened when the current page is archived.
+        let html = sidebar(&fw, &entries, "archive/projects/old.md").into_string();
+        assert!(html.contains("<details class=\"section\" open"), "{html}");
+    }
+
+    #[test]
+    fn the_archive_root_note_links_from_the_section_label() {
+        let mut root = entry("archive/index.md", "Archive home");
+        root.archived = true;
+        let mut old = entry("archive/projects/old.md", "Old");
+        old.archived = true;
+        let html = sidebar(&test_framework(), &[root, old], "").into_string();
+        assert!(
+            html.contains(r#"<summary><a href="/archive">Archive</a>"#),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn a_nested_archive_prefix_opens_only_for_archived_pages() {
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/know-mini/.kb");
+        let vault = tempfile::tempdir().unwrap();
+        let kb = vault.path().join(".kb");
+        std::fs::create_dir_all(kb.join("templates")).unwrap();
+        for t in std::fs::read_dir(fixture.join("templates")).unwrap() {
+            let t = t.unwrap().path();
+            std::fs::copy(&t, kb.join("templates").join(t.file_name().unwrap())).unwrap();
+        }
+        let toml = std::fs::read_to_string(fixture.join("framework.toml")).unwrap();
+        let toml = toml.replace(r#"prefix = "archive/""#, r#"prefix = "projects/finished/""#);
+        std::fs::write(kb.join("framework.toml"), toml).unwrap();
+        let fw = Framework::load(vault.path()).unwrap();
+
+        let live = Entry {
+            kind: "project".to_owned(),
+            ..entry("projects/live.md", "Live")
+        };
+        let old = Entry {
+            kind: "project".to_owned(),
+            archived: true,
+            ..entry("projects/finished/old.md", "Old")
+        };
+        let entries = [live, old];
+        let closed = r#"<details class="section"><summary><span>Archive</span>"#;
+        let open = r#"<details class="section" open><summary><span>Archive</span>"#;
+
+        let html = sidebar(&fw, &entries, "projects/live.md").into_string();
+        assert!(html.contains(closed), "{html}");
+        // A live file named like the prefix folder is not archived.
+        let html = sidebar(&fw, &entries, "projects/finished.md").into_string();
+        assert!(html.contains(closed), "{html}");
+        let html = sidebar(&fw, &entries, "projects/finished/old.md").into_string();
+        assert!(html.contains(open), "{html}");
     }
 }
