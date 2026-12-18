@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.5](https://github.com/Zebradil/sklad/compare/v0.3.4...v0.3.5) (2026-12-18)
+
+
+### Features
+
+* **web:** show archived notes in search and the sidebar ([#25](https://github.com/Zebradil/sklad/issues/25)) ([42b9704](https://github.com/Zebradil/sklad/commit/42b97041bacccd2e1f9f4f90ae29f4a75afa7f92))
+
 ## [0.3.4](https://github.com/Zebradil/sklad/compare/v0.3.3...v0.3.4) (2026-12-11)
 
 
