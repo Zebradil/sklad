@@ -214,10 +214,21 @@ pub fn sidebar(fw: &Framework, entries: &[Entry], current: &str) -> Markup {
             (kind.label.as_str(), kind.nav.open, root)
         })
         .collect();
-    let mut archive = Node::default();
+    let mut archived = Node::default();
     for entry in entries.iter().filter(|e| e.archived) {
-        archive.insert(entry);
+        archived.insert(entry);
     }
+    // The prefix may be nested (`projects/finished/`): the section is the
+    // prefix's own node, not its first segment.
+    let archive = fw.archive_prefix().and_then(|p| {
+        p.trim_end_matches('/')
+            .split('/')
+            .try_fold(&archived, |node, part| node.children.get(part))
+    });
+    let sections = sections
+        .iter()
+        .flat_map(|(label, open, root)| root.children.values().map(move |s| (*label, *open, s)))
+        .chain(archive.map(|s| ("Archive", false, s)));
 
     html! {
         nav #nav ."sidebar" aria-label="Knowledge base" {
@@ -227,17 +238,16 @@ pub fn sidebar(fw: &Framework, entries: &[Entry], current: &str) -> Markup {
             a ."close" href="#_" aria-label="Close menu" { (ICON_CLOSE) }
             (brand())
             (search_form("", true))
-            @for (label, open, root) in &sections {
-                @for section in root.children.values() {
-                    details ."section" open[*open || section.contains(current)] {
-                        summary { span { (label) } span ."n" { (section.count()) } }
-                        (children(fw, section, current, dated(fw, section), "tree"))
+            @for (label, open, section) in sections {
+                details ."section" open[open || section.contains(current)] {
+                    summary {
+                        // A section folder's own `index.md` links from its label.
+                        @match section.link {
+                            Some(entry) => a href=(url_path_of(&entry.path)) { (label) },
+                            None => span { (label) },
+                        }
+                        span ."n" { (section.count()) }
                     }
-                }
-            }
-            @for section in archive.children.values() {
-                details ."section" open[section.contains(current)] {
-                    summary { span { "Archive" } span ."n" { (section.count()) } }
                     (children(fw, section, current, dated(fw, section), "tree"))
                 }
             }
@@ -434,5 +444,53 @@ mod tests {
         // Opened when the current page is archived.
         let html = sidebar(&fw, &entries, "archive/projects/old.md").into_string();
         assert!(html.contains("<details class=\"section\" open"), "{html}");
+    }
+
+    #[test]
+    fn the_archive_root_note_links_from_the_section_label() {
+        let mut root = entry("archive/index.md", "Archive home");
+        root.archived = true;
+        let mut old = entry("archive/projects/old.md", "Old");
+        old.archived = true;
+        let html = sidebar(&test_framework(), &[root, old], "").into_string();
+        assert!(
+            html.contains(r#"<summary><a href="/archive">Archive</a>"#),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn a_nested_archive_prefix_opens_only_for_archived_pages() {
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/know-mini/.kb");
+        let vault = tempfile::tempdir().unwrap();
+        let kb = vault.path().join(".kb");
+        std::fs::create_dir_all(kb.join("templates")).unwrap();
+        for t in std::fs::read_dir(fixture.join("templates")).unwrap() {
+            let t = t.unwrap().path();
+            std::fs::copy(&t, kb.join("templates").join(t.file_name().unwrap())).unwrap();
+        }
+        let toml = std::fs::read_to_string(fixture.join("framework.toml")).unwrap();
+        let toml = toml.replace(r#"prefix = "archive/""#, r#"prefix = "projects/finished/""#);
+        std::fs::write(kb.join("framework.toml"), toml).unwrap();
+        let fw = Framework::load(vault.path()).unwrap();
+
+        let live = Entry {
+            kind: "project".to_owned(),
+            ..entry("projects/live.md", "Live")
+        };
+        let old = Entry {
+            kind: "project".to_owned(),
+            archived: true,
+            ..entry("projects/finished/old.md", "Old")
+        };
+        let entries = [live, old];
+        let closed = r#"<details class="section"><summary><span>Archive</span>"#;
+        let open = r#"<details class="section" open><summary><span>Archive</span>"#;
+
+        let html = sidebar(&fw, &entries, "projects/live.md").into_string();
+        assert!(html.contains(closed), "{html}");
+        let html = sidebar(&fw, &entries, "projects/finished/old.md").into_string();
+        assert!(html.contains(open), "{html}");
     }
 }

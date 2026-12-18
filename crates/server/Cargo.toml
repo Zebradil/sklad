@@ -15,6 +15,7 @@ sklad-domain = { workspace = true }
 sklad-core = { workspace = true }
 sklad-framework = { workspace = true }
 sklad-retrieval = { workspace = true }
+globset = { workspace = true }
 sklad-storage = { workspace = true }
 sklad-tools = { workspace = true }
 clap = { workspace = true }
