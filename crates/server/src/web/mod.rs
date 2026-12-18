@@ -119,29 +119,42 @@ async fn search_page(
     let s = state.kb.snapshot();
     let entries = entries(&s);
     let query = params.q.trim();
-    // Archived notes stay out of search, as before the redesign; they are
-    // still pages.
-    let filter = sklad_core::Filter {
-        not_path: s
-            .settings
-            .archive
-            .iter()
-            .map(|a| format!("{a}/**"))
-            .collect(),
-        ..Default::default()
+    // Archived notes are listed after the live ones, so old work is found
+    // without crowding out current work.
+    let archive: Vec<String> = s
+        .settings
+        .archive
+        .iter()
+        .map(|a| format!("{a}/**"))
+        .collect();
+    let run = |filter| {
+        s.index.search(&SearchQuery {
+            text: query.to_owned(),
+            filter,
+            limit: SEARCH_LIMIT,
+            ..SearchQuery::default()
+        })
     };
-    let hits = match s.index.search(&SearchQuery {
-        text: query.to_owned(),
-        filter,
-        limit: SEARCH_LIMIT,
-        ..SearchQuery::default()
-    }) {
-        Ok(hits) => hits,
-        Err(err) => {
+    let live = run(sklad_core::Filter {
+        not_path: archive.clone(),
+        ..Default::default()
+    });
+    let archived = if archive.is_empty() {
+        Ok(Vec::new())
+    } else {
+        run(sklad_core::Filter {
+            path: archive,
+            ..Default::default()
+        })
+    };
+    let (hits, archived) = match (live, archived) {
+        (Ok(live), Ok(archived)) => (live, archived),
+        (Err(err), _) | (_, Err(err)) => {
             tracing::error!(%err, "web: search failed");
             return internal_error();
         }
     };
+    let total = hits.len() + archived.len();
 
     let body = html! {
         div ."wrap narrow search-page" {
@@ -149,22 +162,15 @@ async fn search_page(
             (search_form(query, false))
             @if !query.is_empty() {
                 p ."eyebrow" {
-                    @if hits.is_empty() { "No matches." } @else {
-                        (hits.len()) (if hits.len() == 1 { " result" } else { " results" })
+                    @if total == 0 { "No matches." } @else {
+                        (total) (if total == 1 { " result" } else { " results" })
                     }
                 }
             }
-            ul ."results" {
-                @for hit in &hits {
-                    li {
-                        a href={ (url_path_of(&hit.path)) @if let Some(a) = &hit.anchor { "#" (a) } } {
-                            (hit.title)
-                            @for h in &hit.heading { " › " (h) }
-                        }
-                        span ."path" { (hit.path) ":" (hit.lines.0) "–" (hit.lines.1) }
-                        p { (hit.snippet) }
-                    }
-                }
+            (search_results(&hits))
+            @if !archived.is_empty() {
+                h2 { "Archived" }
+                (search_results(&archived))
             }
         }
     };
@@ -174,6 +180,23 @@ async fn search_page(
         body,
         sidebar(&s.framework, &entries, ""),
     ))
+}
+
+fn search_results(hits: &[sklad_retrieval::SectionHit]) -> Markup {
+    html! {
+        ul ."results" {
+            @for hit in hits {
+                li {
+                    a href={ (url_path_of(&hit.path)) @if let Some(a) = &hit.anchor { "#" (a) } } {
+                        (hit.title)
+                        @for h in &hit.heading { " › " (h) }
+                    }
+                    span ."path" { (hit.path) ":" (hit.lines.0) "–" (hit.lines.1) }
+                    p { (hit.snippet) }
+                }
+            }
+        }
+    }
 }
 
 /// Notes with fewer headings than this get no "On this page" outline.

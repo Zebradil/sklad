@@ -264,10 +264,16 @@ async fn search_lists_matching_notes_with_escaped_snippets() {
 }
 
 #[tokio::test]
-async fn search_leaves_archived_notes_out() {
+async fn search_lists_archived_notes_after_live_ones() {
     let server = spawn().await;
     let body = server.get("/search?q=zeppelin").await.text().await.unwrap();
-    assert!(body.contains("No matches."), "{body}");
+    assert!(!body.contains("No matches."), "{body}");
+    let (live, archived) = body.split_once("<h2>Archived</h2>").expect(&body);
+    assert!(!live.contains("retired-effort"), "{body}");
+    assert!(
+        archived.contains(r#"href="/archive/projects/retired-effort""#),
+        "{body}"
+    );
     // The page itself still renders.
     let resp = server.get("/archive/projects/retired-effort").await;
     assert_eq!(resp.status(), StatusCode::OK);

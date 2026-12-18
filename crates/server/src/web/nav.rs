@@ -195,7 +195,8 @@ pub fn brand() -> Markup {
 }
 
 /// The sidebar for a page at `current` (a vault path, or `""` on pages that
-/// are not notes): one section per kind, in definition order.
+/// are not notes): one section per kind, in definition order, then the
+/// archive.
 pub fn sidebar(fw: &Framework, entries: &[Entry], current: &str) -> Markup {
     let current = current.strip_suffix(".md").unwrap_or(current);
     let current = current.strip_suffix("/index").unwrap_or(current);
@@ -213,6 +214,10 @@ pub fn sidebar(fw: &Framework, entries: &[Entry], current: &str) -> Markup {
             (kind.label.as_str(), kind.nav.open, root)
         })
         .collect();
+    let mut archive = Node::default();
+    for entry in entries.iter().filter(|e| e.archived) {
+        archive.insert(entry);
+    }
 
     html! {
         nav #nav ."sidebar" aria-label="Knowledge base" {
@@ -228,6 +233,12 @@ pub fn sidebar(fw: &Framework, entries: &[Entry], current: &str) -> Markup {
                         summary { span { (label) } span ."n" { (section.count()) } }
                         (children(fw, section, current, dated(fw, section), "tree"))
                     }
+                }
+            }
+            @for section in archive.children.values() {
+                details ."section" open[section.contains(current)] {
+                    summary { span { "Archive" } span ."n" { (section.count()) } }
+                    (children(fw, section, current, dated(fw, section), "tree"))
                 }
             }
             a ."side-link" href="/links" { (super::ICON_LINK) "Shared links" }
@@ -409,12 +420,19 @@ mod tests {
     }
 
     #[test]
-    fn unclassified_and_archived_notes_stay_out_of_the_tree() {
+    fn unclassified_notes_stay_out_and_archived_ones_get_their_own_section() {
         let mut archived = entry("archive/projects/old.md", "Old");
         archived.archived = true;
         let entries = [entry("README.md", "Readme"), archived];
-        let html = sidebar(&test_framework(), &entries, "").into_string();
+        let fw = test_framework();
+        let html = sidebar(&fw, &entries, "").into_string();
         assert!(!html.contains("Readme"), "{html}");
-        assert!(!html.contains("Old"), "{html}");
+        assert!(!html.contains("<summary><span>Projects"), "{html}");
+        assert!(html.contains("<summary><span>Archive</span>"), "{html}");
+        assert!(html.contains(r#"href="/archive/projects/old""#), "{html}");
+        assert!(!html.contains("<details class=\"section\" open"), "{html}");
+        // Opened when the current page is archived.
+        let html = sidebar(&fw, &entries, "archive/projects/old.md").into_string();
+        assert!(html.contains("<details class=\"section\" open"), "{html}");
     }
 }
