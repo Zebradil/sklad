@@ -258,7 +258,7 @@ impl Repo {
         };
         let mut opts = git2::DiffOptions::new();
         if let Some(path) = filter {
-            opts.pathspec(path);
+            opts.pathspec(path)?;
         }
         let diff =
             self.inner
@@ -276,7 +276,9 @@ impl Repo {
     /// Defensive only — not load-bearing in the pipeline.
     pub fn status_clean_for(&self, file_rel: &Path) -> bool {
         let mut opts = git2::StatusOptions::new();
-        opts.pathspec(file_rel);
+        if opts.pathspec(file_rel).is_err() {
+            return false;
+        }
         opts.include_ignored(false).include_untracked(true);
         match self.inner.statuses(Some(&mut opts)) {
             Ok(s) => s.is_empty(),
