@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.6](https://github.com/Zebradil/sklad/compare/v0.3.5...v0.3.6) (2026-12-27)
+
+
+### Fixes
+
+* **deps:** update git2 to 0.22 for RUSTSEC-2026-0706 ([#31](https://github.com/Zebradil/sklad/issues/31)) ([21f8155](https://github.com/Zebradil/sklad/commit/21f8155e862098469e33e496697c782c384e8c88))
+
 ## [0.3.5](https://github.com/Zebradil/sklad/compare/v0.3.4...v0.3.5) (2026-12-18)
 
 
