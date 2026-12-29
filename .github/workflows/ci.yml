@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: zebradil/nix-ci/.github/workflows/ci.yaml@f28e0fef23c574c570d8d65d0140e6c1ad524263 # v4.4.2
+    uses: zebradil/nix-ci/.github/workflows/ci.yaml@9308528e3ecd1ee4a91d9cafaa8706b9be73e519 # v6.5.1
     with:
       discovery-types: checks
       runner-mapping: |
@@ -40,6 +40,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Nix
-        uses: zebradil/nix-ci/.github/actions/setup-nix@f28e0fef23c574c570d8d65d0140e6c1ad524263 # v4.4.2
+        uses: zebradil/nix-ci/.github/actions/setup-nix@9308528e3ecd1ee4a91d9cafaa8706b9be73e519 # v6.5.1
       - name: Check advisories, bans, licenses, and sources
         run: nix develop --no-write-lock-file --command cargo deny --log-level warn --all-features check
