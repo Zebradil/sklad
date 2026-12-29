@@ -8,12 +8,11 @@
   "prHeader": "<!-- pr-autopilot:upgrades [{{#each upgrades}}{\"depName\":\"{{{depName}}}\",\"updateType\":\"{{{updateType}}}\",\"currentValue\":\"{{{currentValue}}}\",\"newValue\":\"{{{newValue}}}\",\"manager\":\"{{{manager}}}\"}{{#unless @last}},{{/unless}}{{/each}}] -->",
   "packageRules": [
     {
-      "description": "Group all GitHub Action updates into a single PR",
+      "description": "The dependency bot of Zebradil/pult updates the actions. docs-kit stays here: its npm package has to move with it",
       "matchManagers": ["github-actions"],
-      "groupName": "all GitHub Actions",
-      "groupSlug": "github-actions",
-      "addLabels": ["github-actions", "dependencies"],
-      "commitMessageExtra": "",
+      "matchDepTypes": ["action", "workflow"],
+      "matchPackageNames": ["!Zebradil/docs-kit"],
+      "enabled": false
     },
     {
       "groupName": "Rust dependencies",
@@ -22,7 +21,7 @@
       "commitMessageExtra": ""
     },
     {
-      "description": "Bump the docs-kit package and its reusable workflow together: docs/package.json and .github/workflows/docs.yml pin the same tag, since the workflow runs the help2md the package installs. Last, so it wins over the GitHub Actions group. No release-age delay: an npm-only delay would let the workflow bump land without the package.",
+      "description": "Bump the docs-kit package and its reusable workflow together: docs/package.json and .github/workflows/docs.yml pin the same tag, since the workflow runs the help2md the package installs. Last, so it wins over the other groups. No release-age delay: an npm-only delay would let the workflow bump land without the package.",
       "matchPackageNames": ["@zebradil/docs-kit", "Zebradil/docs-kit"],
       "groupName": "docs-kit",
       "groupSlug": "docs-kit",
