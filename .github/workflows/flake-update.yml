@@ -30,7 +30,7 @@ jobs:
       # GITHUB_TOKEN fallback only; the octo-sts token carries its own permissions.
       contents: write
       pull-requests: write
-    uses: zebradil/nix-ci/.github/workflows/update-pr.yaml@f28e0fef23c574c570d8d65d0140e6c1ad524263 # v4.4.2
+    uses: zebradil/nix-ci/.github/workflows/update-pr.yaml@9308528e3ecd1ee4a91d9cafaa8706b9be73e519 # v6.5.1
     with:
       # Schedule and dispatch only, so no fork can reach the self-hosted runner.
       runs-on: ${{ vars.HOMELAB_RUNNER }}

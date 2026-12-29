@@ -67,13 +67,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Nix
-        uses: zebradil/nix-ci/.github/actions/setup-nix@f28e0fef23c574c570d8d65d0140e6c1ad524263 # v4.4.2
+        uses: zebradil/nix-ci/.github/actions/setup-nix@9308528e3ecd1ee4a91d9cafaa8706b9be73e519 # v6.5.1
         with:
           signing-key: ${{ env.PUSH_TO_CACHE == 'true' && secrets.CACHE_SIGNING_KEY || '' }}
 
       # Publish the dependency build so source-only changes reuse compiled crates.
       - name: Build and cache dependencies
-        uses: zebradil/nix-ci/.github/actions/build@f28e0fef23c574c570d8d65d0140e6c1ad524263 # v4.4.2
+        uses: zebradil/nix-ci/.github/actions/build@9308528e3ecd1ee4a91d9cafaa8706b9be73e519 # v6.5.1
         with:
           attr: legacyPackages.x86_64-linux.public-cache
           cache-s3-url: ${{ env.PUSH_TO_CACHE == 'true' && vars.CACHE_S3_URL || '' }}
